@@ -1,0 +1,41 @@
+import { For } from "solid-js";
+import { ActionBadge } from "../components/action";
+import { PageHeader } from "../components/page";
+import type { Plan } from "../lib/api";
+
+export function FilesView(props: { plan: Plan | undefined }) {
+  const items = () => (props.plan?.items ?? []).filter((i) => i.source);
+  return (
+    <div class="flex h-full flex-col">
+      <PageHeader title="Files" subtitle={`${items().length} managed`} />
+      <div class="flex-1 overflow-auto">
+        <table class="w-full text-left">
+          <thead class="sticky top-0 bg-background text-[11px] text-muted-foreground">
+            <tr class="border-b">
+              <th class="px-4 py-2 font-medium">Target</th>
+              <th class="px-4 py-2 font-medium">Source</th>
+              <th class="px-4 py-2 font-medium">Mode</th>
+              <th class="px-4 py-2 font-medium">Profile</th>
+              <th class="px-4 py-2 font-medium">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y">
+            <For each={items()}>
+              {(i) => (
+                <tr class="hover:bg-accent/40">
+                  <td class="selectable px-4 py-1.5 font-mono text-[12px]">{i.target}</td>
+                  <td class="selectable px-4 py-1.5 font-mono text-[12px] text-muted-foreground">{i.source}</td>
+                  <td class="px-4 py-1.5 text-xs">{i.mode}</td>
+                  <td class="px-4 py-1.5 text-xs">{i.profile}</td>
+                  <td class="px-4 py-1.5">
+                    <ActionBadge action={i.action} />
+                  </td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

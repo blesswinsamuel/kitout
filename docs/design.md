@@ -1,0 +1,447 @@
+# loadout design
+
+Status: milestone 1 in progress. Implemented: config schema with hosts and
+profiles, templates, secret refs (env, dotenv, keychain, 1Password), the
+files layer (link/copy/template, plan/apply/state, conflicts with
+overwrite/adopt/skip), the CLI, and the desktop app shell.
+
+## Goal
+
+The main use case: **set up a new machine** from nothing to a working
+setup, in one guided flow, safely re-runnable. Keeping existing machines in
+sync is the second.
+
+Set up a machine the same way every time, from one repo: dotfiles,
+packages, and AI coding agents (providers, models, MCP, rules, skills,
+commands). An open-source desktop app and a CLI, both editing the same
+config in your repo. No telemetry; your own keys.
+
+## Principles
+
+1. **The repo is the source of truth.** `loadout.yaml` lives in your
+   dotfiles repo. The app and the CLI are editors and appliers of that file;
+   they keep no database of their own. UI edits write back to the YAML
+   (comments kept) and show up in `git diff`.
+2. **Compile, don't switch.** `plan` shows a diff of every file and package
+   change; `apply` makes it. No change happens without a plan.
+3. **Edit native files by default.** Harnesses and programs read their own
+   files. No wrapper, no daemon on the default path.
+4. **Own only what you wrote.** In shared files (`~/.claude.json`,
+   `~/.codex/config.toml`, `opencode.json`, mise config), loadout edits only
+   the keys it manages, keeps comments and order, and records those keys in
+   a state file so that it can remove them later.
+5. **Symlink when content passes through unchanged**, so edits are live
+   without re-applying. Render and write when content is transformed.
+6. **Reproducible.** A lock file pins everything that can drift: the
+   models.dev snapshot, skill sources from git, package versions (via
+   `mise.lock`). Same repo + same lock + same host id → same result.
+7. **Delegate, don't reimplement.** mise installs packages, `op`/`bw`/the OS
+   keychain hold secrets, git syncs the repo. loadout drives them.
+8. **Proxy is optional.** Cost tracking and request logs come from an opt-in
+   local proxy. Pass-through only, never translating API formats.
+
+## Layers
+
+All layers share one engine: profiles, secret refs, templates,
+plan/apply, state, lock.
+
+| Layer    | What it manages                                        | v1 backend           |
+| -------- | ------------------------------------------------------ | -------------------- |
+| files    | Dotfiles: symlink, copy, template, merge-into-file     | built in             |
+| packages | CLI tools and runtimes, pinned                         | mise                 |
+| agents   | Harness configs: providers, models, MCP, rules, skills, commands | built-in adapters |
+| system   | macOS defaults, dock, default apps                     | later                |
+
+The agents layer is the "smart" one: it knows each harness's format. It
+also uses the packages layer: harness binaries (Claude Code, Codex,
+OpenCode, Pi) are installed and pinned through mise, because adapters
+depend on config formats that change between versions.
+
+### Packages
+
+mise first: it is cross-platform and pins versions with a lock file. Its
+backends (aqua, GitHub releases, npm, cargo, go, pipx) cover most CLI tools.
+loadout writes the merged mise config from your profiles and runs
+`mise install`. Packages that mise cannot install (macOS GUI apps, system
+packages) come later via more backends (Homebrew bundle first). Nix stays
+outside loadout; the two run side by side.
+
+## New machine
+
+A fresh machine has none of the things loadout normally relies on: no git
+(macOS without Command Line Tools), no repo, no `op`, no SSH key. Setup is
+an ordered flow; every step is idempotent, so the flow can be re-run after
+any failure and continues where it stopped.
+
+1. **Install loadout.** Signed `.dmg` / AppImage for the app, or a one-line
+   install script for the CLI.
+2. **Prerequisites.** Check and offer to install: Xcode Command Line Tools
+   (git), mise.
+3. **Get the repo.** Assume it is private. The wizard asks how to
+   authenticate, because the repo (and so the config) is not available yet:
+   - GitHub device-flow login (token kept in the OS keychain), or
+   - an SSH key from 1Password / Bitwarden (sign in to the secret CLI
+     first; loadout installs it with mise if needed), or
+   - generate a new SSH key and show the public key to add to the forge.
+   Public repos clone over HTTPS with no auth.
+4. **Pick the host.** Choose an existing host from the repo or create a new
+   one (written back to the repo). Stored in machine.yaml.
+5. **Packages first.** mise installs tools, including the secret CLIs the
+   profile needs (`op`, `bw`).
+6. **Unlock secrets.** Sign in to 1Password / Bitwarden, or enter keychain
+   values in the app. Items whose secrets cannot resolve are marked
+   *blocked*, not failed; everything else continues.
+7. **Files, then agents.** Pre-existing files (the default `.zshrc`, a
+   harness's first-run config) are conflicts: shown as diffs, backed up if
+   overwritten.
+8. **Steps.** User-defined commands for what loadout does not manage
+   (install Nix, `darwin-rebuild switch`, `brew bundle`). Each has a check
+   command (`unless:`) so it runs only when needed, and a place in the order
+   (`after: packages`).
+9. **Summary.** What was applied, what is blocked and why, what to do next.
+
+The desktop app shows this as a first-run wizard; the CLI runs the same
+flow as `loadout init --from <repo>`.
+
+## Conflicts
+
+A **conflict** is a target whose on-disk content differs from what loadout
+last applied (or that loadout has never managed but already exists) *and*
+differs from what loadout now wants to write. loadout never overwrites a
+conflict silently.
+
+- `plan` marks conflicts and shows a three-way view: last applied, on disk,
+  desired.
+- Per file, choose: **overwrite** (on-disk copy backed up), **adopt** (pull
+  the on-disk change into the repo), **skip** for now. For structured files,
+  only the conflicting keys are shown.
+- CLI: `apply` stops on conflicts and asks interactively; non-interactive
+  runs skip conflicted files and report them unless `--overwrite` is given.
+
+## Concepts
+
+| Concept    | What it is                                                     |
+| ---------- | -------------------------------------------------------------- |
+| host       | Logical id from machine.yaml (not the OS hostname)             |
+| profile    | A layer merged in order, e.g. commons → darwin → work → host   |
+| file       | Target path ← source path, with mode (link/copy/template/merge)|
+| package    | `tool@version` for a backend                                   |
+| provider   | Endpoint + key + wire formats; from models.dev plus overrides  |
+| model      | Limits, cost, capabilities; models.dev ∩ provider `/models` ∩ overrides |
+| role       | A model slot: `main`, `fast`, `subagent`...                    |
+| harness    | An adapter that writes one agent's files                       |
+| mcp        | MCP server definitions                                         |
+| rules      | Standing instructions, from `rules/*.md`                       |
+| skills     | `SKILL.md` directories, local or pinned from git               |
+| commands   | Slash commands / prompt templates, from `commands/*.md`        |
+| secret ref | A pointer to a secret, resolved at apply time                  |
+
+### Rules (not "prompts" or "instructions")
+
+What others do:
+
+- **AGENTS.md** (Codex, OpenCode, Pi, Cursor, ...): one file, plus nested
+  files per directory in projects.
+- **Claude Code**: `CLAUDE.md` with `@imports`, plus `.claude/rules/*.md`.
+- **Cursor**: `.cursor/rules/*.mdc` with `globs` / `alwaysApply`.
+- **ruler**: concatenates `.ruler/*.md` into each agent's file.
+- **rulesync**: one file per rule, frontmatter picks target tools.
+- **CC Switch "prompts"**: named presets, one active at a time.
+
+Decision: a `rules/` directory, concatenated in name order into one file
+per harness. Optional frontmatter filters by `harnesses` and `profiles`.
+Multiple files exist for profile layering (work rules on work machines),
+not for path globs, which do not port. When the result is one unfiltered
+file, it is symlinked. v1 manages global scope only; project AGENTS.md
+stays in projects.
+
+## Secrets
+
+Config holds refs only. A ref's scheme picks the backend:
+
+| Ref                              | Backend                                  |
+| -------------------------------- | ---------------------------------------- |
+| `keychain://service/account`     | macOS Keychain, Linux Secret Service     |
+| `op://vault/item/field`          | 1Password (`op` CLI or SDK)              |
+| `bw://item/field`                | Bitwarden (`bw` / `bws`)                 |
+| `env://NAME`                     | process environment                      |
+| `dotenv://path#NAME`             | an env file outside the repo             |
+| `age://path#key`                 | age-encrypted file in the repo           |
+
+- Default backend per profile, so `secret: anthropic` resolves against the
+  profile's backend (e.g. work → 1Password, personal → keychain).
+- The desktop app can write secrets into the keychain, so a new machine
+  needs no extra tool.
+- Resolved values stay in memory for one apply. An optional cache in the
+  OS keychain avoids repeated 1Password / Bitwarden unlocks.
+- Where a harness can fetch keys itself (Claude Code `apiKeyHelper`, Codex
+  `env_key`, OpenCode `{env:...}`), loadout wires that up instead of writing
+  the key. Otherwise it writes the key with mode 0600 and `plan` warns.
+
+## Repo layout
+
+```text
+my-machines/
+  loadout.yaml          # hosts, profiles, files, packages, agents
+  loadout.lock          # pinned: models.dev snapshot hash, skill commits, ...
+  mise.lock             # managed by mise
+  files/                # dotfile sources (zsh/, git/, nvim/, ...)
+  agents/
+    rules/*.md
+    skills/<name>/SKILL.md
+    commands/*.md
+```
+
+Machine-local state never goes in the repo:
+
+- `$XDG_CONFIG_HOME/loadout/machine.yaml`: `repo` (path) and `host`.
+- `$XDG_STATE_HOME/loadout/state.json`: what was last applied (link targets
+  and content hashes), used to tell safe updates from conflicts.
+- `$XDG_STATE_HOME/loadout/backups/<timestamp>/`: files moved aside by
+  *overwrite*.
+
+## Config sketch
+
+Implemented today: `version`, `hosts`, `profiles.*.vars`,
+`profiles.*.files`. See [examples/basic](../examples/basic/loadout.yaml).
+The rest is the target shape.
+
+```yaml
+version: 1
+hosts:
+  laptop:      { profiles: [commons, darwin, personal] }
+  work-laptop: { profiles: [commons, darwin, work], vars: { email: me@work.example } }
+
+profiles:
+  commons:
+    files:
+      ~/.zshrc: files/zsh/zshrc
+      ~/.config/git/config: { source: files/git/config.tmpl, mode: template }
+    packages:
+      mise: { go: 1.27, node: lts, ripgrep: latest, "npm:@anthropic-ai/claude-code": 2.4.1 }
+    agents:
+      harnesses: [claude-code, codex, opencode, pi]
+      providers:
+        anthropic: { key: keychain://loadout/anthropic }
+      models: { main: anthropic/claude-opus-5-5, fast: anthropic/claude-haiku-5-5 }
+      mcp:
+        github: { command: github-mcp-server, args: [stdio], env: { GITHUB_TOKEN: op://Personal/github/token } }
+      telemetry: off
+  work:
+    secrets: { default: op }
+    agents:
+      providers:
+        openrouter: { key: op://Work/openrouter/key }
+      models: { main: openrouter/... }
+```
+
+## Backends, drift and updates
+
+Every layer is made of backends with the same small interface:
+
+| Operation  | Meaning                                                   |
+| ---------- | --------------------------------------------------------- |
+| `status`   | Drift: what is on disk / installed vs. what the repo says |
+| `plan`     | What `apply` would change                                 |
+| `apply`    | Make it so                                                |
+| `outdated` | Newer versions available than what is pinned              |
+| `update`   | Bump the pin (lock file) in the repo → commit → push      |
+
+Updating changes the repo, not the machine. Other machines then see the bump
+as *pending* and apply it when the user says so.
+
+Some backends are **monitor-only**: loadout does not own the thing, but
+reports on it and can bump its pin.
+
+| Backend        | status                      | outdated / update                       | apply                    |
+| -------------- | --------------------------- | --------------------------------------- | ------------------------ |
+| files          | file drift                  | n/a                                     | yes                      |
+| mise           | `mise ls` vs config         | `mise outdated` / bump config + lock    | `mise install`           |
+| agents         | harness file drift          | harness versions, models.dev snapshot, git skills | yes            |
+| brew (later)   | `brew bundle check`         | `brew outdated` / Brewfile              | `brew bundle`            |
+| nix (later)    | system generation vs lock   | flake inputs vs upstream / `nix flake update` | a step (`darwin-rebuild switch`) |
+
+The app's **Updates** screen lists everything outdated across backends, and
+updates selected items as one commit.
+
+## Repo sync
+
+The repo should always be current on every machine, without surprises.
+
+| Step   | Default                                                              |
+| ------ | -------------------------------------------------------------------- |
+| fetch  | Automatic, every few minutes and on app focus.                       |
+| pull   | Automatic, fast-forward only, only when the work tree is clean.      |
+| commit | Automatic for changes loadout makes (UI edits, `adopt`, lock updates), one commit per action, only the paths loadout touched. Your own uncommitted edits are never included. |
+| push   | Automatic after a loadout commit.                                    |
+| apply  | Never automatic. New commits from upstream → notification: "3 changes from work-laptop", with the plan diff and an Apply button. |
+
+Guards:
+
+- Before any commit, scan the staged diff for secrets (key patterns,
+  high-entropy strings). `adopt` is the main risk: harness files can hold
+  plaintext keys, which must become secret refs before they reach git.
+- Diverged history, merge conflicts, or a dirty tree in a file loadout wants
+  to change → stop syncing and show it in the app. No auto-merge, no
+  force-push.
+- Per-machine setting: `sync: { fetch: auto, push: auto | ask | off }`.
+
+Two kinds of difference, shown separately:
+
+- **Pending**: the repo moved (upstream commits or local edits) but was not
+  applied. Action: Apply.
+- **Drift**: files on disk changed since the last apply (a harness, another
+  tool, or a hand edit). Actions: Adopt into repo, or Overwrite.
+
+## Remote machines (later)
+
+Manage other machines (servers, a second laptop, cloud dev boxes) over SSH
+from the app or CLI.
+
+- **Same binary on the remote.** loadout installs its static Linux/macOS CLI
+  on the remote (`~/.local/bin/loadout`) and runs it there. No agentless
+  file pushing: plan and apply always run where the files live, with the
+  same engine and the same conflict rules.
+- **Transport.** `ssh host loadout rpc --stdio`: JSON messages over the SSH
+  session. Uses the user's `~/.ssh/config`, agent and keys; no daemon, no
+  open ports.
+- **Repo.** The remote has its own clone and syncs through git like any
+  machine. For machines that cannot reach the forge, the local app can push
+  a bundle over the SSH session.
+- **Secrets.** Either the remote's own backend, or forwarded: the local app
+  resolves refs and passes values over the session for one run (like agent
+  forwarding), so a headless server needs no 1Password login.
+- **Machines screen.** Each machine with its host id, last apply, pending
+  and drift counts; plan/apply for one or many.
+
+## Desktop app
+
+Built on the same core as the CLI. Looks and behaves like a native app:
+overlay title bar with the traffic lights, sidebar navigation, system font,
+light/dark following the OS, no text selection on chrome.
+
+UI stack: SolidJS, Tailwind CSS v4, `lucide-solid` icons, and small
+hand-written shadcn-style components in `app/src/components/ui`. No
+component framework until one is clearly needed.
+
+Screens:
+
+- **Plan**: the pending diff per file, package and harness; apply button.
+- **Status / drift**: what changed on disk since the last apply, with
+  "adopt into repo" or "overwrite".
+- **Models**: browse models.dev, filter by tool support / context / cost,
+  assign roles.
+- **Agents**: MCP, rules, skills, commands editors; per-harness preview of
+  the files that would be written.
+- **Files / packages**: what is managed, where it comes from, which profile.
+- **Secrets**: every ref, whether it resolves, set keychain values.
+- **Repo**: sync state, recent commits per machine, conflicts to resolve.
+- **Machines**: remote machines over SSH (see above).
+- **Usage** (with proxy): requests, tokens, cost per harness and model.
+
+The app runs in the tray and can notify on drift. It never auto-applies.
+
+## Stack
+
+**Rust + Tauri 2**, SolidJS frontend. (Decided.)
+
+- Desktop is now a first-class target. Tauri 2 is stable, with tray,
+  updater, signing and small binaries. Wails v3 (the Go option) is not
+  clearly stable yet.
+- One backend language for the core, the CLI and the app: a `loadout-core`
+  crate, a `loadout` CLI binary, and the Tauri app calling the core
+  directly.
+- `toml_edit` keeps comments in TOML (Codex, mise); `keyring` covers
+  macOS Keychain and Linux Secret Service.
+- Git goes through the `git` CLI, not libgit2/gix, so the user's
+  credentials, SSH agent and commit signing (e.g. 1Password SSH keys) work
+  unchanged.
+
+## Model data
+
+1. models.dev `api.json`, cached; the snapshot hash goes in `loadout.lock`,
+   so every machine renders the same model lists until you update it.
+2. Provider `/models` with your key: keep only models your key can use.
+3. Your overrides, last.
+
+## Harness notes (verify each while writing the adapter)
+
+| Harness     | Providers                         | MCP                     | Rules                        | Skills                 | Commands            |
+| ----------- | --------------------------------- | ----------------------- | ---------------------------- | ---------------------- | ------------------- |
+| claude-code | `settings.json` `env`, apiKeyHelper | `~/.claude.json`       | `~/.claude/CLAUDE.md`        | `~/.claude/skills`     | `~/.claude/commands`|
+| codex       | `config.toml` `model_providers`   | `config.toml` `mcp_servers` | `~/.codex/AGENTS.md`     | `~/.codex/skills`      | `~/.codex/prompts`  |
+| opencode    | `opencode.json(c)` `provider`     | `opencode.json` `mcp`   | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills` | `~/.config/opencode/commands` |
+| pi          | `~/.pi/agent/models.json`         | none by design          | `~/.pi/agent/AGENTS.md`      | `~/.pi/agent/skills`   | `~/.pi/agent/prompts` |
+| hermes      | `~/.hermes/config.yaml`           | `config.yaml`           | ?                            | `~/.hermes/skills`     | ?                   |
+
+Known traps:
+
+- `~/.claude.json` is rewritten by Claude Code constantly. Edit only
+  `mcpServers`, re-read right before writing, write atomically.
+- OpenCode can have both `opencode.json` and `opencode.jsonc`. Refuse until
+  the user picks one.
+- Other tools (CC Switch, OpenChamber) edit the same keys and leave
+  `.backup` copies. Drift detection must catch this.
+- Cursor's global user rules are not file-based.
+
+## Telemetry
+
+Adapters set each harness's opt-outs (e.g.
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, OpenCode `share: disabled`).
+`loadout doctor` reports which are set and which are unknown. loadout itself
+sends nothing; update checks are opt-in.
+
+## Releases
+
+GitHub Actions. CI (`ci.yml`) runs fmt, clippy, tests and the frontend
+build on macOS and Linux. Pushing a `v*` tag runs `release.yml`:
+
+- a draft release is created,
+- CLI binaries are built for `aarch64`/`x86_64` macOS and static musl Linux
+  and uploaded as `.tar.gz` with `.sha256`,
+- the app is built with `tauri-action`: a universal macOS `.dmg` / `.app`
+  and Linux AppImage / `.deb`,
+- the release is published when all jobs pass.
+
+macOS builds are ad-hoc signed, not notarized, until an Apple Developer ID
+is set up (then: `APPLE_CERTIFICATE`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
+`APPLE_PASSWORD`, `APPLE_TEAM_ID` secrets for `tauri-action`).
+
+## CLI
+
+Implemented: `use`, `hosts`, `plan`, `status`, `apply`. Planned:
+
+```text
+loadout init [--from <repo>]   clone/point at the repo, set host id
+loadout plan [layer] [--harness x]
+loadout apply [layer] [--harness x]
+loadout status                 drift since last apply
+loadout adopt <path|harness>   pull existing on-disk config into the repo
+loadout lock update [models|skills|packages]
+loadout models [search|show <id>]
+loadout secret [get|set|check]
+loadout doctor
+loadout proxy                  (optional)
+```
+
+## Milestones
+
+1. **Engine + files**: new config schema, hosts/profiles, secret refs
+   (keychain, 1Password, env/dotenv), templates, plan/apply/state, drift,
+   conflicts, steps, `init` flow, git sync. Goal: set up a fresh machine's
+   dotfiles from the repo.
+2. **Packages**: mise backend, `mise.lock`.
+3. **Agents**: models.dev + lock, providers/roles, MCP, rules, skills,
+   commands for claude-code, codex, opencode, pi.
+4. **Desktop app**: started alongside milestone 1 (overview, changes with
+   diffs and conflict resolution, files, setup); grows with 2 and 3.
+5. **Later**: remote machines over SSH, Bitwarden, age, Homebrew, Nix
+   monitoring, hermes, macOS system settings, proxy + usage screen.
+
+## Open questions
+
+- Roles: which slots each harness has, and fallbacks when a role is unset.
+- Commands: frontmatter differs per harness; what common subset?
+- Text "managed blocks" (a marked section loadout owns inside a file it
+  does not otherwise own): deferred. v1 has link, copy, template, and
+  structured merge of JSON/TOML/YAML keys (needed for agents anyway).

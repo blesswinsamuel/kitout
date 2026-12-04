@@ -1,0 +1,337 @@
+use std::collections::BTreeMap;
+use std::io::{BufRead as _, IsTerminal as _, Write as _};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::{Result, bail};
+use clap::{Parser, Subcommand};
+use loadout_core::{
+    Action, ApplyReport, Config, Context, Engine, Machine, Outcome, Plan, PlanItem, Resolution,
+};
+
+#[derive(Parser)]
+#[command(
+    name = "loadout",
+    version,
+    about = "Set up a machine from one repo: dotfiles, packages and AI agents"
+)]
+struct Cli {
+    /// Repo containing loadout.yaml (default: machine.yaml, then LOADOUT_REPO)
+    #[arg(long, global = true, env = "LOADOUT_REPO")]
+    repo: Option<PathBuf>,
+    /// Host to apply (default: machine.yaml, then LOADOUT_HOST)
+    #[arg(long, global = true, env = "LOADOUT_HOST")]
+    host: Option<String>,
+    /// Output JSON instead of text
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Show what apply would change
+    Plan {
+        /// Show diffs for every change, not just conflicts
+        #[arg(long)]
+        diff: bool,
+    },
+    /// Apply the plan. Conflicts are asked about one by one
+    Apply {
+        /// Resolve every conflict by overwriting (on-disk copies are backed up)
+        #[arg(long)]
+        overwrite: bool,
+        /// Do not ask for confirmation
+        #[arg(long, short)]
+        yes: bool,
+    },
+    /// Show only what differs from the repo
+    Status,
+    /// List the hosts defined in the repo
+    Hosts,
+    /// Set this machine's repo and host (stored in machine.yaml)
+    Use {
+        /// Path to the repo containing loadout.yaml
+        #[arg(value_name = "REPO")]
+        path: PathBuf,
+        /// Host name from the repo
+        #[arg(value_name = "HOST")]
+        name: Option<String>,
+    },
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("{} {e:#}", paint("31", "error:"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<ExitCode> {
+    match cli.command {
+        Command::Use { path, name } => {
+            let mut m = Machine::load()?;
+            let repo = std::fs::canonicalize(&path)?;
+            Config::load(&repo)?;
+            m.repo = Some(repo);
+            if let Some(host) = name {
+                m.host = Some(host);
+            }
+            if let (Some(repo), Some(host)) = (&m.repo, &m.host) {
+                let cfg = Config::load(repo)?;
+                if !cfg.hosts.contains_key(host) {
+                    bail!("host {host:?} is not defined in {}", repo.display());
+                }
+            }
+            m.save()?;
+            println!(
+                "repo: {}\nhost: {}\n(saved to {})",
+                m.repo
+                    .as_ref()
+                    .map(|r| r.display().to_string())
+                    .unwrap_or("-".into()),
+                m.host.as_deref().unwrap_or("-"),
+                Machine::path()?.display()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Hosts => {
+            let ctx = Context::discover(cli.repo, cli.host.or(Some(String::new())))?;
+            let cfg = Config::load(&ctx.repo)?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&cfg.hosts)?);
+            } else {
+                let current = Machine::load()?.host;
+                for (name, h) in &cfg.hosts {
+                    let mark = if current.as_deref() == Some(name) {
+                        "*"
+                    } else {
+                        " "
+                    };
+                    println!("{mark} {name:<24} {}", h.profiles.join(" → "));
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Plan { diff } => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            let plan = engine.plan()?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&plan)?);
+            } else {
+                print_plan(&plan, true, diff);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Status => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            let plan = engine.plan()?;
+            if cli.json {
+                let items: Vec<_> = plan
+                    .items
+                    .iter()
+                    .filter(|i| i.action != Action::Ok)
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&items)?);
+            } else {
+                print_plan(&plan, false, false);
+            }
+            Ok(if plan.has_changes() {
+                ExitCode::from(2)
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
+        Command::Apply { overwrite, yes } => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            let plan = engine.plan()?;
+            if !plan.has_changes() {
+                println!("Nothing to do.");
+                return Ok(ExitCode::SUCCESS);
+            }
+            print_plan(&plan, false, false);
+            let interactive = std::io::stdin().is_terminal() && !cli.json;
+            let mut res = BTreeMap::new();
+            for item in plan.items.iter().filter(|i| i.action == Action::Conflict) {
+                let r = if overwrite {
+                    Resolution::Overwrite
+                } else if interactive {
+                    ask_conflict(item)?
+                } else {
+                    Resolution::Skip
+                };
+                res.insert(item.id.clone(), r);
+            }
+            let changes = plan
+                .items
+                .iter()
+                .filter(|i| match i.action {
+                    Action::Create | Action::Update | Action::Remove => true,
+                    Action::Conflict => res.get(&i.id) != Some(&Resolution::Skip),
+                    _ => false,
+                })
+                .count();
+            if changes == 0 {
+                println!("Nothing to apply.");
+                return Ok(ExitCode::SUCCESS);
+            }
+            if !yes {
+                if !interactive {
+                    bail!("refusing to apply without confirmation; pass --yes");
+                }
+                if !confirm(&format!("Apply {changes} change(s)?"))? {
+                    return Ok(ExitCode::FAILURE);
+                }
+            }
+            let report = engine.apply(&res)?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print_report(&report);
+            }
+            Ok(if report.count(Outcome::Failed) > 0 {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
+    }
+}
+
+fn color() -> bool {
+    std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+}
+
+fn paint(code: &str, s: &str) -> String {
+    if color() {
+        format!("\x1b[{code}m{s}\x1b[0m")
+    } else {
+        s.to_string()
+    }
+}
+
+fn badge(a: Action) -> String {
+    match a {
+        Action::Ok => paint("2", "  ok    "),
+        Action::Create => paint("32", "+ create"),
+        Action::Update => paint("33", "~ update"),
+        Action::Remove => paint("31", "- remove"),
+        Action::Conflict => paint("1;35", "! conflict"),
+        Action::Blocked => paint("90", "? blocked"),
+    }
+}
+
+fn print_plan(plan: &Plan, show_ok: bool, all_diffs: bool) {
+    for item in &plan.items {
+        if item.action == Action::Ok && !show_ok {
+            continue;
+        }
+        let src = item
+            .source
+            .as_deref()
+            .map(|s| format!("← {s}"))
+            .unwrap_or_default();
+        println!(
+            "{:<11} {:<40} {}",
+            badge(item.action),
+            item.target,
+            paint("2", &src)
+        );
+        if let Some(r) = &item.reason {
+            println!("{:<11} {}", "", paint("2", r));
+        }
+        if (all_diffs || item.action == Action::Conflict)
+            && let Some(d) = &item.diff
+        {
+            print_diff(d);
+        }
+    }
+    let n = |a| plan.count(a);
+    println!(
+        "\n{} create, {} update, {} remove, {} conflict, {} blocked, {} ok",
+        n(Action::Create),
+        n(Action::Update),
+        n(Action::Remove),
+        n(Action::Conflict),
+        n(Action::Blocked),
+        n(Action::Ok)
+    );
+}
+
+fn print_diff(d: &str) {
+    for line in d.lines() {
+        let code = match line.chars().next() {
+            Some('+') if !line.starts_with("+++") => "32",
+            Some('-') if !line.starts_with("---") => "31",
+            Some('@') => "36",
+            _ => "2",
+        };
+        println!("    {}", paint(code, line));
+    }
+}
+
+fn print_report(r: &ApplyReport) {
+    for res in &r.results {
+        let tag = match res.outcome {
+            Outcome::Applied => paint("32", "applied"),
+            Outcome::Skipped => paint("33", "skipped"),
+            Outcome::Failed => paint("31", "failed "),
+            Outcome::Unchanged => continue,
+        };
+        let msg = res
+            .message
+            .as_deref()
+            .map(|m| format!("  {m}"))
+            .unwrap_or_default();
+        println!("{tag} {}{}", res.target, paint("2", &msg));
+    }
+    if let Some(dir) = &r.backup_dir {
+        println!("Backups: {dir}");
+    }
+}
+
+fn prompt(q: &str) -> Result<String> {
+    print!("{q} ");
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    Ok(line.trim().to_lowercase())
+}
+
+fn confirm(q: &str) -> Result<bool> {
+    Ok(matches!(
+        prompt(&format!("{q} [y/N]"))?.as_str(),
+        "y" | "yes"
+    ))
+}
+
+fn ask_conflict(item: &PlanItem) -> Result<Resolution> {
+    let opts = if item.can_adopt {
+        "[o]verwrite, [a]dopt, [s]kip, [d]iff"
+    } else {
+        "[o]verwrite, [s]kip, [d]iff"
+    };
+    loop {
+        match prompt(&format!(
+            "{} {}: {opts}?",
+            paint("1;35", "conflict"),
+            item.target
+        ))?
+        .as_str()
+        {
+            "o" | "overwrite" => return Ok(Resolution::Overwrite),
+            "a" | "adopt" if item.can_adopt => return Ok(Resolution::Adopt),
+            "s" | "skip" | "" => return Ok(Resolution::Skip),
+            "d" | "diff" => match &item.diff {
+                Some(d) => print_diff(d),
+                None => println!("    (no text diff available)"),
+            },
+            _ => {}
+        }
+    }
+}

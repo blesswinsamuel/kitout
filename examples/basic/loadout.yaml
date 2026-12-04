@@ -1,0 +1,33 @@
+# Example loadout repo. Try it without touching your real home:
+#   HOME=$(mktemp -d) loadout --repo examples/basic --host laptop plan
+version: 1
+
+hosts:
+  laptop:
+    profiles: [base, darwin, personal]
+  work-laptop:
+    profiles: [base, darwin, work]
+    vars:
+      email: me@work.example
+
+profiles:
+  base:
+    vars:
+      name: Ada Lovelace
+      email: ada@example.com
+    files:
+      ~/.zshrc: files/zsh/zshrc
+      ~/.config/nvim: files/nvim
+      ~/.config/git/config:
+        source: files/git/config.tmpl
+        mode: template
+
+  darwin:
+    files:
+      ~/.zprofile: { source: files/zsh/zprofile-darwin, mode: copy }
+
+  personal: {}
+
+  work:
+    files:
+      ~/.config/git/work.inc: files/git/work.inc

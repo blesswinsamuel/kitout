@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+
+:root {
+  --background: oklch(0.995 0 0);
+  --foreground: oklch(0.2 0 0);
+  --sidebar: oklch(0.965 0.002 260);
+  --sidebar-border: oklch(0.9 0.003 260);
+  --muted: oklch(0.96 0.002 260);
+  --muted-foreground: oklch(0.52 0.01 260);
+  --border: oklch(0.91 0.003 260);
+  --accent: oklch(0.94 0.004 260);
+  --primary: oklch(0.55 0.19 258);
+  --primary-foreground: oklch(0.99 0 0);
+  --success: oklch(0.58 0.14 150);
+  --warning: oklch(0.68 0.15 70);
+  --danger: oklch(0.58 0.2 25);
+  --conflict: oklch(0.56 0.2 320);
+  --diff-add: oklch(0.95 0.05 150);
+  --diff-del: oklch(0.95 0.04 25);
+  --diff-hunk: oklch(0.95 0.03 250);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: oklch(0.2 0.004 260);
+    --foreground: oklch(0.93 0 0);
+    --sidebar: oklch(0.235 0.005 260);
+    --sidebar-border: oklch(0.3 0.005 260);
+    --muted: oklch(0.25 0.005 260);
+    --muted-foreground: oklch(0.65 0.01 260);
+    --border: oklch(0.3 0.005 260);
+    --accent: oklch(0.29 0.006 260);
+    --primary: oklch(0.62 0.18 258);
+    --primary-foreground: oklch(0.99 0 0);
+    --success: oklch(0.7 0.14 150);
+    --warning: oklch(0.78 0.14 75);
+    --danger: oklch(0.68 0.18 25);
+    --conflict: oklch(0.7 0.17 320);
+    --diff-add: oklch(0.3 0.06 150);
+    --diff-del: oklch(0.3 0.06 25);
+    --diff-hunk: oklch(0.3 0.04 250);
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-conflict: var(--conflict);
+  --color-diff-add: var(--diff-add);
+  --color-diff-del: var(--diff-del);
+  --color-diff-hunk: var(--diff-hunk);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+}
+
+.selectable,
+pre,
+code,
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+* {
+  border-color: var(--border);
+}

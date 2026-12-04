@@ -1,0 +1,68 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Action = "ok" | "create" | "update" | "remove" | "conflict" | "blocked";
+export type Resolution = "overwrite" | "adopt" | "skip";
+export type Mode = "link" | "copy" | "template";
+export type Outcome = "applied" | "unchanged" | "skipped" | "failed";
+
+export interface PlanItem {
+  id: string;
+  target: string;
+  source: string | null;
+  mode: Mode | null;
+  profile: string | null;
+  action: Action;
+  reason: string | null;
+  diff: string | null;
+  canAdopt: boolean;
+}
+
+export interface Plan {
+  items: PlanItem[];
+}
+
+export interface ApplyResult {
+  id: string;
+  target: string;
+  outcome: Outcome;
+  message: string | null;
+}
+
+export interface ApplyReport {
+  results: ApplyResult[];
+  backupDir: string | null;
+}
+
+export interface HostSummary {
+  name: string;
+  profiles: string[];
+}
+
+export interface Overview {
+  repo: string;
+  host: string;
+  hosts: HostSummary[];
+  profiles: string[];
+  fileCount: number;
+}
+
+export interface MachineInfo {
+  repo: string | null;
+  host: string | null;
+  configPath: string;
+  version: string;
+}
+
+export const api = {
+  machine: () => invoke<MachineInfo>("machine"),
+  listHosts: (repo: string) => invoke<HostSummary[]>("list_hosts", { repo }),
+  setMachine: (repo: string, host: string) => invoke<void>("set_machine", { repo, host }),
+  overview: () => invoke<Overview>("overview"),
+  plan: () => invoke<Plan>("plan"),
+  apply: (resolutions: Record<string, Resolution>) =>
+    invoke<ApplyReport>("apply", { resolutions }),
+};
+
+export function errorMessage(e: unknown): string {
+  return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
+}

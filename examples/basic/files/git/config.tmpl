@@ -1,0 +1,7 @@
+[user]
+	name = {{ name }}
+	email = {{ email }}
+{% if host == "work-laptop" %}
+[include]
+	path = ~/.config/git/work.inc
+{% endif %}

@@ -1,0 +1,740 @@
+//! The files layer: plan and apply symlinks, copies and templates.
+//!
+//! Every target gets exactly one action. A target is a **conflict** when what
+//! is on disk is neither what loadout wants nor what loadout last left there.
+//! Conflicts are never overwritten without an explicit resolution.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::Write as _;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context as _, Result, anyhow, bail};
+use serde::{Deserialize, Serialize};
+
+use crate::config::Mode;
+use crate::paths;
+use crate::resolve::{Resolved, ResolvedFile};
+use crate::secrets::Secrets;
+use crate::state::{Entry, State, sha256};
+use crate::template::{self, TemplateContext};
+
+/// Diffs larger than this are not shown.
+const MAX_DIFF_BYTES: usize = 256 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    /// Already as desired.
+    Ok,
+    /// Target does not exist yet.
+    Create,
+    /// Target is as loadout left it (or equivalent); safe to change.
+    Update,
+    /// Target was removed from the config and is unchanged; safe to delete.
+    Remove,
+    /// Needs a decision: overwrite, adopt, or skip.
+    Conflict,
+    /// Cannot be computed (e.g. a secret did not resolve).
+    Blocked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Resolution {
+    /// Back up what is on disk, then write the desired state.
+    Overwrite,
+    /// Copy what is on disk into the repo source, then apply.
+    Adopt,
+    /// Leave it for now.
+    Skip,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanItem {
+    /// Absolute target path; the key for resolutions.
+    pub id: String,
+    /// Target path with `~` for home.
+    pub target: String,
+    pub source: Option<String>,
+    pub mode: Option<Mode>,
+    pub profile: Option<String>,
+    pub action: Action,
+    pub reason: Option<String>,
+    /// Unified diff from what is on disk to what will be written.
+    pub diff: Option<String>,
+    pub can_adopt: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    pub items: Vec<PlanItem>,
+}
+
+impl Plan {
+    pub fn count(&self, action: Action) -> usize {
+        self.items.iter().filter(|i| i.action == action).count()
+    }
+
+    pub fn has_changes(&self) -> bool {
+        self.items.iter().any(|i| i.action != Action::Ok)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Outcome {
+    Applied,
+    Unchanged,
+    Skipped,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyResult {
+    pub id: String,
+    pub target: String,
+    pub outcome: Outcome,
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyReport {
+    pub results: Vec<ApplyResult>,
+    /// Where overwritten files were moved, if any were.
+    pub backup_dir: Option<String>,
+}
+
+impl ApplyReport {
+    pub fn count(&self, outcome: Outcome) -> usize {
+        self.results.iter().filter(|r| r.outcome == outcome).count()
+    }
+}
+
+pub struct FilesContext<'a> {
+    pub home: &'a Path,
+    pub state_dir: &'a Path,
+    pub secrets: Arc<Secrets>,
+}
+
+enum Desired {
+    Link(PathBuf),
+    Content { bytes: Vec<u8>, private: bool },
+}
+
+enum Disk {
+    Missing,
+    Symlink(PathBuf),
+    File(Vec<u8>),
+    Dir,
+    Other,
+}
+
+impl Disk {
+    fn read(path: &Path) -> Result<Disk> {
+        let meta = match fs::symlink_metadata(path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Disk::Missing),
+            Err(e) => return Err(e).with_context(|| format!("files: stat {}", path.display())),
+        };
+        let ft = meta.file_type();
+        Ok(if ft.is_symlink() {
+            Disk::Symlink(fs::read_link(path)?)
+        } else if ft.is_file() {
+            Disk::File(fs::read(path).with_context(|| format!("files: read {}", path.display()))?)
+        } else if ft.is_dir() {
+            Disk::Dir
+        } else {
+            Disk::Other
+        })
+    }
+
+    fn matches(&self, entry: &Entry) -> bool {
+        match (self, entry) {
+            (Disk::Symlink(cur), Entry::Link { to }) => cur == to,
+            (Disk::File(bytes), Entry::Content { sha256: h }) => &sha256(bytes) == h,
+            _ => false,
+        }
+    }
+
+    fn describe(&self) -> String {
+        match self {
+            Disk::Missing => "is missing".into(),
+            Disk::Symlink(to) => format!("is a symlink to {}", to.display()),
+            Disk::File(_) => "is a file".into(),
+            Disk::Dir => "is a directory".into(),
+            Disk::Other => "is a special file".into(),
+        }
+    }
+}
+
+struct Computed {
+    item: PlanItem,
+    desired: Option<Desired>,
+    file: Option<ResolvedFile>,
+}
+
+fn desired_for(
+    f: &ResolvedFile,
+    resolved: &Resolved,
+    ctx: &FilesContext,
+) -> std::result::Result<Desired, String> {
+    match f.mode {
+        Mode::Link => {
+            if fs::symlink_metadata(&f.source_path).is_err() {
+                return Err(format!("source {} does not exist", f.source));
+            }
+            Ok(Desired::Link(f.source_path.clone()))
+        }
+        Mode::Copy => fs::read(&f.source_path)
+            .map(|bytes| Desired::Content {
+                bytes,
+                private: false,
+            })
+            .map_err(|e| format!("read source {}: {e}", f.source)),
+        Mode::Template => {
+            let text = fs::read_to_string(&f.source_path)
+                .map_err(|e| format!("read source {}: {e}", f.source))?;
+            let home = ctx.home.display().to_string();
+            let tctx = TemplateContext {
+                vars: &resolved.vars,
+                host: &resolved.host,
+                home: &home,
+            };
+            template::render(&f.source, &text, &tctx, ctx.secrets.clone())
+                .map(|r| Desired::Content {
+                    bytes: r.text.into_bytes(),
+                    private: r.uses_secrets,
+                })
+                .map_err(|e| format!("{e:#}"))
+        }
+    }
+}
+
+fn diff(old: &[u8], new: &[u8], target: &str) -> Option<String> {
+    if old.len() + new.len() > MAX_DIFF_BYTES {
+        return None;
+    }
+    let (Ok(old), Ok(new)) = (std::str::from_utf8(old), std::str::from_utf8(new)) else {
+        return None;
+    };
+    let d = similar::TextDiff::from_lines(old, new);
+    Some(
+        d.unified_diff()
+            .context_radius(3)
+            .header(
+                &format!("{target} (on disk)"),
+                &format!("{target} (loadout)"),
+            )
+            .to_string(),
+    )
+}
+
+fn compute(resolved: &Resolved, state: &State, ctx: &FilesContext) -> Result<Vec<Computed>> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+
+    for f in &resolved.files {
+        seen.insert(f.path.clone());
+        let target = paths::display(&f.path, ctx.home);
+        let mut item = PlanItem {
+            id: f.path.display().to_string(),
+            target: target.clone(),
+            source: Some(f.source.clone()),
+            mode: Some(f.mode),
+            profile: Some(f.profile.clone()),
+            action: Action::Ok,
+            reason: None,
+            diff: None,
+            can_adopt: false,
+        };
+        let desired = match desired_for(f, resolved, ctx) {
+            Ok(d) => d,
+            Err(reason) => {
+                item.action = Action::Blocked;
+                item.reason = Some(reason);
+                out.push(Computed {
+                    item,
+                    desired: None,
+                    file: Some(f.clone()),
+                });
+                continue;
+            }
+        };
+        let disk = Disk::read(&f.path)?;
+        let entry = state.files.get(&f.path);
+        let managed_unchanged = entry.is_some_and(|e| disk.matches(e));
+
+        let (action, reason) = match (&desired, &disk) {
+            (_, Disk::Missing) => (Action::Create, None),
+            (Desired::Link(to), Disk::Symlink(cur)) if cur == to => (Action::Ok, None),
+            (Desired::Link(_), Disk::File(bytes)) => {
+                let src = fs::read(&f.source_path).ok();
+                if src.as_deref() == Some(bytes.as_slice()) {
+                    (Action::Update, Some("identical file becomes a link".into()))
+                } else if managed_unchanged {
+                    item.diff = src.as_deref().and_then(|s| diff(bytes, s, &target));
+                    (Action::Update, Some("copy becomes a link".into()))
+                } else {
+                    item.diff = src.as_deref().and_then(|s| diff(bytes, s, &target));
+                    item.can_adopt = true;
+                    (Action::Conflict, Some(conflict_reason(entry, &disk)))
+                }
+            }
+            (Desired::Content { bytes: want, .. }, Disk::File(have)) => {
+                if want == have {
+                    (Action::Ok, None)
+                } else {
+                    item.diff = diff(have, want, &target);
+                    if managed_unchanged {
+                        (Action::Update, None)
+                    } else {
+                        item.can_adopt = f.mode == Mode::Copy;
+                        (Action::Conflict, Some(conflict_reason(entry, &disk)))
+                    }
+                }
+            }
+            _ if managed_unchanged => (
+                Action::Update,
+                Some("loadout-managed; mode or source changed".into()),
+            ),
+            _ => (Action::Conflict, Some(conflict_reason(entry, &disk))),
+        };
+        item.action = action;
+        item.reason = reason;
+        out.push(Computed {
+            item,
+            desired: Some(desired),
+            file: Some(f.clone()),
+        });
+    }
+
+    for (path, entry) in &state.files {
+        if seen.contains(path) {
+            continue;
+        }
+        let disk = Disk::read(path)?;
+        let (action, reason) = if matches!(disk, Disk::Missing) || disk.matches(entry) {
+            (Action::Remove, Some("removed from config".to_string()))
+        } else {
+            (
+                Action::Conflict,
+                Some(format!(
+                    "removed from config, but changed on disk ({})",
+                    disk.describe()
+                )),
+            )
+        };
+        out.push(Computed {
+            item: PlanItem {
+                id: path.display().to_string(),
+                target: paths::display(path, ctx.home),
+                source: None,
+                mode: None,
+                profile: None,
+                action,
+                reason,
+                diff: None,
+                can_adopt: false,
+            },
+            desired: None,
+            file: None,
+        });
+    }
+    out.sort_by(|a, b| a.item.target.cmp(&b.item.target));
+    Ok(out)
+}
+
+fn conflict_reason(entry: Option<&Entry>, disk: &Disk) -> String {
+    match entry {
+        Some(_) => format!("changed since last apply ({})", disk.describe()),
+        None => format!(
+            "already exists and is not managed by loadout ({})",
+            disk.describe()
+        ),
+    }
+}
+
+pub fn plan(resolved: &Resolved, ctx: &FilesContext) -> Result<Plan> {
+    let state = State::load(ctx.state_dir)?;
+    Ok(Plan {
+        items: compute(resolved, &state, ctx)?
+            .into_iter()
+            .map(|c| c.item)
+            .collect(),
+    })
+}
+
+/// Recomputes the plan and applies it. Conflicts are applied only when
+/// `resolutions` says how; everything else that is safe is applied.
+pub fn apply(
+    resolved: &Resolved,
+    ctx: &FilesContext,
+    resolutions: &BTreeMap<String, Resolution>,
+) -> Result<ApplyReport> {
+    let mut state = State::load(ctx.state_dir)?;
+    let computed = compute(resolved, &state, ctx)?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let backup_root = ctx.state_dir.join("backups").join(stamp.to_string());
+    let mut report = ApplyReport::default();
+
+    for c in computed {
+        let item = &c.item;
+        let path = PathBuf::from(&item.id);
+        let resolution = resolutions.get(&item.id).copied();
+        let result = (|| -> Result<Outcome> {
+            match item.action {
+                Action::Ok => {
+                    if let Some(d) = &c.desired {
+                        record(&mut state, &path, d);
+                    }
+                    Ok(Outcome::Unchanged)
+                }
+                Action::Blocked => Ok(Outcome::Skipped),
+                Action::Create | Action::Update => {
+                    let d = c.desired.as_ref().expect("desired");
+                    write(&path, d, c.file.as_ref().expect("file"))?;
+                    record(&mut state, &path, d);
+                    Ok(Outcome::Applied)
+                }
+                Action::Remove => {
+                    remove(&path)?;
+                    state.files.remove(&path);
+                    Ok(Outcome::Applied)
+                }
+                Action::Conflict => match resolution {
+                    None | Some(Resolution::Skip) => Ok(Outcome::Skipped),
+                    Some(Resolution::Overwrite) => {
+                        backup(&path, &backup_root)?;
+                        match (&c.desired, &c.file) {
+                            (Some(d), Some(f)) => {
+                                write(&path, d, f)?;
+                                record(&mut state, &path, d);
+                            }
+                            _ => {
+                                state.files.remove(&path);
+                            }
+                        }
+                        Ok(Outcome::Applied)
+                    }
+                    Some(Resolution::Adopt) => {
+                        if !item.can_adopt {
+                            bail!("cannot adopt this target");
+                        }
+                        let f = c.file.as_ref().expect("file");
+                        let bytes =
+                            fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+                        fs::write(&f.source_path, &bytes)
+                            .with_context(|| format!("write {}", f.source_path.display()))?;
+                        let d = match f.mode {
+                            Mode::Link => Desired::Link(f.source_path.clone()),
+                            _ => Desired::Content {
+                                bytes,
+                                private: false,
+                            },
+                        };
+                        write(&path, &d, f)?;
+                        record(&mut state, &path, &d);
+                        Ok(Outcome::Applied)
+                    }
+                },
+            }
+        })();
+        let (outcome, message) = match result {
+            Ok(o) => (o, None),
+            Err(e) => (Outcome::Failed, Some(format!("{e:#}"))),
+        };
+        report.results.push(ApplyResult {
+            id: item.id.clone(),
+            target: item.target.clone(),
+            outcome,
+            message: message.or_else(|| {
+                (outcome == Outcome::Skipped)
+                    .then(|| item.reason.clone())
+                    .flatten()
+            }),
+        });
+    }
+
+    state.save(ctx.state_dir)?;
+    if backup_root.exists() {
+        report.backup_dir = Some(backup_root.display().to_string());
+    }
+    Ok(report)
+}
+
+fn record(state: &mut State, path: &Path, d: &Desired) {
+    let entry = match d {
+        Desired::Link(to) => Entry::Link { to: to.clone() },
+        Desired::Content { bytes, .. } => Entry::Content {
+            sha256: sha256(bytes),
+        },
+    };
+    state.files.insert(path.to_path_buf(), entry);
+}
+
+fn write(path: &Path, d: &Desired, f: &ResolvedFile) -> Result<()> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| anyhow!("{} has no parent", path.display()))?;
+    fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    let tmp = dir.join(format!(
+        ".{}.loadout-tmp",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    let _ = fs::remove_file(&tmp);
+    match d {
+        Desired::Link(to) => {
+            symlink(to, &tmp).with_context(|| format!("symlink {}", tmp.display()))?;
+        }
+        Desired::Content { bytes, private } => {
+            let mode = if *private {
+                0o600
+            } else if f.mode == Mode::Copy {
+                fs::metadata(&f.source_path)
+                    .map(|m| m.permissions().mode() & 0o777)
+                    .unwrap_or(0o644)
+            } else {
+                0o644
+            };
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(mode)
+                .open(&tmp)
+                .with_context(|| format!("create {}", tmp.display()))?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(mode))?;
+        }
+    }
+    if fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
+        bail!("{} is a directory; back it up first", path.display());
+    }
+    fs::rename(&tmp, path).with_context(|| format!("write {}", path.display()))
+}
+
+fn remove(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+        Ok(m) if m.is_dir() => bail!("{} is a directory; not removing", path.display()),
+        Ok(_) => fs::remove_file(path).with_context(|| format!("remove {}", path.display())),
+    }
+}
+
+/// Moves whatever is at `path` into `root`, mirroring its absolute path.
+fn backup(path: &Path, root: &Path) -> Result<()> {
+    if fs::symlink_metadata(path).is_err() {
+        return Ok(());
+    }
+    let rel = path.strip_prefix("/").unwrap_or(path);
+    let dest = root.join(rel);
+    if let Some(dir) = dest.parent() {
+        fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    }
+    fs::rename(path, &dest)
+        .with_context(|| format!("back up {} to {}", path.display(), dest.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::resolve::resolve;
+
+    struct Env {
+        _tmp: tempfile::TempDir,
+        repo: PathBuf,
+        home: PathBuf,
+        state: PathBuf,
+    }
+
+    impl Env {
+        fn new(config: &str, sources: &[(&str, &str)]) -> Env {
+            let tmp = tempfile::tempdir().unwrap();
+            let repo = tmp.path().join("repo");
+            let home = tmp.path().join("home");
+            let state = tmp.path().join("state");
+            fs::create_dir_all(&home).unwrap();
+            fs::create_dir_all(&repo).unwrap();
+            fs::write(repo.join("loadout.yaml"), config).unwrap();
+            for (p, c) in sources {
+                let p = repo.join(p);
+                fs::create_dir_all(p.parent().unwrap()).unwrap();
+                fs::write(p, c).unwrap();
+            }
+            Env {
+                _tmp: tmp,
+                repo,
+                home,
+                state,
+            }
+        }
+
+        fn resolved(&self) -> Resolved {
+            let cfg = Config::load(&self.repo).unwrap();
+            resolve(&cfg, "h", &self.repo, &self.home).unwrap()
+        }
+
+        fn ctx(&self) -> FilesContext<'_> {
+            FilesContext {
+                home: &self.home,
+                state_dir: &self.state,
+                secrets: Arc::new(Secrets::new(self.home.clone())),
+            }
+        }
+
+        fn plan(&self) -> Plan {
+            plan(&self.resolved(), &self.ctx()).unwrap()
+        }
+
+        fn apply(&self, res: &[(&str, Resolution)]) -> ApplyReport {
+            let res = res
+                .iter()
+                .map(|(t, r)| (self.home.join(t).display().to_string(), *r))
+                .collect();
+            apply(&self.resolved(), &self.ctx(), &res).unwrap()
+        }
+
+        fn action(&self, target: &str) -> Action {
+            let id = self.home.join(target).display().to_string();
+            self.plan()
+                .items
+                .iter()
+                .find(|i| i.id == id)
+                .unwrap()
+                .action
+        }
+    }
+
+    fn cfg(files: &str) -> String {
+        format!(
+            "version: 1\nhosts: {{ h: {{ profiles: [p], vars: {{ name: Ada }} }} }}\nprofiles:\n  p:\n    files:\n{files}"
+        )
+    }
+
+    #[test]
+    fn link_create_then_ok() {
+        let e = Env::new(&cfg("      ~/.zshrc: z\n"), &[("z", "zsh\n")]);
+        assert_eq!(e.action(".zshrc"), Action::Create);
+        let r = e.apply(&[]);
+        assert_eq!(r.count(Outcome::Applied), 1);
+        assert_eq!(
+            fs::read_link(e.home.join(".zshrc")).unwrap(),
+            e.repo.join("z")
+        );
+        assert_eq!(e.action(".zshrc"), Action::Ok);
+    }
+
+    #[test]
+    fn existing_unmanaged_file_is_a_conflict_with_diff() {
+        let e = Env::new(&cfg("      ~/.zshrc: z\n"), &[("z", "new\n")]);
+        fs::write(e.home.join(".zshrc"), "old\n").unwrap();
+        let p = e.plan();
+        let item = &p.items[0];
+        assert_eq!(item.action, Action::Conflict);
+        assert!(item.can_adopt);
+        assert!(item.diff.as_ref().unwrap().contains("-old\n+new"));
+
+        // Not resolved → skipped, file untouched.
+        e.apply(&[]);
+        assert_eq!(fs::read_to_string(e.home.join(".zshrc")).unwrap(), "old\n");
+
+        // Overwrite → backed up, then linked.
+        let r = e.apply(&[(".zshrc", Resolution::Overwrite)]);
+        let backup = PathBuf::from(r.backup_dir.unwrap())
+            .join(e.home.join(".zshrc").strip_prefix("/").unwrap());
+        assert_eq!(fs::read_to_string(backup).unwrap(), "old\n");
+        assert_eq!(e.action(".zshrc"), Action::Ok);
+    }
+
+    #[test]
+    fn identical_existing_file_becomes_link_without_conflict() {
+        let e = Env::new(&cfg("      ~/.zshrc: z\n"), &[("z", "same\n")]);
+        fs::write(e.home.join(".zshrc"), "same\n").unwrap();
+        assert_eq!(e.action(".zshrc"), Action::Update);
+    }
+
+    #[test]
+    fn adopt_pulls_disk_change_into_repo() {
+        let e = Env::new(&cfg("      ~/.zshrc: z\n"), &[("z", "repo\n")]);
+        fs::write(e.home.join(".zshrc"), "mine\n").unwrap();
+        e.apply(&[(".zshrc", Resolution::Adopt)]);
+        assert_eq!(fs::read_to_string(e.repo.join("z")).unwrap(), "mine\n");
+        assert_eq!(e.action(".zshrc"), Action::Ok);
+    }
+
+    #[test]
+    fn template_update_is_safe_until_edited_on_disk() {
+        let e = Env::new(
+            &cfg("      ~/.gitconfig: { source: g, mode: template }\n"),
+            &[("g", "name = {{ name }}\n")],
+        );
+        e.apply(&[]);
+        assert_eq!(
+            fs::read_to_string(e.home.join(".gitconfig")).unwrap(),
+            "name = Ada\n"
+        );
+
+        fs::write(e.repo.join("g"), "user = {{ name }}\n").unwrap();
+        assert_eq!(e.action(".gitconfig"), Action::Update);
+        e.apply(&[]);
+
+        fs::write(e.home.join(".gitconfig"), "hand edit\n").unwrap();
+        fs::write(e.repo.join("g"), "v3\n").unwrap();
+        assert_eq!(e.action(".gitconfig"), Action::Conflict);
+    }
+
+    #[test]
+    fn removed_from_config_is_removed_if_unchanged() {
+        let e = Env::new(
+            &cfg("      ~/.a: a\n      ~/.b: { source: b, mode: copy }\n"),
+            &[("a", "a"), ("b", "b")],
+        );
+        e.apply(&[]);
+        fs::write(e.repo.join("loadout.yaml"), cfg("      ~/.a: a\n")).unwrap();
+        assert_eq!(e.action(".b"), Action::Remove);
+        e.apply(&[]);
+        assert!(!e.home.join(".b").exists());
+        assert!(e.plan().items.iter().all(|i| i.action == Action::Ok));
+    }
+
+    #[test]
+    fn missing_secret_blocks_only_that_file() {
+        let e = Env::new(
+            &cfg("      ~/.a: a\n      ~/.tok: { source: t, mode: template }\n"),
+            &[
+                ("a", "a"),
+                ("t", "{{ secret('env://LOADOUT_TEST_UNSET_VAR') }}"),
+            ],
+        );
+        assert_eq!(e.action(".tok"), Action::Blocked);
+        let r = e.apply(&[]);
+        assert_eq!(r.count(Outcome::Applied), 1);
+        assert_eq!(r.count(Outcome::Skipped), 1);
+    }
+
+    #[test]
+    fn existing_directory_is_a_conflict_and_never_removed() {
+        let e = Env::new(
+            &cfg("      ~/.config/nvim: nvim\n"),
+            &[("nvim/init.lua", "x")],
+        );
+        fs::create_dir_all(e.home.join(".config/nvim")).unwrap();
+        assert_eq!(e.action(".config/nvim"), Action::Conflict);
+        let r = e.apply(&[(".config/nvim", Resolution::Overwrite)]);
+        assert_eq!(r.count(Outcome::Applied), 1, "{:?}", r.results);
+        assert_eq!(e.action(".config/nvim"), Action::Ok);
+    }
+}

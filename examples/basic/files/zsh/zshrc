@@ -1,0 +1,2 @@
+# zshrc managed by loadout
+export EDITOR=nvim
