@@ -410,7 +410,7 @@ pub fn apply(desired: &Desired, ctx: &SystemContext) -> Result<Vec<ApplyResult>>
             .collect()
     };
 
-    let batches: [(PackageKind, Action, &str, &[&str]); 8] = [
+    let batches: [(PackageKind, Action, &str, &[&str]); 9] = [
         (PackageKind::Tap, Action::Create, "brew", &["tap"]),
         (PackageKind::Formula, Action::Create, "brew", &["install"]),
         (
@@ -429,6 +429,7 @@ pub fn apply(desired: &Desired, ctx: &SystemContext) -> Result<Vec<ApplyResult>>
             "brew",
             &["uninstall", "--cask"],
         ),
+        (PackageKind::Mas, Action::Remove, "mas", &["uninstall"]),
     ];
     let mut done: BTreeSet<String> = BTreeSet::new();
     for (kind, action, program, prefix) in batches {
@@ -637,6 +638,35 @@ mod tests {
             .map(|i| i.name.as_str())
             .collect();
         assert_eq!(removed, ["fd", "rg"]);
+    }
+
+    #[test]
+    fn prune_uninstalls_mas_apps() {
+        let fake = Fake::new(
+            &["mas"],
+            &[("mas list", "497799835 Xcode (15.0)\n12345 Old (1.0)\n")],
+        );
+        let mut desired = Desired::default();
+        merge(
+            &mut desired,
+            &packages("prune: true\nbrew: { mas: [497799835] }"),
+            "p",
+        );
+        let items = plan(&desired, &ctx(&fake)).unwrap();
+        let removed: Vec<_> = items
+            .iter()
+            .filter(|i| i.action == Action::Remove)
+            .map(|i| i.name.as_str())
+            .collect();
+        assert_eq!(removed, ["12345"]);
+
+        let report = apply(&desired, &ctx(&fake)).unwrap();
+        assert!(
+            report
+                .iter()
+                .any(|r| r.id == "mas:12345" && r.outcome == Outcome::Applied)
+        );
+        assert!(fake.calls().iter().any(|c| c == "mas uninstall 12345"));
     }
 
     #[test]

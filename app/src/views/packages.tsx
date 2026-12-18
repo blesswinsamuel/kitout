@@ -1,8 +1,10 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { ActionBadge } from "../components/action";
 import { PageHeader } from "../components/page";
+import { Badge } from "../components/ui/badge";
 import { SegmentedTabs, Tabs } from "../components/ui/tabs";
-import type { PackageKind, Plan } from "../lib/api";
+import type { PackageItem, PackageKind, Plan } from "../lib/api";
+import { cn } from "../lib/cn";
 
 const backends: { id: string; label: string; kinds: PackageKind[] }[] = [
   { id: "brew", label: "Homebrew", kinds: ["formula", "cask", "tap"] },
@@ -18,9 +20,29 @@ const kindLabels: Record<PackageKind, string> = {
   mise: "Tools",
 };
 
+function PackageRow(props: { item: PackageItem }) {
+  const pruned = () => props.item.action === "remove";
+  return (
+    <tr class={cn("hover:bg-accent/40", pruned() && "bg-danger/5 hover:bg-danger/10")}>
+      <td class="selectable px-4 py-1.5 font-mono text-[12px]">
+        {props.item.name}
+        <Show when={props.item.reason}>
+          <div class="text-[11px] text-muted-foreground">{props.item.reason}</div>
+        </Show>
+      </td>
+      <td class="px-4 py-1.5 text-xs text-muted-foreground">{props.item.version}</td>
+      <td class="px-4 py-1.5 text-xs">{props.item.profile}</td>
+      <td class="px-4 py-1.5">
+        <ActionBadge action={props.item.action} />
+      </td>
+    </tr>
+  );
+}
+
 export function PackagesView(props: { plan: Plan | undefined }) {
   const items = () => props.plan?.packages ?? [];
   const pending = () => items().filter((i) => i.action !== "ok").length;
+  const removals = () => items().filter((i) => i.action === "remove");
   const rowsOf = (kinds: PackageKind[]) => items().filter((i) => kinds.includes(i.kind));
   const alertOf = (kinds: PackageKind[]) => rowsOf(kinds).some((i) => i.action !== "ok");
 
@@ -47,13 +69,19 @@ export function PackagesView(props: { plan: Plan | undefined }) {
   });
 
   const rows = () => items().filter((i) => i.kind === kind());
+  const declared = () => rows().filter((i) => i.action !== "remove");
+  const pruned = () => rows().filter((i) => i.action === "remove");
 
   return (
     <div class="flex h-full flex-col">
       <PageHeader
         title="Packages"
         subtitle={pending() > 0 ? `${pending()} pending of ${items().length}` : `${items().length} managed`}
-      />
+      >
+        <Show when={removals().length > 0}>
+          <Badge tone="danger">{removals().length} to prune</Badge>
+        </Show>
+      </PageHeader>
       <Show
         when={activeBackends().length > 0}
         fallback={
@@ -96,23 +124,15 @@ export function PackagesView(props: { plan: Plan | undefined }) {
               </tr>
             </thead>
             <tbody class="divide-y">
-              <For each={rows()}>
-                {(i) => (
-                  <tr class="hover:bg-accent/40">
-                    <td class="selectable px-4 py-1.5 font-mono text-[12px]">
-                      {i.name}
-                      <Show when={i.reason}>
-                        <div class="text-[11px] text-muted-foreground">{i.reason}</div>
-                      </Show>
-                    </td>
-                    <td class="px-4 py-1.5 text-xs text-muted-foreground">{i.version}</td>
-                    <td class="px-4 py-1.5 text-xs">{i.profile}</td>
-                    <td class="px-4 py-1.5">
-                      <ActionBadge action={i.action} />
-                    </td>
-                  </tr>
-                )}
-              </For>
+              <For each={declared()}>{(i) => <PackageRow item={i} />}</For>
+              <Show when={pruned().length > 0}>
+                <tr class="bg-danger/5">
+                  <td colspan={4} class="px-4 py-1.5 text-[11px] font-medium text-danger">
+                    Installed but not listed · {pruned().length} will be pruned
+                  </td>
+                </tr>
+                <For each={pruned()}>{(i) => <PackageRow item={i} />}</For>
+              </Show>
             </tbody>
           </table>
         </div>

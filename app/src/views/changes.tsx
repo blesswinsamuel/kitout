@@ -12,7 +12,7 @@ const groupLabel: Record<Action, string> = {
   conflict: "Needs a decision",
   create: "New",
   update: "Changed",
-  remove: "Removed from repo",
+  remove: "To remove",
   blocked: "Blocked",
   ok: "Up to date",
 };
