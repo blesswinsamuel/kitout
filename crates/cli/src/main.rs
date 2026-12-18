@@ -7,6 +7,7 @@ use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use loadout_core::{
     Action, ApplyReport, Config, Context, Engine, Machine, Outcome, Plan, PlanItem, Resolution,
+    paths, repo,
 };
 
 #[derive(Parser)]
@@ -52,12 +53,21 @@ enum Command {
     Hosts,
     /// Set this machine's repo and host (stored in machine.yaml)
     Use {
-        /// Path to the repo containing loadout.yaml
+        /// Path to the repo containing loadout.yaml (`~` is expanded)
         #[arg(value_name = "REPO")]
-        path: PathBuf,
+        path: String,
         /// Host name from the repo
         #[arg(value_name = "HOST")]
         name: Option<String>,
+    },
+    /// Clone a repo that contains loadout.yaml
+    Clone {
+        /// Git URL to clone
+        #[arg(value_name = "URL")]
+        url: String,
+        /// Where to clone to (default: ~/dotfiles)
+        #[arg(value_name = "DIR")]
+        dest: Option<String>,
     },
 }
 
@@ -76,6 +86,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Use { path, name } => {
             let mut m = Machine::load()?;
+            let path = paths::expand_home(&path)?;
+            if !path.is_dir() {
+                bail!("repo: {} does not exist", path.display());
+            }
             let repo = std::fs::canonicalize(&path)?;
             Config::load(&repo)?;
             m.repo = Some(repo);
@@ -97,6 +111,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     .unwrap_or("-".into()),
                 m.host.as_deref().unwrap_or("-"),
                 Machine::path()?.display()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Clone { url, dest } => {
+            let dest = match dest {
+                Some(dest) => paths::expand_home(&dest)?,
+                None => paths::home()?.join("dotfiles"),
+            };
+            let repo = repo::clone(&url, &dest)?;
+            println!("Cloned into {}", repo.display());
+            println!(
+                "{}",
+                paint("2", &format!("Next: loadout use {} <host>", repo.display()))
             );
             Ok(ExitCode::SUCCESS)
         }

@@ -4,6 +4,7 @@ pub mod config;
 pub mod files;
 pub mod machine;
 pub mod paths;
+pub mod repo;
 pub mod resolve;
 pub mod secrets;
 pub mod state;

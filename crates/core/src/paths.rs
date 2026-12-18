@@ -40,6 +40,11 @@ pub fn expand(path: &str, home: &Path) -> PathBuf {
     }
 }
 
+/// Expands a leading `~/` against this machine's home directory.
+pub fn expand_home(path: &str) -> Result<PathBuf> {
+    Ok(expand(path, &home()?))
+}
+
 /// Shows `path` with `home` replaced by `~`.
 pub fn display(path: &Path, home: &Path) -> String {
     match path.strip_prefix(home) {

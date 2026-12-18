@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { FolderOpen } from "lucide-solid";
+import { FolderOpen, GitBranch } from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
 import { PageHeader } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -7,22 +7,40 @@ import { Card, CardHeader } from "../components/ui/card";
 import { api, errorMessage, type HostSummary, type MachineInfo } from "../lib/api";
 import { cn } from "../lib/cn";
 
+/** Offered on a machine that has not been pointed at a repo yet. */
+const DEFAULT_REPO = "~/dotfiles";
+
 /** Machine setup: which repo and which host. Also the first-run screen. */
 export function SettingsView(props: { machine: MachineInfo | undefined; firstRun: boolean; onSaved: () => void }) {
-  const [repo, setRepo] = createSignal(props.machine?.repo ?? "");
+  const [repo, setRepo] = createSignal(props.machine?.repo ?? DEFAULT_REPO);
   const [host, setHost] = createSignal(props.machine?.host ?? "");
   const [hosts, setHosts] = createSignal<HostSummary[]>([]);
+  const [missing, setMissing] = createSignal(false);
+  const [gitUrl, setGitUrl] = createSignal("");
+  const [cloning, setCloning] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
 
   const loadHosts = async (path: string) => {
     setError(null);
     setHosts([]);
+    setMissing(false);
     if (!path) return;
     try {
+      const state = await api.repoState(path);
+      if (!state.exists) {
+        setMissing(true);
+        return;
+      }
+      if (!state.hasConfig) {
+        setError(`${path} has no loadout.yaml.`);
+        return;
+      }
       const hs = await api.listHosts(path);
       setHosts(hs);
-      if (!hs.some((h) => h.name === host())) setHost(hs[0]?.name ?? "");
+      if (hs.some((h) => h.name === host())) return;
+      const byHostname = hs.find((h) => h.name === props.machine?.hostname);
+      setHost(byHostname?.name ?? hs[0]?.name ?? "");
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -34,6 +52,22 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
     if (typeof dir === "string") {
       setRepo(dir);
       await loadHosts(dir);
+    }
+  };
+
+  const clone = async () => {
+    if (!gitUrl().trim() || !repo()) return;
+    setCloning(true);
+    setError(null);
+    try {
+      const path = await api.cloneRepo(gitUrl().trim(), repo());
+      setRepo(path);
+      setGitUrl("");
+      await loadHosts(path);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setCloning(false);
     }
   };
 
@@ -74,13 +108,34 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
                   setRepo(e.currentTarget.value);
                   void loadHosts(e.currentTarget.value);
                 }}
-                placeholder="/Users/you/dotfiles"
+                placeholder="~/dotfiles"
                 class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40"
               />
               <Button variant="outline" onClick={pick}>
                 <FolderOpen /> Choose…
               </Button>
             </div>
+            <Show when={missing()}>
+              <div class="space-y-2 border-t p-4">
+                <div class="text-xs text-muted-foreground">
+                  <span class="font-mono">{repo()}</span> does not exist yet. Clone your repo into it.
+                </div>
+                <div class="flex gap-2">
+                  <input
+                    value={gitUrl()}
+                    onInput={(e) => setGitUrl(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void clone();
+                    }}
+                    placeholder="git@github.com:you/dotfiles.git"
+                    class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                  <Button onClick={() => void clone()} disabled={!gitUrl().trim() || cloning()}>
+                    <GitBranch /> {cloning() ? "Cloning…" : "Clone"}
+                  </Button>
+                </div>
+              </div>
+            </Show>
           </Card>
 
           <Card>

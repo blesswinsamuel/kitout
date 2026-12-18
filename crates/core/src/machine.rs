@@ -45,3 +45,8 @@ impl Machine {
         std::fs::write(path, text).with_context(|| format!("machine: write {}", path.display()))
     }
 }
+
+/// This machine's hostname, used to pick a default host in the app.
+pub fn hostname() -> Option<String> {
+    hostname::get().ok()?.into_string().ok()
+}

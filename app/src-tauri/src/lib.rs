@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use loadout_core::{ApplyReport, Config, Context, Engine, Machine, Overview, Plan, Resolution};
 use serde::Serialize;
@@ -29,6 +28,7 @@ fn engine() -> anyhow::Result<Engine> {
 struct MachineInfo {
     repo: Option<String>,
     host: Option<String>,
+    hostname: Option<String>,
     config_path: String,
     version: &'static str,
 }
@@ -40,9 +40,40 @@ async fn machine() -> CmdResult<MachineInfo> {
         Ok(MachineInfo {
             repo: m.repo.map(|r| r.display().to_string()),
             host: m.host,
+            hostname: loadout_core::machine::hostname(),
             config_path: Machine::path()?.display().to_string(),
             version: loadout_core::VERSION,
         })
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RepoState {
+    exists: bool,
+    has_config: bool,
+}
+
+#[tauri::command]
+async fn repo_state(path: String) -> CmdResult<RepoState> {
+    blocking(move || {
+        let path = loadout_core::paths::expand_home(&path)?;
+        Ok(RepoState {
+            exists: path.is_dir(),
+            has_config: path.join(loadout_core::config::CONFIG_FILE).is_file(),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn clone_repo(url: String, dest: String) -> CmdResult<String> {
+    blocking(move || {
+        let dest = loadout_core::paths::expand_home(&dest)?;
+        Ok(loadout_core::repo::clone(&url, &dest)?
+            .display()
+            .to_string())
     })
     .await
 }
@@ -56,7 +87,8 @@ struct HostInfo {
 #[tauri::command]
 async fn list_hosts(repo: String) -> CmdResult<Vec<HostInfo>> {
     blocking(move || {
-        let cfg = Config::load(&PathBuf::from(repo))?;
+        let repo = loadout_core::paths::expand_home(&repo)?;
+        let cfg = Config::load(&repo)?;
         Ok(cfg
             .hosts
             .into_iter()
@@ -72,6 +104,10 @@ async fn list_hosts(repo: String) -> CmdResult<Vec<HostInfo>> {
 #[tauri::command]
 async fn set_machine(repo: String, host: String) -> CmdResult<()> {
     blocking(move || {
+        let repo = loadout_core::paths::expand_home(&repo)?;
+        if !repo.is_dir() {
+            anyhow::bail!("repo: {} does not exist", repo.display());
+        }
         let repo = std::fs::canonicalize(&repo)?;
         let cfg = Config::load(&repo)?;
         if !cfg.hosts.contains_key(&host) {
@@ -107,6 +143,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             machine,
+            repo_state,
+            clone_repo,
             list_hosts,
             set_machine,
             overview,

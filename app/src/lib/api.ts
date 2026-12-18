@@ -49,12 +49,20 @@ export interface Overview {
 export interface MachineInfo {
   repo: string | null;
   host: string | null;
+  hostname: string | null;
   configPath: string;
   version: string;
 }
 
+export interface RepoState {
+  exists: boolean;
+  hasConfig: boolean;
+}
+
 export const api = {
   machine: () => invoke<MachineInfo>("machine"),
+  repoState: (path: string) => invoke<RepoState>("repo_state", { path }),
+  cloneRepo: (url: string, dest: string) => invoke<string>("clone_repo", { url, dest }),
   listHosts: (repo: string) => invoke<HostSummary[]>("list_hosts", { repo }),
   setMachine: (repo: string, host: string) => invoke<void>("set_machine", { repo, host }),
   overview: () => invoke<Overview>("overview"),
