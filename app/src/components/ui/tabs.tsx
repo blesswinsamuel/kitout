@@ -9,6 +9,47 @@ export interface Tab {
   alert?: boolean;
 }
 
+/** A second-level tab strip: smaller, segmented, sits under the main tabs. */
+export function SegmentedTabs(props: { tabs: Tab[]; value: string | null; onChange: (id: string) => void }) {
+  return (
+    <div class="flex shrink-0 items-center border-b px-2 py-1.5">
+      <div role="tablist" class="flex items-center gap-0.5 rounded-md bg-muted p-0.5">
+        <For each={props.tabs}>
+          {(tab) => {
+            const selected = () => props.value === tab.id;
+            return (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selected()}
+                onClick={() => props.onChange(tab.id)}
+                class={cn(
+                  "flex h-6 items-center gap-1 rounded px-2 text-xs whitespace-nowrap transition-colors",
+                  selected()
+                    ? "bg-background font-medium text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {tab.label}
+                <Show when={tab.count !== undefined}>
+                  <span
+                    class={cn(
+                      "text-[11px] tabular-nums",
+                      tab.alert ? "text-warning" : "text-muted-foreground",
+                    )}
+                  >
+                    {tab.count}
+                  </span>
+                </Show>
+              </button>
+            );
+          }}
+        </For>
+      </div>
+    </div>
+  );
+}
+
 export function Tabs(props: { tabs: Tab[]; value: string | null; onChange: (id: string) => void }) {
   return (
     <div role="tablist" class="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b px-2">
