@@ -184,14 +184,7 @@ Config holds refs only. A ref's scheme picks the backend:
 | `bw://item/field`                | Bitwarden (`bw` / `bws`)                 |
 | `env://NAME`                     | process environment                      |
 | `dotenv://path#NAME`             | an env file outside the repo             |
-| `age://path#key`                 | age-encrypted file in the repo           |
 
-- `age://path#key.path` is decrypted in-process, no `age` binary needed.
-  `key.path` walks the decrypted YAML by dots, e.g.
-  `age://secrets.age#personal.Git.Email`. The identity comes from
-  `$AGE_KEY_FILE`, else `~/.config/age/keys.txt`, unless the ref names one:
-  `age://secrets.age#git.email?identity=op://Private/key/private key`.
-  Age and OpenSSH private keys both work.
 - A path is `~/…`, absolute, or relative to the repo.
 - Default backend per profile, so `secret: anthropic` resolves against the
   profile's backend (e.g. work → 1Password, personal → keychain).

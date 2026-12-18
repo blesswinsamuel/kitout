@@ -33,8 +33,7 @@ the same `loadout.yaml`. No telemetry.
 - Secrets stay out of the repo. Templates call
   `{{ secret("op://vault/item/field") }}`; refs can point at 1Password,
   the OS keychain (`keychain://service/account`), environment variables
-  (`env://NAME`), an env file (`dotenv://~/.secrets.env#NAME`), or an
-  age-encrypted file in the repo (`age://secrets.age#vault.item`).
+  (`env://NAME`), or an env file (`dotenv://~/.secrets.env#NAME`).
 
 ```yaml
 version: 1
