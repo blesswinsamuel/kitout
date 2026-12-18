@@ -1,0 +1,23 @@
+# Local development for the desktop app.
+#
+# `bun tauri dev` starts Vite on :1420 and opens the app window; the proxy
+# serves it at loadout.localhost.
+#
+# Usage (from repo root):
+#
+#   devyard start -f    # foreground; Ctrl-C stops
+#   devyard start       # detached
+#   devyard logs -f
+#   devyard stop
+
+name: loadout
+primary: app
+
+services:
+  app:
+    run: bun tauri dev
+    dir: ./app
+    port: 1420
+    build:
+      run: bun install
+      sources: [app/package.json, app/bun.lock]
