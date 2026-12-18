@@ -17,7 +17,7 @@ const planned: Record<string, { title: string; icon: () => JSX.Element; body: st
   secrets: {
     title: "Secrets",
     icon: () => <KeyRound />,
-    body: "See every secret reference, whether it resolves, and store values in the OS keychain. Templates can already use secret('op://…'), keychain://, env:// and dotenv://.",
+    body: "See every secret reference, whether it resolves, and store values in the OS keychain. Templates can already use secret('op://…'), keychain://, env://, dotenv:// and age://.",
   },
   updates: {
     title: "Updates",

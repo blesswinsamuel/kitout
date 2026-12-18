@@ -91,7 +91,7 @@ mod tests {
     fn renders_vars_builtins_and_keeps_newline() {
         let mut vars = Vars::new();
         vars.insert("email".into(), "a@b.c".into());
-        let s = Arc::new(Secrets::new(PathBuf::from("/")));
+        let s = Arc::new(Secrets::new(PathBuf::from("/"), PathBuf::from("/")));
         let r = render("t", "{{ email }} {{ host }} {{ home }}\n", &ctx(&vars), s).unwrap();
         assert_eq!(r.text, "a@b.c laptop /home/u\n");
         assert!(!r.uses_secrets);
@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn undefined_var_is_an_error() {
         let vars = Vars::new();
-        let s = Arc::new(Secrets::new(PathBuf::from("/")));
+        let s = Arc::new(Secrets::new(PathBuf::from("/"), PathBuf::from("/")));
         assert!(render("t", "{{ nope }}", &ctx(&vars), s).is_err());
     }
 
@@ -109,7 +109,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("s.env"), "K=v\n").unwrap();
         let vars = Vars::new();
-        let s = Arc::new(Secrets::new(dir.path().to_path_buf()));
+        let s = Arc::new(Secrets::new(dir.path().to_path_buf(), PathBuf::from("/")));
         let r = render("t", "{{ secret('dotenv://~/s.env#K') }}", &ctx(&vars), s).unwrap();
         assert_eq!(r.text, "v");
         assert!(r.uses_secrets);

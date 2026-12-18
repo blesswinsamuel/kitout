@@ -81,7 +81,7 @@ pub struct HostSummary {
 impl Engine {
     pub fn open(ctx: Context) -> Result<Engine> {
         let config = Config::load(&ctx.repo)?;
-        let secrets = Arc::new(secrets::Secrets::new(ctx.home.clone()));
+        let secrets = Arc::new(secrets::Secrets::new(ctx.home.clone(), ctx.repo.clone()));
         Ok(Engine {
             ctx,
             config,

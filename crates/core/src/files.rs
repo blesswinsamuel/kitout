@@ -591,7 +591,7 @@ mod tests {
             FilesContext {
                 home: &self.home,
                 state_dir: &self.state,
-                secrets: Arc::new(Secrets::new(self.home.clone())),
+                secrets: Arc::new(Secrets::new(self.home.clone(), self.repo.clone())),
             }
         }
 
