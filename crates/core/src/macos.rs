@@ -103,7 +103,13 @@ fn url_of(entry: &DockEntry, home: &Path) -> String {
 fn wanted_entries(dock: &Dock, home: &Path) -> Vec<Entry> {
     dock.entries
         .iter()
-        .map(|e| (url_of(e, home), section_of(e)))
+        // `dockutil --list` prints URLs with a trailing slash; compare without.
+        .map(|e| {
+            (
+                url_of(e, home).trim_end_matches('/').to_string(),
+                section_of(e),
+            )
+        })
         .collect()
 }
 
@@ -422,6 +428,25 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].action, Action::Ok);
         assert!(items[0].diff.is_none());
+    }
+
+    #[test]
+    fn folders_and_sections_compare_like_dockutil_reports_them() {
+        if !is_macos() {
+            return;
+        }
+        let m = macos(
+            "dock:\n  entries:\n    - { path: /Applications/, section: others, options: { view: grid } }\n",
+        );
+        let fake = Fake::new(
+            &["dockutil"],
+            &[(
+                "dockutil --list",
+                "Applications\tfile:///Applications/\tpersistentOthers\t\t\n",
+            )],
+        );
+        let items = plan(&m, &ctx(&fake)).unwrap();
+        assert_eq!(items[0].action, Action::Ok);
     }
 
     #[test]
