@@ -37,7 +37,13 @@ pub struct ResolvedFile {
     pub profile: String,
 }
 
-pub fn resolve(config: &Config, host: &str, repo: &Path, home: &Path) -> Result<Resolved> {
+pub fn resolve(
+    config: &Config,
+    host: &str,
+    repo: &Path,
+    home: &Path,
+    config_home: &Path,
+) -> Result<Resolved> {
     let h = config.hosts.get(host).ok_or_else(|| {
         let known: Vec<_> = config.hosts.keys().map(String::as_str).collect();
         anyhow!("unknown host {host:?} (known: {})", known.join(", "))
@@ -80,7 +86,7 @@ pub fn resolve(config: &Config, host: &str, repo: &Path, home: &Path) -> Result<
     vars.extend(h.vars.clone());
 
     if let Some(mise) = &packages.mise {
-        let path = paths::config_home(home).join("mise").join("config.toml");
+        let path = config_home.join("mise").join("config.toml");
         if files.contains_key(&path) {
             bail!(
                 "profile {:?}: packages.mise writes {}, so it cannot also be a file entry",
@@ -146,7 +152,14 @@ profiles:
     #[test]
     fn later_profiles_and_host_vars_win() {
         let cfg = Config::parse(CFG).unwrap();
-        let r = resolve(&cfg, "laptop", Path::new("/repo"), Path::new("/home/u")).unwrap();
+        let r = resolve(
+            &cfg,
+            "laptop",
+            Path::new("/repo"),
+            Path::new("/home/u"),
+            Path::new("/home/u/.config"),
+        )
+        .unwrap();
         assert_eq!(r.vars["name"], "host");
         assert_eq!(r.vars["editor"], "vim");
         let zshrc = r
@@ -162,12 +175,30 @@ profiles:
     #[test]
     fn unknown_host_and_escaping_source_fail() {
         let cfg = Config::parse(CFG).unwrap();
-        assert!(resolve(&cfg, "nope", Path::new("/r"), Path::new("/h")).is_err());
+        assert!(
+            resolve(
+                &cfg,
+                "nope",
+                Path::new("/r"),
+                Path::new("/h"),
+                Path::new("/h/.config")
+            )
+            .is_err()
+        );
         let bad = Config::parse(
             "version: 1\nhosts: { h: { profiles: [p] } }\nprofiles: { p: { files: { ~/.x: ../x } } }",
         )
         .unwrap();
-        assert!(resolve(&bad, "h", Path::new("/r"), Path::new("/h")).is_err());
+        assert!(
+            resolve(
+                &bad,
+                "h",
+                Path::new("/r"),
+                Path::new("/h"),
+                Path::new("/h/.config")
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -206,7 +237,14 @@ profiles:
 
     fn resolved(cfg: &str) -> Resolved {
         let cfg = Config::parse(cfg).unwrap();
-        resolve(&cfg, "studio", Path::new("/repo"), Path::new("/home/u")).unwrap()
+        resolve(
+            &cfg,
+            "studio",
+            Path::new("/repo"),
+            Path::new("/home/u"),
+            Path::new("/home/u/.config"),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -292,7 +330,14 @@ profiles:
 "#,
         )
         .unwrap();
-        let err = resolve(&err, "h", Path::new("/r"), Path::new("/h")).unwrap_err();
+        let err = resolve(
+            &err,
+            "h",
+            Path::new("/r"),
+            Path::new("/h"),
+            Path::new("/h/.config"),
+        )
+        .unwrap_err();
         assert!(format!("{err:#}").contains("cannot also be a file entry"));
     }
 }

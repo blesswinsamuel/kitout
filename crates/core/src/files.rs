@@ -616,7 +616,14 @@ mod tests {
 
         fn resolved(&self) -> Resolved {
             let cfg = Config::load(&self.repo).unwrap();
-            resolve(&cfg, "h", &self.repo, &self.home).unwrap()
+            resolve(
+                &cfg,
+                "h",
+                &self.repo,
+                &self.home,
+                &self.home.join(".config"),
+            )
+            .unwrap()
         }
 
         fn ctx(&self) -> FilesContext<'_> {

@@ -103,7 +103,14 @@ impl Engine {
     }
 
     pub fn resolve(&self) -> Result<Resolved> {
-        resolve::resolve(&self.config, &self.ctx.host, &self.ctx.repo, &self.ctx.home)
+        let config_home = paths::config_home(&self.ctx.home);
+        resolve::resolve(
+            &self.config,
+            &self.ctx.host,
+            &self.ctx.repo,
+            &self.ctx.home,
+            &config_home,
+        )
     }
 
     fn files_ctx(&self) -> files::FilesContext<'_> {
