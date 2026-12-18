@@ -4,7 +4,7 @@ import { PageHeader } from "../components/page";
 import type { Plan } from "../lib/api";
 
 export function FilesView(props: { plan: Plan | undefined }) {
-  const items = () => (props.plan?.items ?? []).filter((i) => i.source);
+  const items = () => (props.plan?.items ?? []).filter((i) => i.source || i.mode === "generated");
   return (
     <div class="flex h-full flex-col">
       <PageHeader title="Files" subtitle={`${items().length} managed`} />
@@ -24,7 +24,9 @@ export function FilesView(props: { plan: Plan | undefined }) {
               {(i) => (
                 <tr class="hover:bg-accent/40">
                   <td class="selectable px-4 py-1.5 font-mono text-[12px]">{i.target}</td>
-                  <td class="selectable px-4 py-1.5 font-mono text-[12px] text-muted-foreground">{i.source}</td>
+                  <td class="selectable px-4 py-1.5 font-mono text-[12px] text-muted-foreground">
+                    {i.source ?? "generated"}
+                  </td>
                   <td class="px-4 py-1.5 text-xs">{i.mode}</td>
                   <td class="px-4 py-1.5 text-xs">{i.profile}</td>
                   <td class="px-4 py-1.5">

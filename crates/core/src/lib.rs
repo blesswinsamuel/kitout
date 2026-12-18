@@ -3,9 +3,12 @@
 pub mod config;
 pub mod files;
 pub mod machine;
+pub mod macos;
+pub mod packages;
 pub mod paths;
 pub mod repo;
 pub mod resolve;
+pub mod runner;
 pub mod secrets;
 pub mod state;
 pub mod template;
@@ -20,7 +23,10 @@ use serde::Serialize;
 pub use config::Config;
 pub use files::{Action, ApplyReport, Outcome, Plan, PlanItem, Resolution};
 pub use machine::Machine;
+pub use macos::MacosItem;
+pub use packages::PackageItem;
 pub use resolve::Resolved;
+pub use runner::{Command, Executor};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -59,6 +65,7 @@ pub struct Engine {
     pub ctx: Context,
     pub config: Config,
     secrets: Arc<secrets::Secrets>,
+    exec: Arc<dyn runner::Executor>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -80,12 +87,18 @@ pub struct HostSummary {
 
 impl Engine {
     pub fn open(ctx: Context) -> Result<Engine> {
+        Engine::with_executor(ctx, Arc::new(runner::Command))
+    }
+
+    /// For tests: everything runs through `exec`.
+    pub fn with_executor(ctx: Context, exec: Arc<dyn runner::Executor>) -> Result<Engine> {
         let config = Config::load(&ctx.repo)?;
         let secrets = Arc::new(secrets::Secrets::new(ctx.home.clone(), ctx.repo.clone()));
         Ok(Engine {
             ctx,
             config,
             secrets,
+            exec,
         })
     }
 
@@ -101,12 +114,34 @@ impl Engine {
         }
     }
 
-    pub fn plan(&self) -> Result<Plan> {
-        files::plan(&self.resolve()?, &self.files_ctx())
+    fn system_ctx(&self) -> runner::SystemContext<'_> {
+        runner::SystemContext {
+            home: &self.ctx.home,
+            exec: self.exec.as_ref(),
+        }
     }
 
+    pub fn plan(&self) -> Result<Plan> {
+        let resolved = self.resolve()?;
+        let files = files::plan(&resolved, &self.files_ctx())?;
+        Ok(Plan {
+            items: files.items,
+            packages: packages::plan(&resolved.packages, &self.system_ctx())?,
+            macos: macos::plan(&resolved.macos, &self.system_ctx())?,
+        })
+    }
+
+    /// Applies files, then packages, then macOS — so a generated config exists
+    /// before the tool that reads it runs, and the Dock restarts last.
     pub fn apply(&self, resolutions: &BTreeMap<String, Resolution>) -> Result<ApplyReport> {
-        files::apply(&self.resolve()?, &self.files_ctx(), resolutions)
+        let resolved = self.resolve()?;
+        let mut report = files::apply(&resolved, &self.files_ctx(), resolutions)?;
+        let ctx = self.system_ctx();
+        report
+            .results
+            .extend(packages::apply(&resolved.packages, &ctx)?);
+        report.results.extend(macos::apply(&resolved.macos, &ctx)?);
+        Ok(report)
     }
 
     pub fn overview(&self) -> Result<Overview> {

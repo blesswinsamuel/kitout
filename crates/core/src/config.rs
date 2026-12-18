@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 pub const CONFIG_FILE: &str = "loadout.yaml";
@@ -37,7 +37,112 @@ pub struct Profile {
     /// Target path (may start with `~/`) → source in the repo.
     #[serde(default)]
     pub files: BTreeMap<String, FileEntry>,
+    #[serde(default)]
+    pub packages: Packages,
+    #[serde(default)]
+    pub macos: Macos,
 }
+
+/// Homebrew and mise packages.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct Packages {
+    #[serde(default)]
+    pub brew: Brew,
+    /// When set, loadout also writes `~/.config/mise/config.toml`.
+    #[serde(default)]
+    pub mise: Option<Mise>,
+    /// Remove packages and tools that are installed but no longer listed.
+    #[serde(default)]
+    pub prune: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct Brew {
+    #[serde(default)]
+    pub taps: Vec<String>,
+    #[serde(default)]
+    pub formulae: Vec<String>,
+    #[serde(default)]
+    pub casks: Vec<String>,
+    #[serde(default)]
+    pub mas: Vec<MasId>,
+}
+
+/// An App Store id, written with or without quotes.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MasId(pub String);
+
+impl<'de> Deserialize<'de> for MasId {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<MasId, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Number(u64),
+            Text(String),
+        }
+        Ok(MasId(match Raw::deserialize(d)? {
+            Raw::Number(n) => n.to_string(),
+            Raw::Text(s) => s,
+        }))
+    }
+}
+
+impl Serialize for MasId {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.0)
+    }
+}
+
+/// The mise version of the config, transcribed to `config.toml` as-is.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct Mise {
+    /// Tool name → requirement (`latest`, `1.2`, `{ version = ..., ... }`).
+    #[serde(default)]
+    pub tools: BTreeMap<String, serde_yaml_ng::Value>,
+    #[serde(default)]
+    pub settings: BTreeMap<String, serde_yaml_ng::Value>,
+    #[serde(default)]
+    pub env: BTreeMap<String, serde_yaml_ng::Value>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct Macos {
+    #[serde(default)]
+    pub dock: Option<Dock>,
+    /// `uti:public.html` or `scheme:https` → application path.
+    #[serde(default, rename = "defaultApps")]
+    pub default_apps: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct Dock {
+    /// `com.apple.dock` keys, e.g. `tilesize: 48`, `autohide: true`.
+    #[serde(default)]
+    pub settings: BTreeMap<String, serde_yaml_ng::Value>,
+    #[serde(default)]
+    pub entries: Vec<DockEntry>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct DockEntry {
+    /// Item path; `~/…` allowed. Empty for spacers, which use `type`.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// `spacer`, `small-spacer` or `flex-spacer`.
+    #[serde(default, rename = "type")]
+    pub kind: Option<String>,
+    /// `apps` (default) or `others`.
+    #[serde(default)]
+    pub section: Option<String>,
+    /// Passed to `dockutil --<key> <value>`.
+    #[serde(default)]
+    pub options: BTreeMap<String, String>,
+}
+
+pub const DOCK_SPACERS: [&str; 3] = ["spacer", "small-spacer", "flex-spacer"];
+pub const DOCK_OPTIONS: [&str; 7] = [
+    "view", "display", "sort", "label", "position", "after", "before",
+];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
@@ -63,6 +168,30 @@ pub enum Mode {
     Copy,
     /// Render the source as a template and write the result.
     Template,
+    /// Written from config, not from a source file. Implied by `packages.mise`.
+    Generated,
+}
+
+impl Mise {
+    /// The version requirement for `tool`: `latest`, a pin, or `{ version }`.
+    pub fn requirement(&self, tool: &str) -> Result<String> {
+        let value = self
+            .tools
+            .get(tool)
+            .ok_or_else(|| anyhow!("mise: unknown tool {tool:?}"))?;
+        match value {
+            serde_yaml_ng::Value::String(s) if !s.is_empty() => Ok(s.clone()),
+            serde_yaml_ng::Value::Number(n) => Ok(n.to_string()),
+            serde_yaml_ng::Value::Mapping(map) => map
+                .get("version")
+                .and_then(serde_yaml_ng::Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| {
+                    anyhow!("mise: tool {tool:?} needs a string `version` (e.g. {{ version = \"latest\" }})")
+                }),
+            _ => bail!("mise: tool {tool:?} must be a version string or a mapping with `version`"),
+        }
+    }
 }
 
 impl FileEntry {
@@ -100,6 +229,144 @@ impl Config {
                 }
             }
         }
+        for (name, profile) in &config.profiles {
+            validate_profile(name, profile)?;
+        }
         Ok(config)
+    }
+}
+
+fn validate_profile(name: &str, profile: &Profile) -> Result<()> {
+    for (target, entry) in &profile.files {
+        if entry.spec().mode == Mode::Generated {
+            bail!("profile {name:?}: {target}: mode generated is implied by packages.mise");
+        }
+    }
+
+    let brew = &profile.packages.brew;
+    for (label, list) in [
+        ("taps", &brew.taps),
+        ("formulae", &brew.formulae),
+        ("casks", &brew.casks),
+    ] {
+        if let Some(empty) = list.iter().find(|s| s.trim().is_empty()) {
+            bail!("profile {name:?}: brew.{label} contains an empty name {empty:?}");
+        }
+    }
+    for id in &brew.mas {
+        if !id.0.chars().all(|c| c.is_ascii_digit()) || id.0.is_empty() {
+            bail!("profile {name:?}: brew.mas id {:?} is not a number", id.0);
+        }
+    }
+
+    if let Some(dock) = &profile.macos.dock {
+        validate_dock(name, dock)?;
+    }
+    for (key, app) in &profile.macos.default_apps {
+        let (kind, rest) = key.split_once(':').ok_or_else(|| {
+            anyhow!(
+                "profile {name:?}: macos.defaultApps key {key:?} needs a `uti:` or `scheme:` prefix"
+            )
+        })?;
+        if !matches!(kind, "uti" | "scheme") || rest.is_empty() {
+            bail!(
+                "profile {name:?}: macos.defaultApps key {key:?} needs a `uti:` or `scheme:` prefix"
+            );
+        }
+        check_app_path(name, &format!("macos.defaultApps.{key}"), app)?;
+    }
+    Ok(())
+}
+
+fn validate_dock(name: &str, dock: &Dock) -> Result<()> {
+    for (i, entry) in dock.entries.iter().enumerate() {
+        let at = format!("profile {name:?}: macos.dock.entries[{i}]");
+        match (&entry.path, &entry.kind) {
+            (Some(_), Some(_)) => bail!("{at}: set either path or type, not both"),
+            (None, None) => bail!("{at}: needs a path or a type (spacer)"),
+            (Some(path), None) => check_app_path(name, &at, path)?,
+            (None, Some(kind)) if DOCK_SPACERS.contains(&kind.as_str()) => {}
+            (None, Some(kind)) => bail!("{at}: unknown spacer type {kind:?}"),
+        }
+        if let Some(section) = &entry.section
+            && !matches!(section.as_str(), "apps" | "others")
+        {
+            bail!("{at}: section {section:?} must be apps or others");
+        }
+        for key in entry.options.keys() {
+            if !DOCK_OPTIONS.contains(&key.as_str()) {
+                bail!(
+                    "{at}: unknown option {key:?} (known: {})",
+                    DOCK_OPTIONS.join(", ")
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_app_path(profile: &str, at: &str, path: &str) -> Result<()> {
+    let url = path.contains("://");
+    if !(url || path.starts_with('/') || path.starts_with("~/")) {
+        bail!("profile {profile:?}: {at}: {path:?} must be absolute, start with ~/, or be a URL");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_profile(body: &str) -> Result<Config> {
+        Config::parse(&format!(
+            "version: 1\nhosts: {{ h: {{ profiles: [p] }} }}\nprofiles: {{ p: {{ {body} }} }}"
+        ))
+    }
+
+    fn error(body: &str) -> String {
+        format!("{:#}", with_profile(body).unwrap_err())
+    }
+
+    #[test]
+    fn dock_entries_need_exactly_one_of_path_or_type() {
+        let both = error("macos: { dock: { entries: [{path: /a, type: spacer}] } }");
+        assert!(both.contains("not both"), "{both}");
+        let neither = error("macos: { dock: { entries: [{}] } }");
+        assert!(neither.contains("needs a path or a type"), "{neither}");
+    }
+
+    #[test]
+    fn dock_spacers_options_and_sections_are_checked() {
+        let spacer = error("macos: { dock: { entries: [{type: big-spacer}] } }");
+        assert!(spacer.contains("unknown spacer"), "{spacer}");
+        let option = error("macos: { dock: { entries: [{path: /a, options: {colour: red}}] } }");
+        assert!(option.contains("unknown option"), "{option}");
+        let section = error("macos: { dock: { entries: [{path: /a, section: left}] } }");
+        assert!(section.contains("must be apps or others"), "{section}");
+    }
+
+    #[test]
+    fn mas_ids_must_be_numbers() {
+        let err = error("packages: { brew: { mas: [\"jq\"] } }");
+        assert!(err.contains("is not a number"), "{err}");
+        assert!(with_profile("packages: { brew: { mas: [497799835, \"497799835\"] } }").is_ok());
+    }
+
+    #[test]
+    fn default_apps_keys_and_paths_are_checked() {
+        let key = error("macos: { defaultApps: { public.html: /Applications/Zen.app } }");
+        assert!(key.contains("uti:"), "{key}");
+        let path = error("macos: { defaultApps: { \"uti:public.html\": Zen.app } }");
+        assert!(path.contains("must be absolute"), "{path}");
+        assert!(
+            with_profile("macos: { defaultApps: { \"uti:public.html\": ~/Applications/Zen.app } }")
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn generated_mode_cannot_be_written_by_hand() {
+        let err = error("files: { ~/.config/x: { source: x, mode: generated } }");
+        assert!(err.contains("implied by packages.mise"), "{err}");
     }
 }

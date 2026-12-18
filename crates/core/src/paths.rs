@@ -23,6 +23,14 @@ pub fn config_dir() -> Result<PathBuf> {
     Ok(xdg("XDG_CONFIG_HOME", ".config")?.join("loadout"))
 }
 
+/// `$XDG_CONFIG_HOME`, or `home/.config` — what mise and other XDG tools use.
+pub fn config_home(home: &Path) -> PathBuf {
+    match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => home.join(".config"),
+    }
+}
+
 /// `$XDG_STATE_HOME/loadout`
 pub fn state_dir() -> Result<PathBuf> {
     Ok(xdg("XDG_STATE_HOME", ".local/state")?.join("loadout"))

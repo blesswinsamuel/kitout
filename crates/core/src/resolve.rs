@@ -6,7 +6,8 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
 
-use crate::config::{Config, Mode, Vars};
+use crate::config::{Config, Macos, Mode, Vars};
+use crate::packages;
 use crate::paths;
 
 #[derive(Debug, Clone, Serialize)]
@@ -16,6 +17,8 @@ pub struct Resolved {
     pub profiles: Vec<String>,
     pub vars: Vars,
     pub files: Vec<ResolvedFile>,
+    pub packages: packages::Desired,
+    pub macos: Macos,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -24,10 +27,12 @@ pub struct ResolvedFile {
     /// Absolute target path.
     pub path: PathBuf,
     /// Source path relative to the repo, as written in the config.
-    pub source: String,
+    pub source: Option<String>,
     /// Absolute source path.
-    pub source_path: PathBuf,
+    pub source_path: Option<PathBuf>,
     pub mode: Mode,
+    /// Content written for `Mode::Generated`.
+    pub generated: Option<String>,
     /// The profile that defined this file (the last one, if several did).
     pub profile: String,
 }
@@ -40,9 +45,18 @@ pub fn resolve(config: &Config, host: &str, repo: &Path, home: &Path) -> Result<
 
     let mut vars = Vars::new();
     let mut files: BTreeMap<PathBuf, ResolvedFile> = BTreeMap::new();
+    let mut packages = packages::Desired::default();
+    let mut macos = Macos::default();
     for name in &h.profiles {
         let profile = &config.profiles[name];
         vars.extend(profile.vars.clone());
+        packages::merge(&mut packages, &profile.packages, name);
+        if let Some(dock) = &profile.macos.dock {
+            macos.dock = Some(dock.clone());
+        }
+        macos
+            .default_apps
+            .extend(profile.macos.default_apps.clone());
         for (target, entry) in &profile.files {
             let spec = entry.spec();
             let path = paths::expand(target, home);
@@ -54,9 +68,10 @@ pub fn resolve(config: &Config, host: &str, repo: &Path, home: &Path) -> Result<
                 path.clone(),
                 ResolvedFile {
                     path,
-                    source_path: repo.join(&spec.source),
-                    source: spec.source,
+                    source_path: Some(repo.join(&spec.source)),
+                    source: Some(spec.source),
                     mode: spec.mode,
+                    generated: None,
                     profile: name.clone(),
                 },
             );
@@ -64,11 +79,36 @@ pub fn resolve(config: &Config, host: &str, repo: &Path, home: &Path) -> Result<
     }
     vars.extend(h.vars.clone());
 
+    if let Some(mise) = &packages.mise {
+        let path = paths::config_home(home).join("mise").join("config.toml");
+        if files.contains_key(&path) {
+            bail!(
+                "profile {:?}: packages.mise writes {}, so it cannot also be a file entry",
+                mise.profile,
+                path.display()
+            );
+        }
+        let generated = packages::mise_toml(&mise.config)?;
+        files.insert(
+            path.clone(),
+            ResolvedFile {
+                path,
+                source: None,
+                source_path: None,
+                mode: Mode::Generated,
+                generated: Some(generated),
+                profile: mise.profile.clone(),
+            },
+        );
+    }
+
     Ok(Resolved {
         host: host.to_string(),
         profiles: h.profiles.clone(),
         vars,
         files: files.into_values().collect(),
+        packages,
+        macos,
     })
 }
 
@@ -114,7 +154,7 @@ profiles:
             .iter()
             .find(|f| f.path == Path::new("/home/u/.zshrc"))
             .unwrap();
-        assert_eq!(zshrc.source, "files/zshrc-work");
+        assert_eq!(zshrc.source.as_deref(), Some("files/zshrc-work"));
         assert_eq!(zshrc.profile, "work");
         assert_eq!(r.files.len(), 2);
     }
@@ -133,5 +173,126 @@ profiles:
     #[test]
     fn unknown_profile_is_rejected_at_parse() {
         assert!(Config::parse("version: 1\nhosts: { h: { profiles: [missing] } }").is_err());
+    }
+
+    const PKG_CFG: &str = r#"
+version: 1
+hosts:
+  studio: { profiles: [base, darwin] }
+profiles:
+  base:
+    packages:
+      brew:
+        formulae: [jq, rg]
+        casks: [zen]
+        mas: [497799835, "497799835"]
+      prune: false
+      mise:
+        tools: { bun: latest, node: "22" }
+        settings: { use_versions_host: true }
+  darwin:
+    packages:
+      brew: { formulae: [rg, fd] }
+      prune: true
+      mise:
+        tools: { bun: "1.2.0" }
+    macos:
+      dock:
+        settings: { tilesize: 122 }
+        entries: [{ path: /Applications/Safari.app }]
+      defaultApps:
+        "uti:public.html": /Applications/Zen.app
+"#;
+
+    fn resolved(cfg: &str) -> Resolved {
+        let cfg = Config::parse(cfg).unwrap();
+        resolve(&cfg, "studio", Path::new("/repo"), Path::new("/home/u")).unwrap()
+    }
+
+    #[test]
+    fn packages_union_dedupe_and_mise_layers_per_key() {
+        let r = resolved(PKG_CFG);
+        let formulae: Vec<_> = r
+            .packages
+            .brew
+            .formulae
+            .iter()
+            .map(|n| n.name.as_str())
+            .collect();
+        assert_eq!(formulae, ["jq", "rg", "fd"]);
+        assert_eq!(r.packages.brew.formulae[2].profile, "darwin");
+        assert_eq!(r.packages.brew.mas.len(), 1);
+        assert!(r.packages.prune);
+
+        let mise = r.packages.mise.as_ref().unwrap();
+        assert_eq!(mise.profile, "darwin");
+        assert_eq!(mise.config.requirement("bun").unwrap(), "1.2.0");
+        assert_eq!(mise.config.requirement("node").unwrap(), "22");
+        assert!(mise.config.settings.contains_key("use_versions_host"));
+
+        assert_eq!(r.macos.dock.as_ref().unwrap().settings["tilesize"], 122);
+        assert_eq!(
+            r.macos.default_apps["uti:public.html"],
+            "/Applications/Zen.app"
+        );
+    }
+
+    #[test]
+    fn a_later_dock_replaces_the_whole_block() {
+        let r = resolved(
+            r#"
+version: 1
+hosts: { studio: { profiles: [a, b] } }
+profiles:
+  a:
+    macos:
+      dock:
+        settings: { autohide: true, tilesize: 60 }
+        entries: [{ path: /Applications/Safari.app }]
+  b:
+    macos:
+      dock:
+        entries: [{ path: /Applications/ForkLift.app }]
+"#,
+        );
+        let dock = r.macos.dock.unwrap();
+        assert_eq!(dock.entries.len(), 1);
+        assert_eq!(
+            dock.entries[0].path.as_deref(),
+            Some("/Applications/ForkLift.app")
+        );
+        assert!(dock.settings.is_empty());
+    }
+
+    #[test]
+    fn mise_generates_its_config_file() {
+        let r = resolved(PKG_CFG);
+        let mise = r.files.iter().find(|f| f.mode == Mode::Generated).unwrap();
+        assert_eq!(mise.path, Path::new("/home/u/.config/mise/config.toml"));
+        assert_eq!(mise.profile, "darwin");
+        assert!(mise.source.is_none());
+        let text = mise.generated.as_deref().unwrap();
+        assert!(text.contains("bun = \"1.2.0\""), "{text}");
+        assert!(text.contains("node = \"22\""), "{text}");
+        assert!(text.contains("use_versions_host = true"), "{text}");
+    }
+
+    #[test]
+    fn mise_and_a_file_entry_for_the_same_path_conflict() {
+        let err = Config::parse(
+            r#"
+version: 1
+hosts: { h: { profiles: [p] } }
+profiles:
+  p:
+    packages:
+      mise: { tools: { bun: latest } }
+    files:
+      ~/.config/mise/config.toml: mise/config.toml
+"#,
+        )
+        .unwrap();
+        let err = resolve(&err, "h", Path::new("/r"), Path::new("/h")).unwrap_err();
+        assert!(format!("{err:#}").contains("cannot also be a file entry"));
     }
 }

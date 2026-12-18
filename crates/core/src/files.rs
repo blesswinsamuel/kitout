@@ -73,16 +73,30 @@ pub struct PlanItem {
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
+    /// Files: links, copies and templates.
     pub items: Vec<PlanItem>,
+    /// Homebrew and mise packages.
+    pub packages: Vec<crate::packages::PackageItem>,
+    /// macOS dock and default applications.
+    pub macos: Vec<crate::macos::MacosItem>,
 }
 
 impl Plan {
+    /// Every action across files, packages and macOS.
+    pub fn actions(&self) -> impl Iterator<Item = Action> + '_ {
+        self.items
+            .iter()
+            .map(|i| i.action)
+            .chain(self.packages.iter().map(|i| i.action))
+            .chain(self.macos.iter().map(|i| i.action))
+    }
+
     pub fn count(&self, action: Action) -> usize {
-        self.items.iter().filter(|i| i.action == action).count()
+        self.actions().filter(|a| *a == action).count()
     }
 
     pub fn has_changes(&self) -> bool {
-        self.items.iter().any(|i| i.action != Action::Ok)
+        self.actions().any(|a| a != Action::Ok)
     }
 }
 
@@ -186,39 +200,50 @@ fn desired_for(
     resolved: &Resolved,
     ctx: &FilesContext,
 ) -> std::result::Result<Desired, String> {
+    let source = f.source.as_deref().unwrap_or("generated");
+    let source_path = || f.source_path.as_ref().ok_or("no source file");
     match f.mode {
         Mode::Link => {
-            if fs::symlink_metadata(&f.source_path).is_err() {
-                return Err(format!("source {} does not exist", f.source));
+            let source_path = source_path()?;
+            if fs::symlink_metadata(source_path).is_err() {
+                return Err(format!("source {source} does not exist"));
             }
-            Ok(Desired::Link(f.source_path.clone()))
+            Ok(Desired::Link(source_path.clone()))
         }
-        Mode::Copy => fs::read(&f.source_path)
+        Mode::Copy => fs::read(source_path()?)
             .map(|bytes| Desired::Content {
                 bytes,
                 private: false,
             })
-            .map_err(|e| format!("read source {}: {e}", f.source)),
+            .map_err(|e| format!("read source {source}: {e}")),
         Mode::Template => {
-            let text = fs::read_to_string(&f.source_path)
-                .map_err(|e| format!("read source {}: {e}", f.source))?;
+            let text = fs::read_to_string(source_path()?)
+                .map_err(|e| format!("read source {source}: {e}"))?;
             let home = ctx.home.display().to_string();
             let tctx = TemplateContext {
                 vars: &resolved.vars,
                 host: &resolved.host,
                 home: &home,
             };
-            template::render(&f.source, &text, &tctx, ctx.secrets.clone())
+            template::render(source, &text, &tctx, ctx.secrets.clone())
                 .map(|r| Desired::Content {
                     bytes: r.text.into_bytes(),
                     private: r.uses_secrets,
                 })
                 .map_err(|e| format!("{e:#}"))
         }
+        Mode::Generated => f
+            .generated
+            .clone()
+            .map(|text| Desired::Content {
+                bytes: text.into_bytes(),
+                private: false,
+            })
+            .ok_or_else(|| "nothing to generate".to_string()),
     }
 }
 
-fn diff(old: &[u8], new: &[u8], target: &str) -> Option<String> {
+pub(crate) fn diff(old: &[u8], new: &[u8], target: &str) -> Option<String> {
     if old.len() + new.len() > MAX_DIFF_BYTES {
         return None;
     }
@@ -247,7 +272,7 @@ fn compute(resolved: &Resolved, state: &State, ctx: &FilesContext) -> Result<Vec
         let mut item = PlanItem {
             id: f.path.display().to_string(),
             target: target.clone(),
-            source: Some(f.source.clone()),
+            source: f.source.clone(),
             mode: Some(f.mode),
             profile: Some(f.profile.clone()),
             action: Action::Ok,
@@ -276,7 +301,7 @@ fn compute(resolved: &Resolved, state: &State, ctx: &FilesContext) -> Result<Vec
             (_, Disk::Missing) => (Action::Create, None),
             (Desired::Link(to), Disk::Symlink(cur)) if cur == to => (Action::Ok, None),
             (Desired::Link(_), Disk::File(bytes)) => {
-                let src = fs::read(&f.source_path).ok();
+                let src = f.source_path.as_deref().and_then(|p| fs::read(p).ok());
                 if src.as_deref() == Some(bytes.as_slice()) {
                     (Action::Update, Some("identical file becomes a link".into()))
                 } else if managed_unchanged {
@@ -369,6 +394,7 @@ pub fn plan(resolved: &Resolved, ctx: &FilesContext) -> Result<Plan> {
             .into_iter()
             .map(|c| c.item)
             .collect(),
+        ..Plan::default()
     })
 }
 
@@ -432,12 +458,16 @@ pub fn apply(
                             bail!("cannot adopt this target");
                         }
                         let f = c.file.as_ref().expect("file");
+                        let source_path = f
+                            .source_path
+                            .as_ref()
+                            .ok_or_else(|| anyhow!("cannot adopt into a generated file"))?;
                         let bytes =
                             fs::read(&path).with_context(|| format!("read {}", path.display()))?;
-                        fs::write(&f.source_path, &bytes)
-                            .with_context(|| format!("write {}", f.source_path.display()))?;
+                        fs::write(source_path, &bytes)
+                            .with_context(|| format!("write {}", source_path.display()))?;
                         let d = match f.mode {
-                            Mode::Link => Desired::Link(f.source_path.clone()),
+                            Mode::Link => Desired::Link(source_path.clone()),
                             _ => Desired::Content {
                                 bytes,
                                 private: false,
@@ -501,7 +531,9 @@ fn write(path: &Path, d: &Desired, f: &ResolvedFile) -> Result<()> {
             let mode = if *private {
                 0o600
             } else if f.mode == Mode::Copy {
-                fs::metadata(&f.source_path)
+                f.source_path
+                    .as_deref()
+                    .and_then(|p| fs::metadata(p).ok())
                     .map(|m| m.permissions().mode() & 0o777)
                     .unwrap_or(0o644)
             } else {
@@ -736,5 +768,40 @@ mod tests {
         let r = e.apply(&[(".config/nvim", Resolution::Overwrite)]);
         assert_eq!(r.count(Outcome::Applied), 1, "{:?}", r.results);
         assert_eq!(e.action(".config/nvim"), Action::Ok);
+    }
+
+    fn mise_cfg(extra: &str) -> String {
+        format!(
+            "version: 1\nhosts: {{ h: {{ profiles: [p] }} }}\nprofiles:\n  p:\n    packages:\n      mise:\n        tools: {{ bun: latest }}\n{extra}"
+        )
+    }
+
+    #[test]
+    fn a_generated_file_is_created_tracked_and_removed() {
+        let e = Env::new(&mise_cfg(""), &[]);
+        let target = e.home.join(".config/mise/config.toml");
+        assert_eq!(e.action(".config/mise/config.toml"), Action::Create);
+        e.apply(&[]);
+        assert_eq!(
+            fs::read_to_string(&target).unwrap(),
+            "[tools]\nbun = \"latest\"\n"
+        );
+        assert_eq!(e.action(".config/mise/config.toml"), Action::Ok);
+
+        // A hand edit is drift, not an update: the generated file is tracked.
+        fs::write(&target, "[tools]\nnode = \"22\"\n").unwrap();
+        assert_eq!(e.action(".config/mise/config.toml"), Action::Conflict);
+        e.apply(&[(".config/mise/config.toml", Resolution::Overwrite)]);
+        assert_eq!(e.action(".config/mise/config.toml"), Action::Ok);
+
+        // Dropping packages.mise removes the file loadout wrote.
+        fs::write(
+            e.repo.join("loadout.yaml"),
+            "version: 1\nhosts: { h: { profiles: [p] } }\nprofiles: { p: {} }",
+        )
+        .unwrap();
+        assert_eq!(e.action(".config/mise/config.toml"), Action::Remove);
+        e.apply(&[]);
+        assert!(!target.exists());
     }
 }

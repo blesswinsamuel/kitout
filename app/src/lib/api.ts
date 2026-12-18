@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type Action = "ok" | "create" | "update" | "remove" | "conflict" | "blocked";
 export type Resolution = "overwrite" | "adopt" | "skip";
-export type Mode = "link" | "copy" | "template";
+export type Mode = "link" | "copy" | "template" | "generated";
 export type Outcome = "applied" | "unchanged" | "skipped" | "failed";
 
 export interface PlanItem {
@@ -17,8 +17,33 @@ export interface PlanItem {
   canAdopt: boolean;
 }
 
+export type PackageKind = "tap" | "formula" | "cask" | "mas" | "mise";
+
+export interface PackageItem {
+  id: string;
+  kind: PackageKind;
+  name: string;
+  version: string | null;
+  profile: string | null;
+  action: Action;
+  reason: string | null;
+}
+
+export type MacosKind = "dock" | "dockSetting" | "defaultApp";
+
+export interface MacosItem {
+  id: string;
+  kind: MacosKind;
+  target: string;
+  action: Action;
+  reason: string | null;
+  diff: string | null;
+}
+
 export interface Plan {
   items: PlanItem[];
+  packages: PackageItem[];
+  macos: MacosItem[];
 }
 
 export interface ApplyResult {

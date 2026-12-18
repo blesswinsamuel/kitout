@@ -48,9 +48,9 @@ plan/apply, state, lock.
 | Layer    | What it manages                                        | v1 backend           |
 | -------- | ------------------------------------------------------ | -------------------- |
 | files    | Dotfiles: symlink, copy, template, merge-into-file     | built in             |
-| packages | CLI tools and runtimes, pinned                         | mise                 |
+| packages | CLI tools and runtimes, pinned; GUI apps               | mise, Homebrew, Mac App Store |
 | agents   | Harness configs: providers, models, MCP, rules, skills, commands | built-in adapters |
-| system   | macOS defaults, dock, default apps                     | later                |
+| system   | macOS dock, dock defaults, default apps                | built in (macOS)     |
 
 The agents layer is the "smart" one: it knows each harness's format. It
 also uses the packages layer: harness binaries (Claude Code, Codex,
@@ -61,10 +61,28 @@ depend on config formats that change between versions.
 
 mise first: it is cross-platform and pins versions with a lock file. Its
 backends (aqua, GitHub releases, npm, cargo, go, pipx) cover most CLI tools.
-loadout writes the merged mise config from your profiles and runs
-`mise install`. Packages that mise cannot install (macOS GUI apps, system
-packages) come later via more backends (Homebrew bundle first). Nix stays
-outside loadout; the two run side by side.
+loadout writes the merged `~/.config/mise/config.toml` (respecting
+`XDG_CONFIG_HOME`) from `packages.mise` and runs `mise install`.
+
+Homebrew (`packages.brew`) and the Mac App Store (`packages.brew.mas`) cover
+what mise cannot: formulae, casks and App Store apps. Both are declared, not
+bundled — loadout runs `brew list` / `mas list` and compares, so there is no
+`Brewfile` to generate or keep in sync. `packages.prune: true` removes
+installed packages that the profiles do not list; the default is to leave
+them alone. Nix stays outside loadout; the two run side by side.
+
+### System (macOS)
+
+`macos.dock` declares the dock entries (paths and spacers, with dockutil
+options) plus `com.apple.dock` defaults by key; `macos.defaultApps` maps
+`uti:` and `scheme:` keys to app paths. All of it is compared against the
+live system (`dockutil --list`, `defaults read`, `utiluti type|url`), so the
+repo describes the target state and drift is anything that differs. The dock
+is replaced as one ordered value; dock settings and default apps compare per
+key. On other platforms the section is reported as blocked, not applied.
+
+Every command these layers run goes through one `Executor` trait, so tests
+replay canned output instead of touching the machine.
 
 ## New machine
 
@@ -210,8 +228,9 @@ Machine-local state never goes in the repo:
 ## Config sketch
 
 Implemented today: `version`, `hosts`, `profiles.*.vars`,
-`profiles.*.files`. See [examples/basic](../examples/basic/loadout.yaml).
-The rest is the target shape.
+`profiles.*.files`, `profiles.*.packages` (brew and mise) and
+`profiles.*.macos` (dock, default apps). `profiles.*.agents` is the target
+shape. See [examples/basic](../examples/basic/loadout.yaml).
 
 ```yaml
 version: 1
@@ -225,7 +244,21 @@ profiles:
       ~/.zshrc: files/zsh/zshrc
       ~/.config/git/config: { source: files/git/config.tmpl, mode: template }
     packages:
+      brew:
+        formulae: [git, jq, ripgrep]
+        casks: [1password, visual-studio-code]
+        mas: [497799835]
       mise: { go: 1.27, node: lts, ripgrep: latest, "npm:@anthropic-ai/claude-code": 2.4.1 }
+    macos:
+      dock:
+        settings: { autohide: true, tilesize: 48 }
+        entries:
+          - path: /Applications/Safari.app
+          - { type: spacer }
+          - { path: /Applications/Visual Studio Code.app, section: apps, options: { view: fan } }
+      defaultApps:
+        "uti:public.html": /Applications/Visual Studio Code.app
+        "scheme:https": /Applications/Safari.app
     agents:
       harnesses: [claude-code, codex, opencode, pi]
       providers:
@@ -265,7 +298,9 @@ reports on it and can bump its pin.
 | files          | file drift                  | n/a                                     | yes                      |
 | mise           | `mise ls` vs config         | `mise outdated` / bump config + lock    | `mise install`           |
 | agents         | harness file drift          | harness versions, models.dev snapshot, git skills | yes            |
-| brew (later)   | `brew bundle check`         | `brew outdated` / Brewfile              | `brew bundle`            |
+| brew           | `brew tap/list` vs config   | `brew outdated` / bump config           | `brew install` / `uninstall` |
+| mas            | `mas list` vs config        | n/a                                     | `mas install`            |
+| macos          | `dockutil --list`, `defaults read`, `utiluti` | n/a                      | `dockutil`, `defaults write`, `utiluti` |
 | nix (later)    | system generation vs lock   | flake inputs vs upstream / `nix flake update` | a step (`darwin-rebuild switch`) |
 
 The app's **Updates** screen lists everything outdated across backends, and
@@ -437,13 +472,14 @@ loadout proxy                  (optional)
    (keychain, 1Password, env/dotenv), templates, plan/apply/state, drift,
    conflicts, steps, `init` flow, git sync. Goal: set up a fresh machine's
    dotfiles from the repo.
-2. **Packages**: mise backend, `mise.lock`.
+2. **Packages**: mise, Homebrew and Mac App Store backends, `mise.lock`,
+   macOS dock and default apps. *(done)*
 3. **Agents**: models.dev + lock, providers/roles, MCP, rules, skills,
    commands for claude-code, codex, opencode, pi.
 4. **Desktop app**: started alongside milestone 1 (overview, changes with
    diffs and conflict resolution, files, setup); grows with 2 and 3.
-5. **Later**: remote machines over SSH, Bitwarden, age, Homebrew, Nix
-   monitoring, hermes, macOS system settings, proxy + usage screen.
+5. **Later**: remote machines over SSH, Bitwarden, Nix monitoring, hermes,
+   more macOS system settings, proxy + usage screen.
 
 ## Open questions
 

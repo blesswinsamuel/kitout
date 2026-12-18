@@ -4,7 +4,7 @@ import { ActionBadge, ActionIcon } from "../components/action";
 import { DiffView } from "../components/diff-view";
 import { EmptyState, PageHeader } from "../components/page";
 import { Button } from "../components/ui/button";
-import type { Action, ApplyReport, Plan, PlanItem, Resolution } from "../lib/api";
+import type { Action, ApplyReport, Mode, Plan, Resolution } from "../lib/api";
 import { cn } from "../lib/cn";
 
 const order: Action[] = ["conflict", "create", "update", "remove", "blocked"];
@@ -16,6 +16,71 @@ const groupLabel: Record<Action, string> = {
   blocked: "Blocked",
   ok: "Up to date",
 };
+
+/** One row of the change list, whatever section it came from. */
+interface Change {
+  id: string;
+  action: Action;
+  title: string;
+  section: "file" | "package" | "macOS";
+  kind: string;
+  source: string | null;
+  mode: Mode | null;
+  profile: string | null;
+  reason: string | null;
+  diff: string | null;
+  canAdopt: boolean;
+  /** Conflicts are the only rows apply asks about. */
+  resolvable: boolean;
+}
+
+function changesOf(plan: Plan | undefined): Change[] {
+  if (!plan) return [];
+  return [
+    ...plan.items.map((i) => ({
+      id: i.id,
+      action: i.action,
+      title: i.target,
+      section: "file" as const,
+      kind: i.mode ?? "file",
+      source: i.source,
+      mode: i.mode,
+      profile: i.profile,
+      reason: i.reason,
+      diff: i.diff,
+      canAdopt: i.canAdopt,
+      resolvable: true,
+    })),
+    ...plan.packages.map((i) => ({
+      id: i.id,
+      action: i.action,
+      title: i.version ? `${i.name}@${i.version}` : i.name,
+      section: "package" as const,
+      kind: i.kind,
+      source: null,
+      mode: null,
+      profile: i.profile,
+      reason: i.reason,
+      diff: null,
+      canAdopt: false,
+      resolvable: false,
+    })),
+    ...plan.macos.map((i) => ({
+      id: i.id,
+      action: i.action,
+      title: i.target,
+      section: "macOS" as const,
+      kind: i.kind,
+      source: null,
+      mode: null,
+      profile: null,
+      reason: i.reason,
+      diff: i.diff,
+      canAdopt: false,
+      resolvable: false,
+    })),
+  ];
+}
 
 export function ChangesView(props: {
   plan: Plan | undefined;
@@ -29,14 +94,14 @@ export function ChangesView(props: {
   const [report, setReport] = createSignal<ApplyReport | null>(null);
 
   const pending = createMemo(() =>
-    (props.plan?.items ?? [])
+    changesOf(props.plan)
       .filter((i) => i.action !== "ok")
       .sort((a, b) => order.indexOf(a.action) - order.indexOf(b.action)),
   );
-  const current = createMemo<PlanItem | undefined>(
+  const current = createMemo<Change | undefined>(
     () => pending().find((i) => i.id === selected()) ?? pending()[0],
   );
-  const resolutionOf = (i: PlanItem): Resolution => resolutions()[i.id] ?? "skip";
+  const resolutionOf = (i: Change): Resolution => resolutions()[i.id] ?? "skip";
   const applyCount = createMemo(
     () =>
       pending().filter((i) =>
@@ -88,7 +153,7 @@ export function ChangesView(props: {
         when={pending().length > 0}
         fallback={
           <EmptyState icon={<CheckCircle2 />} title="Everything matches the repo">
-            Files on this machine are exactly what the repo describes.
+            Files, packages and macOS settings on this machine are exactly what the repo describes.
           </EmptyState>
         }
       >
@@ -114,10 +179,10 @@ export function ChangesView(props: {
                         >
                           <ActionIcon action={i.action} />
                           <div class="min-w-0 flex-1">
-                            <div class="truncate font-mono text-[12px]">{i.target}</div>
-                            <Show when={i.action === "conflict"}>
-                              <div class="text-[11px] text-muted-foreground capitalize">{resolutionOf(i)}</div>
-                            </Show>
+                            <div class="truncate font-mono text-[12px]">{i.title}</div>
+                            <div class="truncate text-[11px] text-muted-foreground capitalize">
+                              {i.action === "conflict" ? resolutionOf(i) : `${i.section} · ${i.kind}`}
+                            </div>
                           </div>
                         </button>
                       )}
@@ -134,20 +199,25 @@ export function ChangesView(props: {
                 <div class="space-y-4 p-5">
                   <div class="space-y-1">
                     <div class="flex items-center gap-2">
-                      <span class="selectable font-mono text-sm font-medium">{i().target}</span>
+                      <span class="selectable font-mono text-sm font-medium">{i().title}</span>
                       <ActionBadge action={i().action} />
                     </div>
                     <div class="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+                      <span>
+                        {i().section === "file" ? "file" : i().section} <span class="text-foreground">{i().kind}</span>
+                      </span>
                       <Show when={i().source}>
                         <span>
                           source <span class="font-mono text-foreground">{i().source}</span>
                         </span>
                       </Show>
-                      <Show when={i().mode}>
-                        <span>mode {i().mode}</span>
+                      <Show when={i().section === "file" && i().mode === "generated"}>
+                        <span>written from packages.mise</span>
                       </Show>
                       <Show when={i().profile}>
-                        <span>profile {i().profile}</span>
+                        <span>
+                          profile <span class="text-foreground">{i().profile}</span>
+                        </span>
                       </Show>
                     </div>
                     <Show when={i().reason}>
@@ -155,7 +225,7 @@ export function ChangesView(props: {
                     </Show>
                   </div>
 
-                  <Show when={i().action === "conflict"}>
+                  <Show when={i().action === "conflict" && i().resolvable}>
                     <div class="space-y-2 rounded-lg border p-3">
                       <div class="text-xs font-medium">How should loadout handle this file?</div>
                       <div class="inline-flex rounded-md border bg-muted p-0.5">
@@ -198,7 +268,9 @@ export function ChangesView(props: {
                     when={i().diff}
                     fallback={
                       <div class="text-xs text-muted-foreground">
-                        {i().action === "create" ? "The file does not exist yet." : "No text diff for this change."}
+                        {i().action === "create"
+                          ? "This does not exist on the machine yet."
+                          : "No text diff for this change."}
                       </div>
                     }
                   >

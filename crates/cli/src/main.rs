@@ -5,6 +5,9 @@ use std::process::ExitCode;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
+use loadout_core::config::Mode;
+use loadout_core::macos::MacosKind;
+use loadout_core::packages::PackageKind;
 use loadout_core::{
     Action, ApplyReport, Config, Context, Engine, Machine, Outcome, Plan, PlanItem, Resolution,
     paths, repo,
@@ -159,12 +162,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
             let plan = engine.plan()?;
             if cli.json {
-                let items: Vec<_> = plan
-                    .items
-                    .iter()
-                    .filter(|i| i.action != Action::Ok)
-                    .collect();
-                println!("{}", serde_json::to_string_pretty(&items)?);
+                let out = serde_json::json!({
+                    "items": plan.items.iter().filter(|i| i.action != Action::Ok).collect::<Vec<_>>(),
+                    "packages": plan.packages.iter().filter(|i| i.action != Action::Ok).collect::<Vec<_>>(),
+                    "macos": plan.macos.iter().filter(|i| i.action != Action::Ok).collect::<Vec<_>>(),
+                });
+                println!("{}", serde_json::to_string_pretty(&out)?);
             } else {
                 print_plan(&plan, false, false);
             }
@@ -194,15 +197,18 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 };
                 res.insert(item.id.clone(), r);
             }
+            let is_change =
+                |a: Action| matches!(a, Action::Create | Action::Update | Action::Remove);
             let changes = plan
                 .items
                 .iter()
                 .filter(|i| match i.action {
-                    Action::Create | Action::Update | Action::Remove => true,
                     Action::Conflict => res.get(&i.id) != Some(&Resolution::Skip),
-                    _ => false,
+                    a => is_change(a),
                 })
-                .count();
+                .count()
+                + plan.packages.iter().filter(|i| is_change(i.action)).count()
+                + plan.macos.iter().filter(|i| is_change(i.action)).count();
             if changes == 0 {
                 println!("Nothing to apply.");
                 return Ok(ExitCode::SUCCESS);
@@ -254,30 +260,70 @@ fn badge(a: Action) -> String {
 }
 
 fn print_plan(plan: &Plan, show_ok: bool, all_diffs: bool) {
-    for item in &plan.items {
-        if item.action == Action::Ok && !show_ok {
-            continue;
-        }
-        let src = item
-            .source
-            .as_deref()
-            .map(|s| format!("← {s}"))
-            .unwrap_or_default();
-        println!(
-            "{:<11} {:<40} {}",
-            badge(item.action),
-            item.target,
-            paint("2", &src)
-        );
-        if let Some(r) = &item.reason {
-            println!("{:<11} {}", "", paint("2", r));
-        }
-        if (all_diffs || item.action == Action::Conflict)
-            && let Some(d) = &item.diff
-        {
-            print_diff(d);
+    let show = |a: Action| show_ok || a != Action::Ok;
+
+    if !plan.items.is_empty() {
+        println!("{}", paint("1", "Files"));
+        for item in &plan.items {
+            if !show(item.action) {
+                continue;
+            }
+            let note = if item.mode == Some(Mode::Generated) {
+                "← generated".to_string()
+            } else {
+                item.source
+                    .as_deref()
+                    .map(|s| format!("← {s}"))
+                    .unwrap_or_default()
+            };
+            print_row(item.action, &item.target, &note, item.reason.as_deref());
+            if (all_diffs || item.action == Action::Conflict)
+                && let Some(d) = &item.diff
+            {
+                print_diff(d);
+            }
         }
     }
+
+    if !plan.packages.is_empty() {
+        println!("{}", paint("1", "Packages"));
+        for item in &plan.packages {
+            if !show(item.action) {
+                continue;
+            }
+            let mut target = format!("{} {}", kind_label(item.kind), item.name);
+            if let Some(v) = &item.version {
+                target.push_str(&format!("@{v}"));
+            }
+            let note = item
+                .profile
+                .as_deref()
+                .map(|p| format!("← {p}"))
+                .unwrap_or_default();
+            print_row(item.action, &target, &note, item.reason.as_deref());
+        }
+    }
+
+    if !plan.macos.is_empty() {
+        println!("{}", paint("1", "macOS"));
+        for item in &plan.macos {
+            if !show(item.action) {
+                continue;
+            }
+            let target = match item.kind {
+                MacosKind::Dock => item.target.clone(),
+                MacosKind::DockSetting => format!("Dock · {}", item.target),
+                MacosKind::DefaultApp => format!("Default app · {}", item.target),
+            };
+            print_row(item.action, &target, "", item.reason.as_deref());
+            if (all_diffs || item.action == Action::Conflict)
+                && let Some(d) = &item.diff
+            {
+                print_diff(d);
+            }
+        }
+    }
+
     let n = |a| plan.count(a);
     println!(
         "\n{} create, {} update, {} remove, {} conflict, {} blocked, {} ok",
@@ -288,6 +334,23 @@ fn print_plan(plan: &Plan, show_ok: bool, all_diffs: bool) {
         n(Action::Blocked),
         n(Action::Ok)
     );
+}
+
+fn kind_label(kind: PackageKind) -> &'static str {
+    match kind {
+        PackageKind::Tap => "tap",
+        PackageKind::Formula => "formula",
+        PackageKind::Cask => "cask",
+        PackageKind::Mas => "mas",
+        PackageKind::Mise => "mise",
+    }
+}
+
+fn print_row(action: Action, target: &str, note: &str, reason: Option<&str>) {
+    println!("{:<11} {:<40} {}", badge(action), target, paint("2", note));
+    if let Some(r) = reason {
+        println!("{:<11} {}", "", paint("2", r));
+    }
 }
 
 fn print_diff(d: &str) {

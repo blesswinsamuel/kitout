@@ -8,8 +8,13 @@ import type { Action, Overview, Plan } from "../lib/api";
 import type { View } from "../components/sidebar";
 
 export function OverviewView(props: { overview: Overview | undefined; plan: Plan | undefined; go: (v: View) => void }) {
-  const count = (a: Action) => props.plan?.items.filter((i) => i.action === a).length ?? 0;
-  const pending = () => props.plan?.items.filter((i) => i.action !== "ok").length ?? 0;
+  const actions = () => {
+    const plan = props.plan;
+    if (!plan) return [];
+    return [...plan.items, ...plan.packages, ...plan.macos].map((i) => i.action);
+  };
+  const count = (a: Action) => actions().filter((x) => x === a).length;
+  const pending = () => actions().filter((x) => x !== "ok").length;
 
   const stat = (label: string, value: number, tone?: string) => (
     <div class="rounded-lg border px-4 py-3">

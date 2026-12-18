@@ -1,14 +1,9 @@
-import { Bot, KeyRound, Package, RefreshCcw, Server } from "lucide-solid";
+import { Bot, KeyRound, RefreshCcw, Server } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { EmptyState, PageHeader } from "../components/page";
 import { Badge } from "../components/ui/badge";
 
 const planned: Record<string, { title: string; icon: () => JSX.Element; body: string }> = {
-  packages: {
-    title: "Packages",
-    icon: () => <Package />,
-    body: "Install and pin CLI tools and runtimes with mise, from the same profiles as your dotfiles.",
-  },
   agents: {
     title: "AI agents",
     icon: () => <Bot />,

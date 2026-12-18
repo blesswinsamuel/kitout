@@ -4,21 +4,32 @@ Set up a machine the same way every time, from one git repo: dotfiles,
 packages, and AI coding agents. A desktop app and a CLI that edit and apply
 the same `loadout.yaml`. No telemetry.
 
-> **Status: early.** The files layer works today (symlinks, copies,
-> templates, secrets, conflict handling). Packages (mise), AI agent configs
-> (Claude Code, Codex, OpenCode, Pi; models from models.dev), git sync and
-> remote machines are designed but not built yet. See
-> [docs/design.md](docs/design.md).
+> **Status: early.** Files (symlinks, copies, templates, secrets, conflict
+> handling), packages (Homebrew formulae, casks and taps; Mac App Store;
+> mise tools) and macOS settings (dock, dock defaults, default apps) work
+> today. AI agent configs (Claude Code, Codex, OpenCode, Pi; models from
+> models.dev), git sync and remote machines are designed but not built yet.
+> See [docs/design.md](docs/design.md).
 
 ## How it works
 
 - Your repo holds `loadout.yaml`: **hosts** (machines) made of **profiles**
-  (layers like `base`, `darwin`, `work`), each listing files to manage.
+  (layers like `base`, `darwin`, `work`), each listing files, packages and
+  macOS settings to manage.
 - `loadout plan` shows exactly what would change, with diffs.
 - `loadout apply` makes it so. Files that changed on disk, or already
   existed before loadout managed them, are **conflicts**: loadout shows the
   diff and asks you to **overwrite** (the old file is backed up), **adopt**
   (copy it into the repo), or **skip**. It never overwrites silently.
+- Packages are declared, not bundled: `packages.brew` lists taps, formulae,
+  casks and Mac App Store ids, and `packages.mise` lists tools. loadout
+  compares them with `brew list` / `mas list` / `mise ls` and installs the
+  difference. The mise config is generated; there is no `Brewfile`. Set
+  `packages.prune: true` to also remove packages you no longer list.
+- `macos.dock` sets the dock entries, spacers and dock preferences;
+  `macos.defaultApps` sets default apps per UTI or URL scheme. Both are
+  compared with `dockutil`, `defaults` and `utiluti`; on Linux they are
+  reported as blocked.
 - Secrets stay out of the repo. Templates call
   `{{ secret("op://vault/item/field") }}`; refs can point at 1Password,
   the OS keychain (`keychain://service/account`), environment variables
@@ -44,6 +55,21 @@ profiles:
   darwin:
     files:
       ~/.zprofile: { source: files/zsh/zprofile-darwin, mode: copy }
+    packages:
+      brew:
+        formulae: [jq, ripgrep, dockutil, utiluti]
+        casks: [1password, visual-studio-code]
+        mas: [497799835]
+      mise: { bun: latest, node: "22" }
+    macos:
+      dock:
+        settings: { autohide: true, tilesize: 48 }
+        entries:
+          - path: /Applications/Safari.app
+          - { type: spacer }
+          - path: /Applications/Visual Studio Code.app
+      defaultApps:
+        "uti:public.html": /Applications/Visual Studio Code.app
   personal: {}
   work:
     files:
@@ -52,6 +78,12 @@ profiles:
 
 Templates use [Jinja syntax](https://docs.rs/minijinja) and see your vars
 plus `host`, `os` (`darwin`/`linux`), `arch` and `home`.
+
+Apply runs files first, then packages, then macOS — so a tool installed by
+`packages` exists before a template or dock entry refers to it, and the Dock
+restarts once, last. Homebrew, `mas`, `dockutil` and `utiluti` are only
+required for the sections that use them; a missing one shows up as a blocked
+item, not a failed apply.
 
 ## Install
 

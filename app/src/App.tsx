@@ -7,6 +7,7 @@ import { api, errorMessage, type Resolution } from "./lib/api";
 import { ChangesView } from "./views/changes";
 import { FilesView } from "./views/files";
 import { OverviewView } from "./views/overview";
+import { PackagesView } from "./views/packages";
 import { PlannedView } from "./views/planned";
 import { SettingsView } from "./views/settings";
 
@@ -24,8 +25,13 @@ export default function App() {
   );
   const [applyError, setApplyError] = createSignal<string | null>(null);
 
-  const pending = () => data()?.plan.items.filter((i) => i.action !== "ok").length ?? 0;
-  const conflicts = () => data()?.plan.items.filter((i) => i.action === "conflict").length ?? 0;
+  const actions = () => {
+    const plan = data()?.plan;
+    if (!plan) return [];
+    return [...plan.items, ...plan.packages, ...plan.macos].map((i) => i.action);
+  };
+  const pending = () => actions().filter((a) => a !== "ok").length;
+  const conflicts = () => actions().filter((a) => a === "conflict").length;
 
   const apply = async (resolutions: Record<string, Resolution>) => {
     setApplyError(null);
@@ -85,8 +91,11 @@ export default function App() {
                 <Match when={view() === "files"}>
                   <FilesView plan={data()?.plan} />
                 </Match>
-                <Match when={["packages", "agents", "secrets", "updates", "machines"].includes(view())}>
-                  <PlannedView id={view() as "packages"} />
+                <Match when={view() === "packages"}>
+                  <PackagesView plan={data()?.plan} />
+                </Match>
+                <Match when={["agents", "secrets", "updates", "machines"].includes(view())}>
+                  <PlannedView id={view() as "agents" | "secrets" | "updates" | "machines"} />
                 </Match>
               </Switch>
             </Show>
