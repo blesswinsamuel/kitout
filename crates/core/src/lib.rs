@@ -5,6 +5,8 @@ pub mod events;
 pub mod files;
 pub mod machine;
 pub mod macos;
+pub mod maintenance;
+pub mod nix;
 pub mod packages;
 pub mod paths;
 pub mod repo;
@@ -26,6 +28,8 @@ pub use events::ApplyEvent;
 pub use files::{Action, ApplyReport, Outcome, Plan, PlanItem, Resolution};
 pub use machine::Machine;
 pub use macos::MacosItem;
+pub use maintenance::{Maintenance, MaintenanceInfo, MaintenanceOutcome};
+pub use nix::{NixAction, NixFlavor, NixStatus};
 pub use packages::{PackageBackend, PackageItem};
 pub use resolve::Resolved;
 pub use runner::{Command, Executor};
@@ -181,6 +185,36 @@ impl Engine {
             results: packages::apply(&resolved.packages, &self.system_ctx(), backend, on_event)?,
             ..ApplyReport::default()
         })
+    }
+
+    /// What nix has on this machine: version, system generation, the user
+    /// profile's packages and generations, and the repo's locked flake inputs.
+    /// Read-only.
+    pub fn nix_status(&self) -> Result<nix::NixStatus> {
+        nix::status(&self.system_ctx(), &self.ctx.repo)
+    }
+
+    /// Runs one of nix's housekeeping commands, streaming its output.
+    pub fn run_nix(
+        &self,
+        action: nix::NixAction,
+        on_event: &mut dyn FnMut(ApplyEvent),
+    ) -> Result<()> {
+        nix::run(action, &self.system_ctx(), on_event)
+    }
+
+    /// The housekeeping actions a package backend offers.
+    pub fn maintenance(&self, backend: PackageBackend) -> Vec<maintenance::MaintenanceInfo> {
+        maintenance::for_backend(backend)
+    }
+
+    /// Runs one package backend's housekeeping command, streaming its output.
+    pub fn run_maintenance(
+        &self,
+        action: maintenance::Maintenance,
+        on_event: &mut dyn FnMut(ApplyEvent),
+    ) -> Result<maintenance::MaintenanceOutcome> {
+        maintenance::run(action, &self.system_ctx(), on_event)
     }
 
     pub fn overview(&self) -> Result<Overview> {

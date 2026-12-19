@@ -8,6 +8,7 @@ import {
   RefreshCcw,
   Server,
   Settings,
+  Snowflake,
 } from "lucide-solid";
 import { For, Show, type JSX } from "solid-js";
 import { cn } from "../lib/cn";
@@ -17,6 +18,7 @@ export type View =
   | "changes"
   | "files"
   | "packages"
+  | "nix"
   | "agents"
   | "secrets"
   | "updates"
@@ -35,6 +37,7 @@ const groups: { label?: string; items: { id: View; label: string; icon: () => JS
     items: [
       { id: "files", label: "Files", icon: () => <FileStack /> },
       { id: "packages", label: "Packages", icon: () => <Package /> },
+      { id: "nix", label: "Nix", icon: () => <Snowflake /> },
       { id: "agents", label: "AI agents", icon: () => <Bot /> },
       { id: "secrets", label: "Secrets", icon: () => <KeyRound /> },
     ],

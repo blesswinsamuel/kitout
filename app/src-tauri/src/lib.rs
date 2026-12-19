@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use loadout_core::{
-    ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Overview, PackageBackend, Plan,
-    Resolution,
+    ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Maintenance, MaintenanceInfo,
+    MaintenanceOutcome, NixAction, NixStatus, Overview, PackageBackend, Plan, Resolution,
 };
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -164,6 +164,43 @@ async fn apply_packages(
     .await
 }
 
+/// What nix has on this machine. Read-only.
+#[tauri::command]
+async fn nix_status() -> CmdResult<NixStatus> {
+    blocking(|| engine()?.nix_status()).await
+}
+
+/// Runs one of nix's housekeeping commands, streaming progress as it runs.
+#[tauri::command]
+async fn run_nix(action: NixAction, on_event: Channel<ApplyEvent>) -> CmdResult<()> {
+    blocking(move || {
+        engine()?.run_nix(action, &mut |event| {
+            let _ = on_event.send(event);
+        })
+    })
+    .await
+}
+
+/// The housekeeping commands a package backend offers.
+#[tauri::command]
+async fn maintenance(backend: PackageBackend) -> CmdResult<Vec<MaintenanceInfo>> {
+    blocking(move || engine().map(|engine| engine.maintenance(backend))).await
+}
+
+/// Runs one housekeeping command, streaming progress as it runs.
+#[tauri::command]
+async fn run_maintenance(
+    action: Maintenance,
+    on_event: Channel<ApplyEvent>,
+) -> CmdResult<MaintenanceOutcome> {
+    blocking(move || {
+        engine()?.run_maintenance(action, &mut |event| {
+            let _ = on_event.send(event);
+        })
+    })
+    .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -177,7 +214,11 @@ pub fn run() {
             overview,
             plan,
             apply,
-            apply_packages
+            apply_packages,
+            nix_status,
+            run_nix,
+            maintenance,
+            run_maintenance
         ])
         .run(tauri::generate_context!())
         .expect("error while running loadout");

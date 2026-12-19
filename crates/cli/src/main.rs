@@ -7,10 +7,12 @@ use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use loadout_core::config::Mode;
 use loadout_core::macos::MacosKind;
+use loadout_core::maintenance::{Maintenance, MaintenanceOutcome};
+use loadout_core::nix::{NixAction, NixFlavor, NixStatus};
 use loadout_core::packages::{PackageBackend, PackageKind};
 use loadout_core::{
-    Action, ApplyReport, Config, Context, Engine, Machine, Outcome, Plan, PlanItem, Resolution,
-    paths, repo,
+    Action, ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Outcome, Plan, PlanItem,
+    Resolution, paths, repo,
 };
 
 #[derive(Parser)]
@@ -75,6 +77,52 @@ enum Command {
         #[arg(value_name = "DIR")]
         dest: Option<String>,
     },
+    /// Show the state of the Nix installation (packages come from the flake)
+    Nix {
+        #[command(subcommand)]
+        action: Option<NixCommand>,
+    },
+    /// Run a backend's own housekeeping (brew doctor, mise prune, …)
+    Maintain {
+        /// Which tool to maintain
+        #[arg(value_enum)]
+        action: MaintainArg,
+    },
+}
+
+#[derive(Subcommand)]
+enum NixCommand {
+    /// Delete unreachable store paths (`nix store gc`)
+    Gc {
+        /// Do not ask for confirmation
+        #[arg(long, short)]
+        yes: bool,
+    },
+    /// Delete every generation but the current one (`nix-env --delete-generations old`)
+    WipeGenerations {
+        /// Do not ask for confirmation
+        #[arg(long, short)]
+        yes: bool,
+    },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum MaintainArg {
+    BrewDoctor,
+    BrewCleanup,
+    MisePrune,
+    MiseCacheClear,
+}
+
+impl From<MaintainArg> for Maintenance {
+    fn from(arg: MaintainArg) -> Maintenance {
+        match arg {
+            MaintainArg::BrewDoctor => Maintenance::BrewDoctor,
+            MaintainArg::BrewCleanup => Maintenance::BrewCleanup,
+            MaintainArg::MisePrune => Maintenance::MisePrune,
+            MaintainArg::MiseCacheClear => Maintenance::MiseCacheClear,
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -190,6 +238,59 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 Some(backend) => apply_packages(&engine, backend.into(), yes, cli.json),
                 None => apply_all(&engine, overwrite, yes, cli.json),
             }
+        }
+        Command::Nix { action } => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            let Some(action) = action else {
+                let status = engine.nix_status()?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&status)?);
+                } else {
+                    print_nix(&status);
+                }
+                return Ok(ExitCode::SUCCESS);
+            };
+            let (action, yes) = match action {
+                NixCommand::Gc { yes } => (NixAction::CollectGarbage, yes),
+                NixCommand::WipeGenerations { yes } => (NixAction::WipeGenerations, yes),
+            };
+            if !yes {
+                if !(std::io::stdin().is_terminal() && !cli.json) {
+                    bail!(
+                        "refusing to {} without confirmation; pass --yes",
+                        action.label().to_lowercase()
+                    );
+                }
+                if !confirm(&format!("{}?", action.label()))? {
+                    return Ok(ExitCode::FAILURE);
+                }
+            }
+            if cli.json {
+                engine.run_nix(action, &mut |_| {})?;
+                println!("{}", serde_json::to_string_pretty(&engine.nix_status()?)?);
+            } else {
+                engine.run_nix(action, &mut print_event)?;
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Maintain { action } => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            let outcome = if cli.json {
+                let outcome = engine.run_maintenance(action.into(), &mut |_| {})?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({ "outcome": outcome }))?
+                );
+                outcome
+            } else {
+                engine.run_maintenance(action.into(), &mut print_event)?
+            };
+            Ok(match outcome {
+                MaintenanceOutcome::Done => ExitCode::SUCCESS,
+                // `brew doctor` exits non-zero when it has findings; that is a
+                // report, not a failure.
+                MaintenanceOutcome::Reported => ExitCode::from(2),
+            })
         }
     }
 }
@@ -453,6 +554,106 @@ fn print_report(r: &ApplyReport) {
     }
     if let Some(dir) = &r.backup_dir {
         println!("Backups: {dir}");
+    }
+}
+
+fn print_event(event: ApplyEvent) {
+    match event {
+        ApplyEvent::Stage { label, total } => {
+            println!("{} {label} ({total})", paint("1", "›"))
+        }
+        ApplyEvent::Step {
+            index,
+            text,
+            command,
+        } => {
+            let tag = if command {
+                paint("36", "$")
+            } else {
+                paint("2", "·")
+            };
+            println!("{tag} {index:>2} {text}");
+        }
+        ApplyEvent::Output { stderr, text } => {
+            println!("    {}", paint(if stderr { "31" } else { "2" }, &text));
+        }
+    }
+}
+
+fn print_nix(status: &NixStatus) {
+    if !status.installed {
+        println!("Nix is not installed on this machine.");
+        return;
+    }
+    let flavor = match status.flavor {
+        NixFlavor::Darwin => "nix-darwin",
+        NixFlavor::Nixos => "NixOS",
+        NixFlavor::Nix => "Nix",
+    };
+    println!(
+        "{} {}",
+        paint("1", flavor),
+        status.version.as_deref().unwrap_or("(unknown version)")
+    );
+    if let Some(system) = &status.system {
+        let mut line = match system.generation {
+            Some(generation) => format!("generation {generation} · {} kept", system.count),
+            None => format!("no active generation · {} kept", system.count),
+        };
+        if let Some(size) = &system.size {
+            line.push_str(&format!(" · {size}"));
+        }
+        println!("system: {line}");
+    }
+
+    if !status.generations.is_empty() {
+        println!(
+            "\n{} ({})",
+            paint("1", "User profile generations"),
+            status.generations.len()
+        );
+        for generation in &status.generations {
+            let mark = if generation.current {
+                paint("32", "*")
+            } else {
+                " ".into()
+            };
+            println!(
+                "{mark} {:>4}  {}",
+                generation.number,
+                paint("2", &generation.date)
+            );
+        }
+    }
+
+    if !status.packages.is_empty() {
+        println!(
+            "\n{} ({})",
+            paint("1", "Profile packages"),
+            status.packages.len()
+        );
+        for package in &status.packages {
+            let version = package
+                .version
+                .as_deref()
+                .map(|v| format!("@{v}"))
+                .unwrap_or_default();
+            let note = if package.active {
+                String::new()
+            } else {
+                paint("33", " (inactive)")
+            };
+            println!("  {}{version}{note}", package.name);
+        }
+    }
+
+    if let Some(flake) = &status.flake
+        && !flake.inputs.is_empty()
+    {
+        println!("\n{} ({})", paint("1", "Flake inputs"), flake.inputs.len());
+        for input in &flake.inputs {
+            println!("  {:<28} {}", input.name, paint("2", &input.source));
+        }
     }
 }
 

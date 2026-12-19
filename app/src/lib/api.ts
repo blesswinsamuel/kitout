@@ -92,6 +92,70 @@ export interface RepoState {
   hasConfig: boolean;
 }
 
+export type NixFlavor = "darwin" | "nixos" | "nix";
+
+export interface NixSystemStatus {
+  generation: number | null;
+  count: number;
+  /** e.g. `5.6 GiB` */
+  size: string | null;
+  /** Unix seconds */
+  created: number | null;
+}
+
+export interface NixGeneration {
+  number: number;
+  date: string;
+  current: boolean;
+}
+
+export interface NixProfilePackage {
+  name: string;
+  version: string | null;
+  active: boolean;
+}
+
+export interface FlakeInput {
+  name: string;
+  source: string;
+  /** Unix seconds */
+  lastModified: number | null;
+  rev: string | null;
+}
+
+export interface Flake {
+  path: string;
+  inputs: FlakeInput[];
+}
+
+export interface NixStatus {
+  installed: boolean;
+  version: string | null;
+  flavor: NixFlavor;
+  system: NixSystemStatus | null;
+  generations: NixGeneration[];
+  packages: NixProfilePackage[];
+  flake: Flake | null;
+}
+
+export type NixAction = "collectGarbage" | "wipeGenerations";
+
+export type Maintenance =
+  | "brew-doctor"
+  | "brew-cleanup"
+  | "mise-prune"
+  | "mise-cache-clear";
+
+export interface MaintenanceInfo {
+  action: Maintenance;
+  backend: PackageBackend;
+  label: string;
+  description: string;
+  command: string;
+}
+
+export type MaintenanceOutcome = "done" | "reported";
+
 export const api = {
   machine: () => invoke<MachineInfo>("machine"),
   repoState: (path: string) => invoke<RepoState>("repo_state", { path }),
@@ -109,6 +173,19 @@ export const api = {
     const channel = new Channel<ApplyEvent>();
     channel.onmessage = onEvent;
     return invoke<ApplyReport>("apply_packages", { backend, onEvent: channel });
+  },
+  nixStatus: () => invoke<NixStatus>("nix_status"),
+  runNix: (action: NixAction, onEvent: (event: ApplyEvent) => void) => {
+    const channel = new Channel<ApplyEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("run_nix", { action, onEvent: channel });
+  },
+  maintenance: (backend: PackageBackend) =>
+    invoke<MaintenanceInfo[]>("maintenance", { backend }),
+  runMaintenance: (action: Maintenance, onEvent: (event: ApplyEvent) => void) => {
+    const channel = new Channel<ApplyEvent>();
+    channel.onmessage = onEvent;
+    return invoke<MaintenanceOutcome>("run_maintenance", { action, onEvent: channel });
   },
 };
 

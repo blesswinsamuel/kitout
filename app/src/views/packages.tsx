@@ -1,15 +1,18 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { ActionBadge } from "../components/action";
 import { ApplyLogDialog, ApplyProgressBar, useApplyLog } from "../components/apply-log";
 import { PageHeader } from "../components/page";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { Dialog } from "../components/ui/dialog";
 import { SegmentedTabs, Tabs } from "../components/ui/tabs";
 import {
+  api,
   errorMessage,
   type Action,
   type ApplyEvent,
   type ApplyReport,
+  type MaintenanceInfo,
   type PackageBackend,
   type PackageItem,
   type PackageKind,
@@ -113,6 +116,35 @@ export function PackagesView(props: {
     }
   };
 
+  /** The active backend's own housekeeping: brew doctor, mise prune, … */
+  const [upkeep] = createResource(
+    () => backend() ?? undefined,
+    (b) => api.maintenance(b),
+  );
+  const [pendingUpkeep, setPendingUpkeep] = createSignal<MaintenanceInfo | null>(null);
+  const [upkeepRunning, setUpkeepRunning] = createSignal(false);
+  const [upkeepResult, setUpkeepResult] = createSignal<string | null>(null);
+
+  const runUpkeep = async (info: MaintenanceInfo) => {
+    setPendingUpkeep(null);
+    setUpkeepRunning(true);
+    setError(null);
+    setReport(null);
+    setUpkeepResult(null);
+    applyLog.begin(info.label);
+    try {
+      const outcome = await api.runMaintenance(info.action, applyLog.onEvent);
+      setUpkeepResult(
+        outcome === "reported" ? `${info.label} reported findings.` : `${info.label} finished.`,
+      );
+    } catch (e) {
+      applyLog.push({ kind: "error", text: errorMessage(e) });
+      setError(errorMessage(e));
+    } finally {
+      setUpkeepRunning(false);
+    }
+  };
+
   const subTabs = createMemo(() =>
     (currentBackend()?.kinds ?? [])
       .map((kind) => ({ kind, rows: items().filter((i) => i.kind === kind) }))
@@ -144,12 +176,25 @@ export function PackagesView(props: {
           </Button>
         </Show>
       </PageHeader>
-      <Show when={applying()}>
+      <Show when={applying() || upkeepRunning()}>
         <ApplyProgressBar
-          title="Reconciling"
+          title={upkeepRunning() ? "Maintaining" : "Reconciling"}
           progress={applyLog.progress()}
           onShowLog={() => applyLog.setOpen(true)}
         />
+      </Show>
+      <Show when={upkeepResult()}>
+        <div class="flex items-center justify-between gap-4 border-b bg-success/10 px-4 py-2 text-xs">
+          <span>{upkeepResult()}</span>
+          <div class="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
+              Log
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setUpkeepResult(null)}>
+              Dismiss
+            </Button>
+          </div>
+        </div>
       </Show>
       <Show when={report()}>
         {(r) => (
@@ -197,6 +242,24 @@ export function PackagesView(props: {
             alert: alertOf(b.kinds),
           }))}
         />
+        <Show when={(upkeep()?.length ?? 0) > 0}>
+          <div class="flex flex-wrap items-center gap-1.5 border-b px-4 py-1.5">
+            <span class="mr-1 text-[11px] font-medium text-muted-foreground">Maintenance</span>
+            <For each={upkeep()}>
+              {(m) => (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  title={m.description}
+                  disabled={applying() || upkeepRunning()}
+                  onClick={() => setPendingUpkeep(m)}
+                >
+                  {m.label}
+                </Button>
+              )}
+            </For>
+          </div>
+        </Show>
         <Show when={subTabs().length > 1}>
           <SegmentedTabs
             value={kind()}
@@ -233,6 +296,30 @@ export function PackagesView(props: {
           </table>
         </div>
       </Show>
+      <Dialog
+        open={pendingUpkeep() !== null}
+        title={pendingUpkeep()?.label ?? "Maintenance"}
+        onClose={() => setPendingUpkeep(null)}
+      >
+        <div class="space-y-3 p-4 text-xs">
+          <p>{pendingUpkeep()?.description}</p>
+          <p class="font-mono text-[11px] text-muted-foreground">{pendingUpkeep()?.command}</p>
+          <div class="flex justify-end gap-2 pt-1">
+            <Button size="sm" variant="ghost" onClick={() => setPendingUpkeep(null)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                const info = pendingUpkeep();
+                if (info) runUpkeep(info);
+              }}
+            >
+              Run
+            </Button>
+          </div>
+        </div>
+      </Dialog>
       <ApplyLogDialog
         open={applyLog.open()}
         title={`${applyLog.progress()?.label ?? currentBackend()?.label ?? "Packages"} log`}

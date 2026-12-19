@@ -76,7 +76,17 @@ itself (`mise`, `mas`, `dockutil`, `utiluti`, `op`, `git`) are never pruned.
 Mise tools are matched by name, so a tool the config renames (say
 `github:can1357/oh-my-pi` to `oh-my-pi`) plans as a remove and a create; apply
 runs mise prunes before installs so the rename leaves the tool in place.
-Nix stays outside loadout; the two run side by side.
+Nix stays outside loadout: packages come from the repo's flake and are
+applied with nix-darwin, never declared here. The Nix page reads that state
+instead — version and flavor, the system generation and its closure size, the
+user profile's generations and packages, the flake's locked inputs — and runs
+only nix's own housekeeping: `nix store gc` and
+`nix-env --delete-generations old`. It never calls `darwin-rebuild`.
+
+Each backend also owns its own housekeeping, run on demand rather than
+planned: `brew doctor`, `brew cleanup --prune=all`, `mise prune` and
+`mise cache clear`. `brew doctor` exits non-zero when it has findings; that
+is its report, not a failure.
 
 ### System (macOS)
 
@@ -302,7 +312,7 @@ reports on it and can bump its pin.
 | brew           | `brew tap/list` vs config   | `brew outdated` / bump config           | `brew install` / `uninstall` |
 | mas            | `mas list` vs config        | n/a                                     | `mas install`            |
 | macos          | `dockutil --list`, `defaults read`, `utiluti` | n/a                      | `dockutil`, `defaults write`, `utiluti` |
-| nix (later)    | system generation vs lock   | flake inputs vs upstream / `nix flake update` | a step (`darwin-rebuild switch`) |
+| nix (read-only) | version, system generation, profile generations and packages, flake inputs | n/a                     | nix's housekeeping: `nix store gc`, `nix-env --delete-generations old` |
 
 The app's **Updates** screen lists everything outdated across backends, and
 updates selected items as one commit.
@@ -452,13 +462,18 @@ is set up (then: `APPLE_CERTIFICATE`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
 
 ## CLI
 
-Implemented: `use`, `hosts`, `plan`, `status`, `apply`. Planned:
+Implemented: `use`, `hosts`, `plan`, `status`, `apply`, `nix`, `maintain`.
+Planned:
 
 ```text
 loadout init [--from <repo>]   clone/point at the repo, set host id
 loadout plan [layer] [--harness x]
 loadout apply [layer] [--harness x]
 loadout status                 drift since last apply
+loadout nix                    nix status: version, generations, packages, flake inputs
+loadout nix gc                 nix store gc
+loadout nix wipe-generations   delete every user profile generation but the current one
+loadout maintain <action>      brew-doctor, brew-cleanup, mise-prune, mise-cache-clear
 loadout adopt <path|harness>   pull existing on-disk config into the repo
 loadout lock update [models|skills|packages]
 loadout models [search|show <id>]
@@ -474,12 +489,13 @@ loadout proxy                  (optional)
    conflicts, steps, `init` flow, git sync. Goal: set up a fresh machine's
    dotfiles from the repo.
 2. **Packages**: mise, Homebrew and Mac App Store backends, `mise.lock`,
-   macOS dock and default apps. *(done)*
+   macOS dock and default apps, per-backend maintenance, and the read-only
+   Nix page. *(done)*
 3. **Agents**: models.dev + lock, providers/roles, MCP, rules, skills,
    commands for claude-code, codex, opencode, pi.
 4. **Desktop app**: started alongside milestone 1 (overview, changes with
    diffs and conflict resolution, files, setup); grows with 2 and 3.
-5. **Later**: remote machines over SSH, Bitwarden, Nix monitoring, hermes,
+5. **Later**: remote machines over SSH, Bitwarden, hermes,
    more macOS system settings, proxy + usage screen.
 
 ## Open questions

@@ -6,6 +6,7 @@ import { Button } from "./components/ui/button";
 import { api, errorMessage, type ApplyEvent, type PackageBackend, type Resolution } from "./lib/api";
 import { ChangesView } from "./views/changes";
 import { FilesView } from "./views/files";
+import { NixView } from "./views/nix";
 import { OverviewView } from "./views/overview";
 import { PackagesView } from "./views/packages";
 import { PlannedView } from "./views/planned";
@@ -94,6 +95,9 @@ export default function App() {
                 </Match>
                 <Match when={view() === "packages"}>
                   <PackagesView plan={data()?.plan} onReconcile={reconcile} />
+                </Match>
+                <Match when={view() === "nix"}>
+                  <NixView />
                 </Match>
                 <Match when={["agents", "secrets", "updates", "machines"].includes(view())}>
                   <PlannedView id={view() as "agents" | "secrets" | "updates" | "machines"} />
