@@ -155,27 +155,30 @@ fn decode_file_url(url: &str) -> String {
     }
 }
 
+/// The sections loadout declares. `recent-apps` is macOS history the config
+/// has no way to express, so comparing it would never converge.
+fn managed_section(section: &str) -> bool {
+    matches!(section, "apps" | "others")
+}
+
 fn actual_entries(ctx: &SystemContext) -> Result<Vec<Entry>> {
     let out = ctx.exec.output("dockutil", &["--list"])?;
     Ok(out
         .lines()
         .filter(|line| !line.trim().is_empty())
-        .map(|line| {
+        .filter_map(|line| {
             let mut fields = line.split('\t');
             let _label = fields.next();
             let url = decode_file_url(fields.next().unwrap_or_default());
-            let section = fields.next().unwrap_or_default();
-            (
-                url.trim_end_matches('/').to_string(),
-                normalize_section(section),
-            )
+            let section = normalize_section(fields.next().unwrap_or_default());
+            managed_section(&section).then(|| (url.trim_end_matches('/').to_string(), section))
         })
         .collect())
 }
 
 fn render(entries: &[Entry]) -> String {
     let mut out = String::new();
-    for (i, (url, section)) in entries.iter().enumerate() {
+    for (url, section) in entries {
         let label = if url.is_empty() {
             "<spacer>".to_string()
         } else {
@@ -183,7 +186,7 @@ fn render(entries: &[Entry]) -> String {
                 .trim_end_matches('/')
                 .to_string()
         };
-        out.push_str(&format!("{:>3} {:<56} {section}\n", i + 1, label));
+        out.push_str(&format!("{label:<56} {section}\n"));
     }
     out
 }
@@ -485,11 +488,15 @@ pub fn apply(
 }
 
 fn dock_replace(dock: &Dock, ctx: &SystemContext) -> Result<()> {
-    ctx.exec.run(
-        "dockutil",
-        &["--remove", "all", "--no-restart"],
-        &mut |_| {},
-    )?;
+    // `dockutil --remove all` also empties `recent-apps`, which the config
+    // cannot declare. Reset only the sections loadout owns.
+    for section in ["persistent-apps", "persistent-others"] {
+        ctx.exec.run(
+            "defaults",
+            &["write", "com.apple.dock", section, "-array"],
+            &mut |_| {},
+        )?;
+    }
     for entry in &dock.entries {
         let mut args: Vec<String> = vec![
             "--no-restart".into(),
@@ -629,6 +636,43 @@ mod tests {
     }
 
     #[test]
+    fn recent_apps_are_not_compared_or_listed() {
+        if !is_macos() {
+            return;
+        }
+        let m = macos("dock:\n  entries:\n    - path: /Applications/Safari.app\n");
+        let fake = Fake::new(
+            &["dockutil"],
+            &[(
+                "dockutil --list",
+                "Safari\tfile:///Applications/Safari.app/\tpersistentApps\t\tcom.apple.Safari\n\
+                 RustDesk\tfile:///Applications/RustDesk.app/\trecentApps\t\tcom.rustdesk.RustDesk\n",
+            )],
+        );
+        let items = plan(&m, &ctx(&fake)).unwrap();
+        assert_eq!(items[0].action, Action::Ok);
+        assert!(items[0].diff.is_none());
+    }
+
+    #[test]
+    fn the_dock_list_has_no_line_numbers() {
+        let entries = vec![
+            (
+                "file:///Applications/Safari.app".to_string(),
+                "apps".to_string(),
+            ),
+            (String::new(), "apps".to_string()),
+        ];
+        assert_eq!(
+            render(&entries),
+            format!(
+                "{:<56} {}\n{:<56} {}\n",
+                "/Applications/Safari.app", "apps", "<spacer>", "apps"
+            )
+        );
+    }
+
+    #[test]
     fn apply_replaces_the_dock_then_restarts_it() {
         if !is_macos() {
             return;
@@ -642,7 +686,8 @@ mod tests {
             fake.calls(),
             [
                 "dockutil --list",
-                "dockutil --remove all --no-restart",
+                "defaults write com.apple.dock persistent-apps -array",
+                "defaults write com.apple.dock persistent-others -array",
                 "dockutil --no-restart --add /Applications/Safari.app --section apps",
                 "killall Dock",
             ]

@@ -84,9 +84,10 @@ Nix stays outside loadout; the two run side by side.
 options) plus `com.apple.dock` defaults by key; `macos.defaultApps` maps
 `uti:` and `scheme:` keys to app paths. All of it is compared against the
 live system (`dockutil --list`, `defaults read`, `utiluti type|url`), so the
-repo describes the target state and drift is anything that differs. The dock
-is replaced as one ordered value; dock settings and default apps compare per
-key. On other platforms the section is reported as blocked, not applied.
+repo describes the target state and drift is anything that differs. The dock's
+two declared sections (apps and others) are replaced as one ordered value,
+leaving macOS's `recent-apps` history — which the config cannot express —
+neither compared nor cleared; dock settings and default apps compare per key. On other platforms the section is reported as blocked, not applied.
 
 Every command these layers run goes through one `Executor` trait, so tests
 replay canned output instead of touching the machine.
