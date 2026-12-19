@@ -103,7 +103,14 @@ pub fn mise_toml(mise: &Mise) -> Result<String> {
                 // Validates the requirement, not just the transcription.
                 mise.requirement(key)?;
             }
-            section.push_str(&format!("{} = {}\n", toml_key(key), toml_value(value)?));
+            // `[env]` keys like `_.path` are mise directives; quoting one
+            // would turn it into a literal (invalid) variable name.
+            let key = if name == "env" {
+                toml_env_key(key)
+            } else {
+                toml_key(key)
+            };
+            section.push_str(&format!("{key} = {}\n", toml_value(value)?));
         }
         sections.push(section);
     }
@@ -111,15 +118,29 @@ pub fn mise_toml(mise: &Mise) -> Result<String> {
 }
 
 fn toml_key(key: &str) -> String {
-    let bare = !key.is_empty()
-        && key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    if bare {
+    if is_bare_key(key) {
         key.to_string()
     } else {
         toml_string(key)
     }
+}
+
+/// A dotted key (`_.path`, `_.python.venv`) is a table path in TOML, so each
+/// segment has to be bare to render without quotes.
+fn toml_env_key(key: &str) -> String {
+    let dotted = key.split('.').count() > 1 && key.split('.').all(is_bare_key);
+    if dotted {
+        key.to_string()
+    } else {
+        toml_key(key)
+    }
+}
+
+fn is_bare_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 fn toml_string(s: &str) -> String {
@@ -679,7 +700,7 @@ mod tests {
              \"github:x/y\" = \"latest\"\n\
              opencode = { version = \"latest\", allow_builds = [\"@opencode/cli\"] }\n\
              \n[settings]\nuse_versions_host = true\n\
-             \n[env]\nGOBIN = \"$HOME/go/bin\"\n\"_.path\" = [\"$HOME/go/bin\"]\n"
+             \n[env]\nGOBIN = \"$HOME/go/bin\"\n_.path = [\"$HOME/go/bin\"]\n"
         );
     }
 
