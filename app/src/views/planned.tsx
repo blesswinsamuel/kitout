@@ -1,4 +1,4 @@
-import { Bot, KeyRound, RefreshCcw, Server } from "lucide-solid";
+import { Bot, KeyRound, Server } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { EmptyState, PageHeader } from "../components/page";
 import { Badge } from "../components/ui/badge";
@@ -13,11 +13,6 @@ const planned: Record<string, { title: string; icon: () => JSX.Element; body: st
     title: "Secrets",
     icon: () => <KeyRound />,
     body: "See every secret reference, whether it resolves, and store values in the OS keychain. Templates can already use secret('op://…'), keychain://, env:// and dotenv://.",
-  },
-  updates: {
-    title: "Updates",
-    icon: () => <RefreshCcw />,
-    body: "Everything that is behind upstream (mise tools, harness versions, models.dev, Homebrew, flake inputs), updated as one commit.",
   },
   machines: {
     title: "Machines",

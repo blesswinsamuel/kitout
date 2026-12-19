@@ -123,6 +123,7 @@ enum NixCommand {
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum MaintainArg {
     BrewUpdate,
+    BrewUpgrade,
     BrewDoctor,
     BrewCleanup,
     MiseUpdate,
@@ -135,6 +136,7 @@ impl From<MaintainArg> for Maintenance {
     fn from(arg: MaintainArg) -> Maintenance {
         match arg {
             MaintainArg::BrewUpdate => Maintenance::BrewUpdate,
+            MaintainArg::BrewUpgrade => Maintenance::BrewUpgrade,
             MaintainArg::BrewDoctor => Maintenance::BrewDoctor,
             MaintainArg::BrewCleanup => Maintenance::BrewCleanup,
             MaintainArg::MiseUpdate => Maintenance::MiseUpdate,

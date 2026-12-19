@@ -26,6 +26,8 @@ export interface PackageItem {
   name: string;
   displayName: string | null;
   version: string | null;
+  /** A newer version available upstream, when the backend reports one. */
+  latest: string | null;
   profile: string | null;
   action: Action;
   reason: string | null;
@@ -169,6 +171,7 @@ export type NixAction = "collectGarbage" | "wipeGenerations" | "updateFlake";
 
 export type Maintenance =
   | "brew-update"
+  | "brew-upgrade"
   | "brew-doctor"
   | "brew-cleanup"
   | "mise-update"

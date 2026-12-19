@@ -93,8 +93,9 @@ the preview; the flake output name defaults to the loadout host and can be
 overridden with `nix.host` on the host in `loadout.yaml`.
 
 Each backend also owns its own housekeeping and updates, run on demand rather
-than planned: `brew update`, `brew doctor`, `brew cleanup --prune=all`,
-`mise upgrade`, `mise prune`, `mise cache clear` and `mas upgrade`.
+than planned: `brew update`, `brew upgrade`, `brew doctor`,
+`brew cleanup --prune=all`, `mise upgrade`, `mise prune`,
+`mise cache clear` and `mas upgrade`.
 `brew doctor` exits non-zero when it has findings; that is its report, not a
 failure.
 
@@ -324,8 +325,10 @@ reports on it and can bump its pin.
 | macos          | `dockutil --list`, `defaults read`, `utiluti` | n/a                      | `dockutil`, `defaults write`, `utiluti` |
 | nix | version, system generation, profile generations and packages, flake inputs | n/a | housekeeping: `nix store gc`, `nix-env --delete-generations old`; switch: build flake, preview closure diff, `darwin-rebuild` / `nixos-rebuild switch` |
 
-The app's **Updates** screen lists everything outdated across backends, and
-updates selected items as one commit.
+Each backend surfaces what is outdated in its own page: the Packages page
+shows newer versions for brew and mise items and runs their upgrades with the
+other maintenance actions, and the Nix page refreshes flake inputs. Lock
+bumps for the agents layer belong with that layer (`loadout lock update`).
 
 ## Repo sync
 
@@ -486,7 +489,7 @@ loadout nix wipe-generations   delete every user profile generation but the curr
 loadout nix update             refresh the repo's flake.lock (`nix flake update`)
 loadout nix plan               build the flake's system and show the closure diff
 loadout nix switch [--yes]     switch to it (previews first; refuses if the repo changed)
-loadout maintain <action>      brew-update, brew-doctor, brew-cleanup, mise-update, mise-prune, mise-cache-clear, mas-upgrade
+loadout maintain <action>      brew-update, brew-upgrade, brew-doctor, brew-cleanup, mise-update, mise-prune, mise-cache-clear, mas-upgrade
 loadout adopt <path|harness>   pull existing on-disk config into the repo
 loadout lock update [models|skills|packages]
 loadout models [search|show <id>]

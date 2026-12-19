@@ -176,8 +176,8 @@ export default function App() {
                     <Match when={view() === "nix"}>
                       <NixView />
                     </Match>
-                    <Match when={["agents", "secrets", "updates", "machines"].includes(view())}>
-                      <PlannedView id={view() as "agents" | "secrets" | "updates" | "machines"} />
+                    <Match when={["agents", "secrets", "machines"].includes(view())}>
+                      <PlannedView id={view() as "agents" | "secrets" | "machines"} />
                     </Match>
                   </Switch>
                 </Show>

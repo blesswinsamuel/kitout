@@ -5,7 +5,6 @@ import {
   KeyRound,
   LayoutDashboard,
   Package,
-  RefreshCcw,
   Server,
   Settings,
   Snowflake,
@@ -29,7 +28,6 @@ export type View =
   | "nix"
   | "agents"
   | "secrets"
-  | "updates"
   | "machines"
   | "settings";
 
@@ -52,10 +50,7 @@ const groups: { label?: string; items: { id: View; label: string; icon: () => JS
   },
   {
     label: "Fleet",
-    items: [
-      { id: "updates", label: "Updates", icon: () => <RefreshCcw /> },
-      { id: "machines", label: "Machines", icon: () => <Server /> },
-    ],
+    items: [{ id: "machines", label: "Machines", icon: () => <Server /> }],
   },
 ];
 

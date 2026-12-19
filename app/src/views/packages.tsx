@@ -38,6 +38,11 @@ const kindLabels: Record<PackageKind, string> = {
 
 function PackageRow(props: { item: PackageItem }) {
   const pruned = () => props.item.action === "remove";
+  const outdated = () => props.item.action === "ok" && props.item.latest !== null;
+  const version = () =>
+    props.item.latest && props.item.version
+      ? `${props.item.version} → ${props.item.latest}`
+      : (props.item.version ?? props.item.latest);
   return (
     <tr class={cn("hover:bg-accent/40", pruned() && "bg-danger/5 hover:bg-danger/10")}>
       <td class="selectable px-4 py-1.5">
@@ -57,13 +62,18 @@ function PackageRow(props: { item: PackageItem }) {
         </Show>
         {/* The columns below fold into the name on a narrow screen. */}
         <div class="text-[11px] text-muted-foreground md:hidden">
-          {[props.item.version, props.item.profile].filter(Boolean).join(" · ")}
+          {[version(), props.item.profile].filter(Boolean).join(" · ")}
         </div>
       </td>
-      <td class="px-4 py-1.5 text-xs text-muted-foreground max-md:hidden">{props.item.version}</td>
+      <td class="px-4 py-1.5 text-xs text-muted-foreground max-md:hidden">{version()}</td>
       <td class="px-4 py-1.5 text-xs max-md:hidden">{props.item.profile}</td>
       <td class="px-4 py-1.5">
-        <ActionBadge action={props.item.action} />
+        <Show
+          when={outdated()}
+          fallback={<ActionBadge action={props.item.action} />}
+        >
+          <Badge tone="warning">Outdated</Badge>
+        </Show>
       </td>
     </tr>
   );

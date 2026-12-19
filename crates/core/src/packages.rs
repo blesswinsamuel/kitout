@@ -226,6 +226,8 @@ pub struct PackageItem {
     pub display_name: Option<String>,
     /// The requested (mise) or installed version.
     pub version: Option<String>,
+    /// A newer version available upstream, when the backend reports one.
+    pub latest: Option<String>,
     pub profile: Option<String>,
     pub action: Action,
     pub reason: Option<String>,
@@ -238,6 +240,7 @@ fn item(kind: PackageKind, name: &str, profile: Option<&str>) -> PackageItem {
         name: name.to_string(),
         display_name: None,
         version: None,
+        latest: None,
         profile: profile.map(str::to_string),
         action: Action::Ok,
         reason: None,
@@ -364,7 +367,81 @@ fn mise_actual(ctx: &SystemContext) -> Result<BTreeMap<String, Vec<String>>> {
     Ok(out)
 }
 
+/// A newer version upstream: the installed versions and what is available.
+#[derive(Debug, Clone)]
+struct Outdated {
+    installed: Option<String>,
+    latest: String,
+}
+
+/// `brew outdated --json=v2`, keyed by formula/cask name. Failures (for
+/// example no network) leave the outdated info unknown rather than failing
+/// the plan.
+fn brew_outdated(ctx: &SystemContext) -> BTreeMap<String, Outdated> {
+    let Ok(out) = ctx.exec.output("brew", &["outdated", "--json=v2"]) else {
+        return BTreeMap::new();
+    };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&out) else {
+        return BTreeMap::new();
+    };
+    let mut map = BTreeMap::new();
+    for key in ["formulae", "casks"] {
+        for entry in json[key].as_array().into_iter().flatten() {
+            let Some(name) = entry.get("name").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Some(latest) = entry.get("current_version").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let installed: Vec<&str> = entry
+                .get("installed_versions")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str())
+                .collect();
+            map.insert(
+                name.to_string(),
+                Outdated {
+                    installed: (!installed.is_empty()).then(|| installed.join(", ")),
+                    latest: latest.to_string(),
+                },
+            );
+        }
+    }
+    map
+}
+
+/// `mise outdated --json`: tool → newest version available upstream.
+fn mise_outdated(ctx: &SystemContext) -> BTreeMap<String, String> {
+    let Ok(out) = ctx.exec.output("mise", &["outdated", "--json"]) else {
+        return BTreeMap::new();
+    };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&out) else {
+        return BTreeMap::new();
+    };
+    let mut map = BTreeMap::new();
+    for (tool, entry) in json.as_object().into_iter().flatten() {
+        let current = entry.get("current").and_then(|v| v.as_str());
+        let latest = entry.get("latest").and_then(|v| v.as_str());
+        if let (Some(current), Some(latest)) = (current, latest)
+            && current != latest
+        {
+            map.insert(tool.clone(), latest.to_string());
+        }
+    }
+    map
+}
+
 pub fn plan(desired: &Desired, ctx: &SystemContext) -> Result<Vec<PackageItem>> {
+    plan_with(desired, ctx, true)
+}
+
+fn plan_with(
+    desired: &Desired,
+    ctx: &SystemContext,
+    check_outdated: bool,
+) -> Result<Vec<PackageItem>> {
     let mut items = Vec::new();
     let brew_wanted = !desired.brew.taps.is_empty()
         || !desired.brew.formulae.is_empty()
@@ -387,6 +464,10 @@ pub fn plan(desired: &Desired, ctx: &SystemContext) -> Result<Vec<PackageItem>> 
         _ => None,
     };
 
+    let outdated_brew = match (check_outdated, &brew) {
+        (true, Some(_)) => brew_outdated(ctx),
+        _ => BTreeMap::new(),
+    };
     let missing = "not found on PATH";
 
     // Taps have no remove: an unused tap is harmless.
@@ -433,6 +514,12 @@ pub fn plan(desired: &Desired, ctx: &SystemContext) -> Result<Vec<PackageItem>> 
                 Some(have) if !have.contains(&n.name) => it.action = Action::Create,
                 Some(_) => {}
             }
+            if matches!(kind, PackageKind::Formula | PackageKind::Cask)
+                && let Some(old) = outdated_brew.get(&n.name)
+            {
+                it.version = old.installed.clone();
+                it.latest = Some(old.latest.clone());
+            }
             label_mas(&mut it, mas_apps.as_ref());
             items.push(it);
         }
@@ -461,6 +548,11 @@ pub fn plan(desired: &Desired, ctx: &SystemContext) -> Result<Vec<PackageItem>> 
             return Ok(items);
         }
         let installed = mise_actual(ctx)?;
+        let outdated = if check_outdated {
+            mise_outdated(ctx)
+        } else {
+            BTreeMap::new()
+        };
         for tool in mise.config.tools.keys() {
             let requirement = mise.config.requirement(tool)?;
             let versions = installed.get(tool);
@@ -477,6 +569,11 @@ pub fn plan(desired: &Desired, ctx: &SystemContext) -> Result<Vec<PackageItem>> 
                         have.as_deref().unwrap_or("not installed")
                     ));
                 }
+            }
+            if let Some(latest) = outdated.get(tool)
+                && it.version.as_deref() != Some(latest.as_str())
+            {
+                it.latest = Some(latest.clone());
             }
             items.push(it);
         }
@@ -536,7 +633,7 @@ pub fn apply(
     backend: Option<PackageBackend>,
     on_event: &mut dyn FnMut(ApplyEvent),
 ) -> Result<Vec<ApplyResult>> {
-    let mut items = plan(desired, ctx)?;
+    let mut items = plan_with(desired, ctx, false)?;
     if let Some(kinds) = backend.map(PackageBackend::kinds) {
         items.retain(|i| kinds.contains(&i.kind));
     }
@@ -993,6 +1090,70 @@ mod tests {
                 "mise install bun@latest",
             ]
         );
+    }
+
+    #[test]
+    fn brew_items_report_newer_versions() {
+        let fake = Fake::new(
+            &["brew"],
+            &[
+                ("brew tap", ""),
+                ("brew list --formula", "jq\nrg\n"),
+                ("brew list --cask", "zen\n"),
+                (
+                    "brew outdated --json=v2",
+                    r#"{
+                        "formulae": [{"name": "jq", "installed_versions": ["1.7"], "current_version": "1.7.1"}],
+                        "casks": [{"name": "zen", "installed_versions": ["1.0"], "current_version": "1.1"}]
+                    }"#,
+                ),
+            ],
+        );
+        let mut desired = Desired::default();
+        merge(
+            &mut desired,
+            &packages("brew: { formulae: [jq, rg], casks: [zen] }"),
+            "p",
+        );
+        let items = plan(&desired, &ctx(&fake)).unwrap();
+        let find = |id: &str| items.iter().find(|i| i.id == id).unwrap();
+        assert_eq!(find("formula:jq").version.as_deref(), Some("1.7"));
+        assert_eq!(find("formula:jq").latest.as_deref(), Some("1.7.1"));
+        assert_eq!(find("formula:jq").action, Action::Ok);
+        assert_eq!(find("formula:rg").latest, None);
+        assert_eq!(find("cask:zen").version.as_deref(), Some("1.0"));
+        assert_eq!(find("cask:zen").latest.as_deref(), Some("1.1"));
+    }
+
+    #[test]
+    fn mise_items_report_newer_versions() {
+        let fake = Fake::new(
+            &["mise"],
+            &[
+                (
+                    "mise ls --json --installed --global",
+                    r#"{"bun":[{"version":"1.1.0","installed":true}],"air":[{"version":"1.67.4","installed":true}]}"#,
+                ),
+                (
+                    "mise outdated --json",
+                    r#"{
+                        "bun": {"current": "1.1.0", "latest": "1.2.0"},
+                        "air": {"current": "1.67.4", "latest": "1.67.4"}
+                    }"#,
+                ),
+            ],
+        );
+        let mut desired = Desired::default();
+        merge(
+            &mut desired,
+            &packages("mise: { tools: { bun: latest, air: latest } }"),
+            "p",
+        );
+        let items = plan(&desired, &ctx(&fake)).unwrap();
+        let find = |id: &str| items.iter().find(|i| i.id == id).unwrap();
+        assert_eq!(find("mise:bun").version.as_deref(), Some("1.1.0"));
+        assert_eq!(find("mise:bun").latest.as_deref(), Some("1.2.0"));
+        assert_eq!(find("mise:air").latest, None);
     }
 
     #[test]

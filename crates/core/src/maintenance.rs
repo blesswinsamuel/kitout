@@ -1,6 +1,6 @@
-//! Housekeeping for the package backends: `brew update`, `brew doctor`,
-//! `brew cleanup`, `mise upgrade`, `mise prune`, `mise cache clear`,
-//! `mas upgrade`.
+//! Housekeeping for the package backends: `brew update`, `brew upgrade`,
+//! `brew doctor`, `brew cleanup`, `mise upgrade`, `mise prune`,
+//! `mise cache clear`, `mas upgrade`.
 //!
 //! These are not part of the plan: they change nothing the repo declares, so
 //! they run only when the user asks for them. Everything is delegated to the
@@ -17,6 +17,7 @@ use crate::runner::SystemContext;
 #[serde(rename_all = "kebab-case")]
 pub enum Maintenance {
     BrewUpdate,
+    BrewUpgrade,
     BrewDoctor,
     BrewCleanup,
     MiseUpdate,
@@ -48,9 +49,10 @@ pub enum MaintenanceOutcome {
 impl Maintenance {
     pub fn backend(self) -> PackageBackend {
         match self {
-            Maintenance::BrewUpdate | Maintenance::BrewDoctor | Maintenance::BrewCleanup => {
-                PackageBackend::Brew
-            }
+            Maintenance::BrewUpdate
+            | Maintenance::BrewUpgrade
+            | Maintenance::BrewDoctor
+            | Maintenance::BrewCleanup => PackageBackend::Brew,
             Maintenance::MiseUpdate | Maintenance::MisePrune | Maintenance::MiseCacheClear => {
                 PackageBackend::Mise
             }
@@ -61,11 +63,11 @@ impl Maintenance {
     pub fn label(self) -> &'static str {
         match self {
             Maintenance::BrewUpdate | Maintenance::MiseUpdate => "Update",
+            Maintenance::BrewUpgrade | Maintenance::MasUpgrade => "Upgrade",
             Maintenance::BrewDoctor => "Doctor",
             Maintenance::BrewCleanup => "Cleanup",
             Maintenance::MisePrune => "Prune",
             Maintenance::MiseCacheClear => "Clear cache",
-            Maintenance::MasUpgrade => "Upgrade",
         }
     }
 
@@ -73,6 +75,9 @@ impl Maintenance {
         match self {
             Maintenance::BrewUpdate => {
                 "Refresh Homebrew and fetch the latest formula and cask definitions."
+            }
+            Maintenance::BrewUpgrade => {
+                "Upgrade installed formulae and casks to their latest versions."
             }
             Maintenance::BrewDoctor => "Check Homebrew for common problems. Changes nothing.",
             Maintenance::BrewCleanup => "Remove stale downloads and old formula versions.",
@@ -90,6 +95,7 @@ impl Maintenance {
     pub fn command(self) -> (&'static str, &'static [&'static str]) {
         match self {
             Maintenance::BrewUpdate => ("brew", &["update"]),
+            Maintenance::BrewUpgrade => ("brew", &["upgrade"]),
             Maintenance::BrewDoctor => ("brew", &["doctor"]),
             Maintenance::BrewCleanup => ("brew", &["cleanup", "--prune=all"]),
             Maintenance::MiseUpdate => ("mise", &["upgrade"]),
@@ -119,6 +125,7 @@ impl Maintenance {
 pub fn for_backend(backend: PackageBackend) -> Vec<MaintenanceInfo> {
     [
         Maintenance::BrewUpdate,
+        Maintenance::BrewUpgrade,
         Maintenance::BrewDoctor,
         Maintenance::BrewCleanup,
         Maintenance::MiseUpdate,
@@ -183,7 +190,7 @@ mod tests {
             .into_iter()
             .map(|info| info.label)
             .collect();
-        assert_eq!(brew, ["Update", "Doctor", "Cleanup"]);
+        assert_eq!(brew, ["Update", "Upgrade", "Doctor", "Cleanup"]);
         let mise: Vec<_> = for_backend(PackageBackend::Mise)
             .into_iter()
             .map(|info| info.label)
@@ -199,6 +206,10 @@ mod tests {
     #[test]
     fn commands_are_the_backends_own() {
         assert_eq!(Maintenance::BrewUpdate.command(), ("brew", &["update"][..]));
+        assert_eq!(
+            Maintenance::BrewUpgrade.command(),
+            ("brew", &["upgrade"][..])
+        );
         assert_eq!(
             Maintenance::BrewCleanup.command(),
             ("brew", &["cleanup", "--prune=all"][..])
