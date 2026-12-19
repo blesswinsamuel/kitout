@@ -214,6 +214,16 @@ function headers(): Record<string, string> {
   return out;
 }
 
+function serverError(text: string): string | null {
+  try {
+    const body = JSON.parse(text);
+    if (typeof body.error === "string") return body.error;
+  } catch {
+    // Not JSON, so something in front of the server answered.
+  }
+  return null;
+}
+
 async function failure(response: Response): Promise<Error> {
   if (response.status === 401) {
     storeToken(null);
@@ -221,12 +231,8 @@ async function failure(response: Response): Promise<Error> {
     return new Error("Signed out. Enter the web UI password again.");
   }
   const text = await response.text().catch(() => "");
-  try {
-    const body = JSON.parse(text);
-    if (typeof body.error === "string") return new Error(body.error);
-  } catch {
-    // Not JSON, so something in front of the server answered.
-  }
+  const error = serverError(text);
+  if (error) return new Error(error);
   if ([500, 502, 503, 504].includes(response.status)) {
     return new Error("The loadout web UI is not running. Turn it on in Loadout → Settings → Web UI.");
   }
@@ -336,7 +342,14 @@ export async function session(): Promise<Session> {
 }
 
 export async function signIn(password: string): Promise<void> {
-  const body = await request<{ token: string }>("login", { password });
+  const response = await post("login", { password });
+  if (response.status === 401) {
+    // A wrong password, not a session that ended.
+    const text = await response.text().catch(() => "");
+    throw new Error(serverError(text) ?? "Wrong password.");
+  }
+  if (!response.ok) throw await failure(response);
+  const body = (await response.json()) as { token: string };
   storeToken(body.token);
 }
 

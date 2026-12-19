@@ -275,7 +275,7 @@ fn login(mut request: Request, state: &State) {
         return respond_json(
             request,
             StatusCode(401),
-            &json!({ "error": "wrong password" }),
+            &json!({ "error": "Wrong password." }),
         );
     }
     let token = match loadout_core::auth::random_token() {
