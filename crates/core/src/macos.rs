@@ -303,7 +303,8 @@ pub fn apply(macos: &Macos, ctx: &SystemContext) -> Result<Vec<ApplyResult>> {
                     let (kind, name) = split_key(key)?;
                     let path = app_path(app, ctx.home);
                     let bundle = ctx.exec.output("utiluti", &["app", "identifier", &path])?;
-                    ctx.exec.run("utiluti", &[kind, "set", name, bundle.trim()])
+                    ctx.exec
+                        .run("utiluti", &[kind, "set", name, bundle.trim()], &mut |_| {})
                 }
                 MacosKind::DockSetting => {
                     let key = it.id.trim_start_matches("dock:");
@@ -316,6 +317,7 @@ pub fn apply(macos: &Macos, ctx: &SystemContext) -> Result<Vec<ApplyResult>> {
                     ctx.exec.run(
                         "defaults",
                         &["write", "com.apple.dock", key, kind.flag(), &want],
+                        &mut |_| {},
                     )
                 }
                 MacosKind::Dock => {
@@ -359,7 +361,7 @@ pub fn apply(macos: &Macos, ctx: &SystemContext) -> Result<Vec<ApplyResult>> {
         }
     }
 
-    if dock_changed && let Err(e) = ctx.exec.run("killall", &["Dock"]) {
+    if dock_changed && let Err(e) = ctx.exec.run("killall", &["Dock"], &mut |_| {}) {
         results.push(ApplyResult {
             id: "dock:restart".into(),
             target: "Dock restart".into(),
@@ -371,8 +373,11 @@ pub fn apply(macos: &Macos, ctx: &SystemContext) -> Result<Vec<ApplyResult>> {
 }
 
 fn dock_replace(dock: &Dock, ctx: &SystemContext) -> Result<()> {
-    ctx.exec
-        .run("dockutil", &["--remove", "all", "--no-restart"])?;
+    ctx.exec.run(
+        "dockutil",
+        &["--remove", "all", "--no-restart"],
+        &mut |_| {},
+    )?;
     for entry in &dock.entries {
         let mut args: Vec<String> = vec![
             "--no-restart".into(),
@@ -390,7 +395,7 @@ fn dock_replace(dock: &Dock, ctx: &SystemContext) -> Result<()> {
             args.push(value.clone());
         }
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        ctx.exec.run("dockutil", &refs)?;
+        ctx.exec.run("dockutil", &refs, &mut |_| {})?;
     }
     Ok(())
 }

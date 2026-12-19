@@ -24,7 +24,7 @@ pub use config::Config;
 pub use files::{Action, ApplyReport, Outcome, Plan, PlanItem, Resolution};
 pub use machine::Machine;
 pub use macos::MacosItem;
-pub use packages::{PackageBackend, PackageItem};
+pub use packages::{ApplyEvent, PackageBackend, PackageItem};
 pub use resolve::Resolved;
 pub use runner::{Command, Executor};
 
@@ -144,9 +144,12 @@ impl Engine {
         let resolved = self.resolve()?;
         let mut report = files::apply(&resolved, &self.files_ctx(), resolutions)?;
         let ctx = self.system_ctx();
-        report
-            .results
-            .extend(packages::apply(&resolved.packages, &ctx, None)?);
+        report.results.extend(packages::apply(
+            &resolved.packages,
+            &ctx,
+            None,
+            &mut |_| {},
+        )?);
         report.results.extend(macos::apply(&resolved.macos, &ctx)?);
         Ok(report)
     }
@@ -154,9 +157,18 @@ impl Engine {
     /// Applies only package changes, limited to `backend` when given. Files
     /// and macOS settings are left alone.
     pub fn apply_packages(&self, backend: Option<PackageBackend>) -> Result<ApplyReport> {
+        self.apply_packages_with(backend, &mut |_| {})
+    }
+
+    /// Same as [`Engine::apply_packages`], streaming events as commands run.
+    pub fn apply_packages_with(
+        &self,
+        backend: Option<PackageBackend>,
+        on_event: &mut dyn FnMut(packages::ApplyEvent),
+    ) -> Result<ApplyReport> {
         let resolved = self.resolve()?;
         Ok(ApplyReport {
-            results: packages::apply(&resolved.packages, &self.system_ctx(), backend)?,
+            results: packages::apply(&resolved.packages, &self.system_ctx(), backend, on_event)?,
             ..ApplyReport::default()
         })
     }

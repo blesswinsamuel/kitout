@@ -496,12 +496,25 @@ fn command_name(it: &PackageItem) -> String {
     }
 }
 
+/// What a package apply is doing, streamed as it runs.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum ApplyEvent {
+    /// How many commands the apply will run.
+    Steps { total: usize },
+    /// A command starts; `command` is what ran, as typed.
+    Step { index: usize, command: String },
+    /// One line of a command's output.
+    Output { stderr: bool, text: String },
+}
+
 /// Applies package changes, or only those of `backend` when one is given.
 /// Recomputes the plan, like every apply.
 pub fn apply(
     desired: &Desired,
     ctx: &SystemContext,
     backend: Option<PackageBackend>,
+    on_event: &mut dyn FnMut(ApplyEvent),
 ) -> Result<Vec<ApplyResult>> {
     let mut items = plan(desired, ctx)?;
     if let Some(kinds) = backend.map(PackageBackend::kinds) {
@@ -543,6 +556,12 @@ pub fn apply(
         (PackageKind::Mas, Action::Remove, "mas", &["uninstall"]),
     ];
     let mut done: BTreeSet<String> = BTreeSet::new();
+    let total = batches
+        .iter()
+        .filter(|(kind, action, ..)| items.iter().any(|i| i.kind == *kind && i.action == *action))
+        .count();
+    on_event(ApplyEvent::Steps { total });
+    let mut index = 0;
     for (kind, action, program, prefix) in batches {
         let group = group(kind, action);
         if group.is_empty() {
@@ -551,7 +570,17 @@ pub fn apply(
         let names: Vec<&str> = group.iter().map(|(_, name)| name.as_str()).collect();
         let mut args = prefix.to_vec();
         args.extend(names);
-        let outcome = ctx.exec.run(program, &args);
+        index += 1;
+        on_event(ApplyEvent::Step {
+            index,
+            command: format!("{program} {}", args.join(" ")),
+        });
+        let outcome = ctx.exec.run(program, &args, &mut |line| {
+            on_event(ApplyEvent::Output {
+                stderr: line.stderr,
+                text: line.text.to_string(),
+            });
+        });
         for (it, _) in group {
             done.insert(it.id.clone());
             match &outcome {
@@ -815,7 +844,7 @@ mod tests {
         assert_eq!(removed[0].display_name.as_deref(), Some("Old"));
         assert_eq!(removed[0].version.as_deref(), Some("1.0"));
 
-        let report = apply(&desired, &ctx(&fake), None).unwrap();
+        let report = apply(&desired, &ctx(&fake), None, &mut |_| {}).unwrap();
         assert!(
             report
                 .iter()
@@ -839,7 +868,7 @@ mod tests {
             &packages("prune: true\nmise: { tools: { oh-my-pi: latest } }"),
             "p",
         );
-        apply(&desired, &ctx(&fake), None).unwrap();
+        apply(&desired, &ctx(&fake), None, &mut |_| {}).unwrap();
         let calls = fake.calls();
         let remove = calls
             .iter()
@@ -873,7 +902,13 @@ mod tests {
             ),
             "p",
         );
-        let report = apply(&desired, &ctx(&fake), Some(PackageBackend::Mas)).unwrap();
+        let report = apply(
+            &desired,
+            &ctx(&fake),
+            Some(PackageBackend::Mas),
+            &mut |_| {},
+        )
+        .unwrap();
         let ids: Vec<_> = report.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["mas:497799835"]);
         assert_eq!(report[0].outcome, Outcome::Applied);
@@ -907,7 +942,7 @@ mod tests {
             ),
             "p",
         );
-        let report = apply(&desired, &ctx(&fake), None).unwrap();
+        let report = apply(&desired, &ctx(&fake), None, &mut |_| {}).unwrap();
         assert_eq!(
             report
                 .iter()
@@ -934,5 +969,39 @@ mod tests {
                 "mise install bun@latest",
             ]
         );
+    }
+
+    #[test]
+    fn apply_reports_each_step_and_its_command() {
+        let fake = Fake::new(
+            &["brew", "mise"],
+            &[
+                ("brew tap", ""),
+                ("brew list --formula", ""),
+                ("brew list --cask", ""),
+                ("mise ls --json --installed --global", "{}"),
+            ],
+        );
+        let mut desired = Desired::default();
+        merge(
+            &mut desired,
+            &packages("brew: { formulae: [jq, rg] }\nmise: { tools: { bun: latest } }"),
+            "p",
+        );
+        let mut steps = Vec::new();
+        let mut total = 0;
+        let mut commands = Vec::new();
+        apply(&desired, &ctx(&fake), None, &mut |event| match event {
+            ApplyEvent::Steps { total: n } => total = n,
+            ApplyEvent::Step { index, command } => {
+                steps.push(index);
+                commands.push(command);
+            }
+            ApplyEvent::Output { .. } => {}
+        })
+        .unwrap();
+        assert_eq!(total, 2);
+        assert_eq!(steps, [1, 2]);
+        assert_eq!(commands, ["brew install jq rg", "mise install bun@latest"]);
     }
 }

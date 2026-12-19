@@ -3,7 +3,7 @@ import { createResource, createSignal, Match, Show, Switch } from "solid-js";
 import { EmptyState } from "./components/page";
 import { Sidebar, type View } from "./components/sidebar";
 import { Button } from "./components/ui/button";
-import { api, errorMessage, type PackageBackend, type Resolution } from "./lib/api";
+import { api, errorMessage, type ApplyEvent, type PackageBackend, type Resolution } from "./lib/api";
 import { ChangesView } from "./views/changes";
 import { FilesView } from "./views/files";
 import { OverviewView } from "./views/overview";
@@ -51,8 +51,8 @@ export default function App() {
   };
 
   /** Applies one backend's package changes; the view reports the failures. */
-  const reconcile = async (backend: PackageBackend) => {
-    const report = await api.applyPackages(backend);
+  const reconcile = async (backend: PackageBackend, onEvent: (event: ApplyEvent) => void) => {
+    const report = await api.applyPackages(backend, onEvent);
     await refetch();
     return report;
   };

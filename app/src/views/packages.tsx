@@ -1,12 +1,15 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { Loader2 } from "lucide-solid";
 import { ActionBadge } from "../components/action";
 import { PageHeader } from "../components/page";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { Dialog } from "../components/ui/dialog";
 import { SegmentedTabs, Tabs } from "../components/ui/tabs";
 import {
   errorMessage,
   type Action,
+  type ApplyEvent,
   type ApplyReport,
   type PackageBackend,
   type PackageItem,
@@ -62,7 +65,10 @@ function PackageRow(props: { item: PackageItem }) {
 
 export function PackagesView(props: {
   plan: Plan | undefined;
-  onReconcile: (backend: PackageBackend) => Promise<ApplyReport>;
+  onReconcile: (
+    backend: PackageBackend,
+    onEvent: (event: ApplyEvent) => void,
+  ) => Promise<ApplyReport>;
 }) {
   const items = () => props.plan?.packages ?? [];
   const pending = () => items().filter((i) => i.action !== "ok").length;
@@ -85,6 +91,54 @@ export function PackagesView(props: {
   const [report, setReport] = createSignal<ApplyReport | null>(null);
   const [error, setError] = createSignal<string | null>(null);
 
+  interface LogLine {
+    kind: "command" | "output" | "error";
+    text: string;
+  }
+
+  interface Progress {
+    label: string;
+    index: number;
+    total: number;
+    command: string;
+  }
+
+  const LOG_LIMIT = 2000;
+  const [log, setLog] = createSignal<LogLine[]>([]);
+  const [progress, setProgress] = createSignal<Progress | null>(null);
+  const [showLog, setShowLog] = createSignal(false);
+  let logBox: HTMLDivElement | undefined;
+
+  const pushLog = (line: LogLine) =>
+    setLog((prev) => {
+      const next = [...prev, line];
+      return next.length > LOG_LIMIT ? next.slice(next.length - LOG_LIMIT) : next;
+    });
+
+  const onEvent = (event: ApplyEvent) => {
+    if (event.type === "steps") {
+      setProgress((prev) => (prev ? { ...prev, total: event.total } : prev));
+    } else if (event.type === "step") {
+      setProgress((prev) => ({
+        label: prev?.label ?? "",
+        index: event.index,
+        total: prev?.total ?? event.index,
+        command: event.command,
+      }));
+      pushLog({ kind: "command", text: event.command });
+    } else {
+      pushLog({ kind: event.stderr ? "error" : "output", text: event.text });
+    }
+  };
+
+  createEffect(() => {
+    log();
+    if (!showLog()) return;
+    queueMicrotask(() => {
+      if (logBox) logBox.scrollTop = logBox.scrollHeight;
+    });
+  });
+
   const backendChanges = () => {
     const b = currentBackend();
     return b ? rowsOf(b.kinds).filter((i) => isChange(i.action)).length : 0;
@@ -95,9 +149,13 @@ export function PackagesView(props: {
     if (!b) return;
     setApplying(true);
     setError(null);
+    setReport(null);
+    setLog([]);
+    setProgress({ label: b.label, index: 0, total: 0, command: "" });
     try {
-      setReport(await props.onReconcile(b.id));
+      setReport(await props.onReconcile(b.id, onEvent));
     } catch (e) {
+      pushLog({ kind: "error", text: errorMessage(e) });
       setError(errorMessage(e));
     } finally {
       setApplying(false);
@@ -135,6 +193,29 @@ export function PackagesView(props: {
           </Button>
         </Show>
       </PageHeader>
+      <Show when={applying() && progress()}>
+        {(p) => (
+          <button
+            type="button"
+            class="flex w-full items-center gap-2 border-b bg-accent/40 px-4 py-2 text-left text-xs hover:bg-accent/70"
+            onClick={() => setShowLog(true)}
+          >
+            <Loader2 class="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+            <span class="shrink-0 font-medium">Reconciling {p().label}</span>
+            <span class="shrink-0 text-muted-foreground">
+              {p().index > 0
+                ? `step ${p().index} of ${p().total}`
+                : p().total > 0
+                  ? `${p().total} step${p().total === 1 ? "" : "s"}`
+                  : "starting…"}
+            </span>
+            <Show when={p().command}>
+              <span class="truncate font-mono text-[11px] text-muted-foreground">{p().command}</span>
+            </Show>
+            <span class="ml-auto shrink-0 text-muted-foreground underline">Show log</span>
+          </button>
+        )}
+      </Show>
       <Show when={report()}>
         {(r) => (
           <div class="flex items-center justify-between gap-4 border-b bg-success/10 px-4 py-2 text-xs">
@@ -143,14 +224,24 @@ export function PackagesView(props: {
               {r().results.filter((x) => x.outcome === "skipped").length}, failed{" "}
               {r().results.filter((x) => x.outcome === "failed").length}.
             </span>
-            <Button variant="ghost" size="sm" onClick={() => setReport(null)}>
-              Dismiss
-            </Button>
+            <div class="flex items-center gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setShowLog(true)}>
+                Log
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setReport(null)}>
+                Dismiss
+              </Button>
+            </div>
           </div>
         )}
       </Show>
       <Show when={error()}>
-        <div class="selectable border-b bg-danger/10 px-4 py-2 text-xs text-danger">{error()}</div>
+        <div class="flex items-center justify-between gap-4 border-b bg-danger/10 px-4 py-2 text-xs text-danger">
+          <span class="selectable">{error()}</span>
+          <Button variant="ghost" size="sm" onClick={() => setShowLog(true)}>
+            Log
+          </Button>
+        </div>
       </Show>
       <Show
         when={activeBackends().length > 0}
@@ -207,6 +298,35 @@ export function PackagesView(props: {
           </table>
         </div>
       </Show>
+      <Dialog
+        open={showLog()}
+        title={`${progress()?.label ?? currentBackend()?.label ?? "Packages"} log`}
+        onClose={() => setShowLog(false)}
+      >
+        <div
+          ref={(el) => (logBox = el)}
+          class="selectable max-h-[60vh] overflow-auto bg-muted/40 px-4 py-3 font-mono text-[11px] leading-5"
+        >
+          <Show
+            when={log().length > 0}
+            fallback={<div class="text-muted-foreground">No output yet.</div>}
+          >
+            <For each={log()}>
+              {(line) => (
+                <div
+                  class={cn(
+                    "whitespace-pre-wrap break-words",
+                    line.kind === "command" && "mt-2 font-medium text-foreground first:mt-0",
+                    line.kind === "error" && "text-danger",
+                  )}
+                >
+                  {line.kind === "command" ? `$ ${line.text}` : line.text}
+                </div>
+              )}
+            </For>
+          </Show>
+        </div>
+      </Dialog>
     </div>
   );
 }

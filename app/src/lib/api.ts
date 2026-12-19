@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type Action = "ok" | "create" | "update" | "remove" | "conflict" | "blocked";
 export type Resolution = "overwrite" | "adopt" | "skip";
@@ -60,6 +60,12 @@ export interface ApplyReport {
   backupDir: string | null;
 }
 
+/** What a package apply is doing, streamed while it runs. */
+export type ApplyEvent =
+  | { type: "steps"; total: number }
+  | { type: "step"; index: number; command: string }
+  | { type: "output"; stderr: boolean; text: string };
+
 export interface HostSummary {
   name: string;
   profiles: string[];
@@ -96,7 +102,11 @@ export const api = {
   plan: () => invoke<Plan>("plan"),
   apply: (resolutions: Record<string, Resolution>) =>
     invoke<ApplyReport>("apply", { resolutions }),
-  applyPackages: (backend: PackageBackend) => invoke<ApplyReport>("apply_packages", { backend }),
+  applyPackages: (backend: PackageBackend, onEvent: (event: ApplyEvent) => void) => {
+    const channel = new Channel<ApplyEvent>();
+    channel.onmessage = onEvent;
+    return invoke<ApplyReport>("apply_packages", { backend, onEvent: channel });
+  },
 };
 
 export function errorMessage(e: unknown): string {

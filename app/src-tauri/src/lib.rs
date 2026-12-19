@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 
+use loadout_core::packages::ApplyEvent;
 use loadout_core::{
     ApplyReport, Config, Context, Engine, Machine, Overview, PackageBackend, Plan, Resolution,
 };
 use serde::Serialize;
+use tauri::ipc::Channel;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -139,10 +141,18 @@ async fn apply(resolutions: BTreeMap<String, Resolution>) -> CmdResult<ApplyRepo
     blocking(move || engine()?.apply(&resolutions)).await
 }
 
-/// Applies only package changes for one backend, leaving files and macOS alone.
+/// Applies only one backend's package changes, streaming progress as it runs.
 #[tauri::command]
-async fn apply_packages(backend: PackageBackend) -> CmdResult<ApplyReport> {
-    blocking(move || engine()?.apply_packages(Some(backend))).await
+async fn apply_packages(
+    backend: PackageBackend,
+    on_event: Channel<ApplyEvent>,
+) -> CmdResult<ApplyReport> {
+    blocking(move || {
+        engine()?.apply_packages_with(Some(backend), &mut |event| {
+            let _ = on_event.send(event);
+        })
+    })
+    .await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

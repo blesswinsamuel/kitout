@@ -4,9 +4,13 @@
 //! through [`Executor`] so unit tests can replay canned output instead of
 //! touching the machine.
 
+use std::collections::VecDeque;
+use std::io::{BufRead as _, BufReader};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::process::Command as Process;
+use std::process::{Command as Process, Stdio};
+use std::sync::mpsc;
+use std::thread;
 
 use anyhow::{Context as _, Result};
 
@@ -15,8 +19,17 @@ pub trait Executor: Send + Sync {
     fn available(&self, program: &str) -> bool;
     /// Runs `program`, returning its stdout. Errors carry stderr.
     fn output(&self, program: &str, args: &[&str]) -> Result<String>;
-    /// Runs `program` for its side effect.
-    fn run(&self, program: &str, args: &[&str]) -> Result<()>;
+    /// Runs `program`, handing each output line to `on_line` as it arrives.
+    /// Errors carry the tail of stderr.
+    fn run(&self, program: &str, args: &[&str], on_line: &mut dyn FnMut(Line<'_>)) -> Result<()>;
+}
+
+/// One line of a running command's output.
+#[derive(Debug, Clone, Copy)]
+pub struct Line<'a> {
+    /// `true` when the line came from stderr.
+    pub stderr: bool,
+    pub text: &'a str,
 }
 
 /// What a system layer needs: the home directory and a way to run commands.
@@ -37,8 +50,7 @@ impl Command {
             .with_context(|| format!("runner: {program} {}", args.join(" ")))
     }
 
-    fn failure(program: &str, args: &[&str], stderr: &[u8]) -> anyhow::Error {
-        let stderr = String::from_utf8_lossy(stderr);
+    fn failure(program: &str, args: &[&str], stderr: &str) -> anyhow::Error {
         let stderr = stderr.trim();
         if stderr.is_empty() {
             anyhow::anyhow!("runner: {program} {} failed", args.join(" "))
@@ -47,6 +59,9 @@ impl Command {
         }
     }
 }
+
+/// How much stderr a failure keeps; enough for the cause, not a whole build log.
+const STDERR_TAIL: usize = 40;
 
 impl Executor for Command {
     fn available(&self, program: &str) -> bool {
@@ -62,15 +77,66 @@ impl Executor for Command {
     fn output(&self, program: &str, args: &[&str]) -> Result<String> {
         let out = Command::spawn(program, args)?;
         if !out.status.success() {
-            return Err(Command::failure(program, args, &out.stderr));
+            return Err(Command::failure(
+                program,
+                args,
+                &String::from_utf8_lossy(&out.stderr),
+            ));
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
-    fn run(&self, program: &str, args: &[&str]) -> Result<()> {
-        let out = Command::spawn(program, args)?;
-        if !out.status.success() {
-            return Err(Command::failure(program, args, &out.stderr));
+    fn run(&self, program: &str, args: &[&str], on_line: &mut dyn FnMut(Line<'_>)) -> Result<()> {
+        let mut child = Process::new(program)
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("runner: {program} {}", args.join(" ")))?;
+        let stdout = child.stdout.take().expect("stdout is piped");
+        let stderr = child.stderr.take().expect("stderr is piped");
+
+        // Each pipe is read on its own thread; the lines meet again here in
+        // whatever order the process wrote them.
+        let (tx, rx) = mpsc::channel::<(bool, String)>();
+        let err_tx = tx.clone();
+        let out_reader = thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(|l| l.ok()) {
+                if tx.send((false, line)).is_err() {
+                    break;
+                }
+            }
+        });
+        let err_reader = thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(|l| l.ok()) {
+                if err_tx.send((true, line)).is_err() {
+                    break;
+                }
+            }
+        });
+
+        let mut tail: VecDeque<String> = VecDeque::new();
+        for (is_stderr, text) in rx {
+            if is_stderr {
+                if tail.len() == STDERR_TAIL {
+                    tail.pop_front();
+                }
+                tail.push_back(text.clone());
+            }
+            on_line(Line {
+                stderr: is_stderr,
+                text: &text,
+            });
+        }
+        let _ = out_reader.join();
+        let _ = err_reader.join();
+
+        let status = child
+            .wait()
+            .with_context(|| format!("runner: {program} {}", args.join(" ")))?;
+        if !status.success() {
+            let stderr = tail.into_iter().collect::<Vec<_>>().join("\n");
+            return Err(Command::failure(program, args, &stderr));
         }
         Ok(())
     }
@@ -84,7 +150,7 @@ fn is_executable(path: &std::path::Path) -> bool {
 /// Test double: replays canned output and records every call.
 #[cfg(test)]
 pub(crate) mod fake {
-    use super::Executor;
+    use super::{Executor, Line};
     use anyhow::{Result, anyhow};
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -133,7 +199,12 @@ pub(crate) mod fake {
                 .ok_or_else(|| anyhow!("no canned output for {key:?}"))
         }
 
-        fn run(&self, program: &str, args: &[&str]) -> Result<()> {
+        fn run(
+            &self,
+            program: &str,
+            args: &[&str],
+            _on_line: &mut dyn FnMut(Line<'_>),
+        ) -> Result<()> {
             let key = Fake::key(program, args);
             self.calls.lock().unwrap().push(key);
             Ok(())
@@ -162,5 +233,26 @@ mod tests {
                 .unwrap_err()
         );
         assert!(err.contains("nope"), "{err}");
+    }
+
+    #[test]
+    fn run_streams_each_line_and_failures_carry_stderr() {
+        let cmd = Command;
+        let mut lines = Vec::new();
+        cmd.run("sh", &["-c", "echo one; echo two 1>&2"], &mut |line| {
+            lines.push((line.stderr, line.text.to_string()));
+        })
+        .unwrap();
+        assert!(lines.contains(&(false, "one".to_string())), "{lines:?}");
+        assert!(lines.contains(&(true, "two".to_string())), "{lines:?}");
+
+        let mut seen = 0;
+        let err = format!(
+            "{:#}",
+            cmd.run("sh", &["-c", "echo oops 1>&2; exit 2"], &mut |_| seen += 1)
+                .unwrap_err()
+        );
+        assert!(seen > 0);
+        assert!(err.contains("oops"), "{err}");
     }
 }
