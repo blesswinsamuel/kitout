@@ -167,7 +167,11 @@ export default function App() {
                       <FilesView plan={data()?.plan} />
                     </Match>
                     <Match when={view() === "packages"}>
-                      <PackagesView plan={data()?.plan} onReconcile={reconcile} />
+                      <PackagesView
+                        plan={data()?.plan}
+                        onReconcile={reconcile}
+                        onRefresh={refetch}
+                      />
                     </Match>
                     <Match when={view() === "nix"}>
                       <NixView />

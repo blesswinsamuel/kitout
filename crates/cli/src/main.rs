@@ -82,7 +82,7 @@ enum Command {
         #[command(subcommand)]
         action: Option<NixCommand>,
     },
-    /// Run a backend's own housekeeping (brew doctor, mise prune, …)
+    /// Run a backend's own housekeeping or updates (brew update, mise upgrade, …)
     Maintain {
         /// Which tool to maintain
         #[arg(value_enum)]
@@ -104,6 +104,12 @@ enum NixCommand {
         #[arg(long, short)]
         yes: bool,
     },
+    /// Update the repo's flake inputs (`nix flake update --flake <repo>`)
+    Update {
+        /// Do not ask for confirmation
+        #[arg(long, short)]
+        yes: bool,
+    },
     /// Build the flake's system and show what switching would change
     Plan,
     /// Switch the machine to the system the repo's flake builds
@@ -116,19 +122,25 @@ enum NixCommand {
 
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum MaintainArg {
+    BrewUpdate,
     BrewDoctor,
     BrewCleanup,
+    MiseUpdate,
     MisePrune,
     MiseCacheClear,
+    MasUpgrade,
 }
 
 impl From<MaintainArg> for Maintenance {
     fn from(arg: MaintainArg) -> Maintenance {
         match arg {
+            MaintainArg::BrewUpdate => Maintenance::BrewUpdate,
             MaintainArg::BrewDoctor => Maintenance::BrewDoctor,
             MaintainArg::BrewCleanup => Maintenance::BrewCleanup,
+            MaintainArg::MiseUpdate => Maintenance::MiseUpdate,
             MaintainArg::MisePrune => Maintenance::MisePrune,
             MaintainArg::MiseCacheClear => Maintenance::MiseCacheClear,
+            MaintainArg::MasUpgrade => Maintenance::MasUpgrade,
         }
     }
 }
@@ -312,6 +324,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 }
                 NixCommand::Gc { yes } => (NixAction::CollectGarbage, yes),
                 NixCommand::WipeGenerations { yes } => (NixAction::WipeGenerations, yes),
+                NixCommand::Update { yes } => (NixAction::UpdateFlake, yes),
             };
             if !yes {
                 if !(std::io::stdin().is_terminal() && !cli.json) {

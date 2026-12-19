@@ -201,7 +201,7 @@ impl Engine {
         action: nix::NixAction,
         on_event: &mut dyn FnMut(ApplyEvent),
     ) -> Result<()> {
-        nix::run(action, &self.system_ctx(), on_event)
+        nix::run(action, &self.system_ctx(), &self.ctx.repo, on_event)
     }
 
     /// The flake output name this host switches, from `nix.host` in the

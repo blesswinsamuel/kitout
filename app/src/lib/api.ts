@@ -165,13 +165,16 @@ export interface NixSwitchPlan {
   command: string;
 }
 
-export type NixAction = "collectGarbage" | "wipeGenerations";
+export type NixAction = "collectGarbage" | "wipeGenerations" | "updateFlake";
 
 export type Maintenance =
+  | "brew-update"
   | "brew-doctor"
   | "brew-cleanup"
+  | "mise-update"
   | "mise-prune"
-  | "mise-cache-clear";
+  | "mise-cache-clear"
+  | "mas-upgrade";
 
 export interface MaintenanceInfo {
   action: Maintenance;

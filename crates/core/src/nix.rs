@@ -1,12 +1,13 @@
 //! Nix: what the system layer (nix-darwin or NixOS) built, nix's own
-//! housekeeping, and switching the machine to the system the repo's flake
-//! builds.
+//! housekeeping, updating the repo's flake inputs, and switching the machine
+//! to the system the repo's flake builds.
 //!
 //! Nix stays outside loadout's package plan: the flake declares the system's
 //! packages, not `loadout.yaml`. This module reports what is there, runs the
-//! maintenance commands (garbage collection, old generations) and lets nix
-//! itself build and switch to the flake's system — always after showing the
-//! closure diff that the switch would apply.
+//! maintenance commands (garbage collection, old generations), updates the
+//! flake's lock file and lets nix itself build and switch to the flake's
+//! system — always after showing the closure diff that the switch would
+//! apply.
 
 use std::path::Path;
 use std::time::UNIX_EPOCH;
@@ -101,6 +102,7 @@ pub struct FlakeInput {
 pub enum NixAction {
     CollectGarbage,
     WipeGenerations,
+    UpdateFlake,
 }
 
 impl NixAction {
@@ -108,13 +110,26 @@ impl NixAction {
         match self {
             NixAction::CollectGarbage => "Collect garbage",
             NixAction::WipeGenerations => "Delete old generations",
+            NixAction::UpdateFlake => "Update flake inputs",
         }
     }
 
-    pub fn command(self) -> (&'static str, &'static [&'static str]) {
+    pub fn command(self, repo: &Path) -> (String, Vec<String>) {
         match self {
-            NixAction::CollectGarbage => ("nix", &["store", "gc"]),
-            NixAction::WipeGenerations => ("nix-env", &["--delete-generations", "old"]),
+            NixAction::CollectGarbage => ("nix".into(), vec!["store".into(), "gc".into()]),
+            NixAction::WipeGenerations => (
+                "nix-env".into(),
+                vec!["--delete-generations".into(), "old".into()],
+            ),
+            NixAction::UpdateFlake => (
+                "nix".into(),
+                vec![
+                    "flake".into(),
+                    "update".into(),
+                    "--flake".into(),
+                    repo.display().to_string(),
+                ],
+            ),
         }
     }
 }
@@ -659,12 +674,17 @@ pub fn status(ctx: &SystemContext, repo: &Path) -> Result<NixStatus> {
 pub fn run(
     action: NixAction,
     ctx: &SystemContext,
+    repo: &Path,
     on_event: &mut dyn FnMut(ApplyEvent),
 ) -> Result<()> {
-    let (program, args) = action.command();
-    if !ctx.exec.available(program) {
+    if action == NixAction::UpdateFlake && !repo.join("flake.nix").is_file() {
+        bail!("nix: no flake.nix in {}", repo.display());
+    }
+    let (program, args) = action.command(repo);
+    if !ctx.exec.available(&program) {
         bail!("nix: {program} is not on PATH");
     }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
     on_event(ApplyEvent::Stage {
         label: action.label().to_string(),
         total: 1,
@@ -674,7 +694,7 @@ pub fn run(
         text: format!("{program} {}", args.join(" ")),
         command: true,
     });
-    ctx.exec.run(program, args, &mut |line| {
+    ctx.exec.run(&program, &args, &mut |line| {
         on_event(ApplyEvent::Output {
             stderr: line.stderr,
             text: line.text.to_string(),
@@ -998,14 +1018,43 @@ mod tests {
             home: Path::new("/home/u"),
             exec: &fake,
         };
+        let repo = tempfile::tempdir().unwrap();
+        std::fs::write(repo.path().join("flake.nix"), "{ }\n").unwrap();
         let mut events = 0;
-        run(NixAction::CollectGarbage, &ctx, &mut |_| events += 1).unwrap();
-        run(NixAction::WipeGenerations, &ctx, &mut |_| events += 1).unwrap();
+        run(NixAction::CollectGarbage, &ctx, repo.path(), &mut |_| {
+            events += 1
+        })
+        .unwrap();
+        run(NixAction::WipeGenerations, &ctx, repo.path(), &mut |_| {
+            events += 1
+        })
+        .unwrap();
+        run(NixAction::UpdateFlake, &ctx, repo.path(), &mut |_| {
+            events += 1
+        })
+        .unwrap();
         assert_eq!(
             fake.calls(),
-            ["nix store gc", "nix-env --delete-generations old"]
+            vec![
+                "nix store gc".to_string(),
+                "nix-env --delete-generations old".to_string(),
+                format!("nix flake update --flake {}", repo.path().display()),
+            ]
         );
-        assert_eq!(events, 4);
+        assert_eq!(events, 6);
+    }
+
+    #[test]
+    fn updating_the_flake_needs_a_flake() {
+        let fake = Fake::new(&["nix"], &[]);
+        let ctx = SystemContext {
+            home: Path::new("/home/u"),
+            exec: &fake,
+        };
+        let repo = tempfile::tempdir().unwrap();
+        let err = run(NixAction::UpdateFlake, &ctx, repo.path(), &mut |_| {}).unwrap_err();
+        assert!(err.to_string().contains("no flake.nix"), "{err}");
+        assert!(fake.calls().is_empty());
     }
 
     #[test]
@@ -1015,7 +1064,8 @@ mod tests {
             home: Path::new("/home/u"),
             exec: &fake,
         };
-        let err = run(NixAction::CollectGarbage, &ctx, &mut |_| {}).unwrap_err();
+        let repo = tempfile::tempdir().unwrap();
+        let err = run(NixAction::CollectGarbage, &ctx, repo.path(), &mut |_| {}).unwrap_err();
         assert!(err.to_string().contains("not on PATH"), "{err}");
         assert!(fake.calls().is_empty());
     }

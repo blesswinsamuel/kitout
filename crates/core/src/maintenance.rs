@@ -1,5 +1,6 @@
-//! Housekeeping for the package backends: `brew doctor`, `brew cleanup`,
-//! `mise prune`, `mise cache clear`.
+//! Housekeeping for the package backends: `brew update`, `brew doctor`,
+//! `brew cleanup`, `mise upgrade`, `mise prune`, `mise cache clear`,
+//! `mas upgrade`.
 //!
 //! These are not part of the plan: they change nothing the repo declares, so
 //! they run only when the user asks for them. Everything is delegated to the
@@ -15,10 +16,13 @@ use crate::runner::SystemContext;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Maintenance {
+    BrewUpdate,
     BrewDoctor,
     BrewCleanup,
+    MiseUpdate,
     MisePrune,
     MiseCacheClear,
+    MasUpgrade,
 }
 
 /// What the app shows as a button, and the CLI lists in its help.
@@ -44,37 +48,54 @@ pub enum MaintenanceOutcome {
 impl Maintenance {
     pub fn backend(self) -> PackageBackend {
         match self {
-            Maintenance::BrewDoctor | Maintenance::BrewCleanup => PackageBackend::Brew,
-            Maintenance::MisePrune | Maintenance::MiseCacheClear => PackageBackend::Mise,
+            Maintenance::BrewUpdate | Maintenance::BrewDoctor | Maintenance::BrewCleanup => {
+                PackageBackend::Brew
+            }
+            Maintenance::MiseUpdate | Maintenance::MisePrune | Maintenance::MiseCacheClear => {
+                PackageBackend::Mise
+            }
+            Maintenance::MasUpgrade => PackageBackend::Mas,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
+            Maintenance::BrewUpdate | Maintenance::MiseUpdate => "Update",
             Maintenance::BrewDoctor => "Doctor",
             Maintenance::BrewCleanup => "Cleanup",
             Maintenance::MisePrune => "Prune",
             Maintenance::MiseCacheClear => "Clear cache",
+            Maintenance::MasUpgrade => "Upgrade",
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
+            Maintenance::BrewUpdate => {
+                "Refresh Homebrew and fetch the latest formula and cask definitions."
+            }
             Maintenance::BrewDoctor => "Check Homebrew for common problems. Changes nothing.",
             Maintenance::BrewCleanup => "Remove stale downloads and old formula versions.",
+            Maintenance::MiseUpdate => {
+                "Upgrade installed tools to the newest versions their requirements allow."
+            }
             Maintenance::MisePrune => "Delete installed tool versions that nothing selects.",
             Maintenance::MiseCacheClear => {
                 "Delete mise's cached version lists and release metadata."
             }
+            Maintenance::MasUpgrade => "Upgrade installed App Store apps to their latest versions.",
         }
     }
 
     pub fn command(self) -> (&'static str, &'static [&'static str]) {
         match self {
+            Maintenance::BrewUpdate => ("brew", &["update"]),
             Maintenance::BrewDoctor => ("brew", &["doctor"]),
             Maintenance::BrewCleanup => ("brew", &["cleanup", "--prune=all"]),
+            Maintenance::MiseUpdate => ("mise", &["upgrade"]),
             Maintenance::MisePrune => ("mise", &["prune"]),
             Maintenance::MiseCacheClear => ("mise", &["cache", "clear"]),
+            Maintenance::MasUpgrade => ("mas", &["upgrade"]),
         }
     }
 
@@ -97,10 +118,13 @@ impl Maintenance {
 /// The housekeeping a backend offers; empty for backends without any.
 pub fn for_backend(backend: PackageBackend) -> Vec<MaintenanceInfo> {
     [
+        Maintenance::BrewUpdate,
         Maintenance::BrewDoctor,
         Maintenance::BrewCleanup,
+        Maintenance::MiseUpdate,
         Maintenance::MisePrune,
         Maintenance::MiseCacheClear,
+        Maintenance::MasUpgrade,
     ]
     .into_iter()
     .filter(|action| action.backend() == backend)
@@ -159,25 +183,35 @@ mod tests {
             .into_iter()
             .map(|info| info.label)
             .collect();
-        assert_eq!(brew, ["Doctor", "Cleanup"]);
+        assert_eq!(brew, ["Update", "Doctor", "Cleanup"]);
         let mise: Vec<_> = for_backend(PackageBackend::Mise)
             .into_iter()
             .map(|info| info.label)
             .collect();
-        assert_eq!(mise, ["Prune", "Clear cache"]);
-        assert!(for_backend(PackageBackend::Mas).is_empty());
+        assert_eq!(mise, ["Update", "Prune", "Clear cache"]);
+        let mas: Vec<_> = for_backend(PackageBackend::Mas)
+            .into_iter()
+            .map(|info| info.label)
+            .collect();
+        assert_eq!(mas, ["Upgrade"]);
     }
 
     #[test]
     fn commands_are_the_backends_own() {
+        assert_eq!(Maintenance::BrewUpdate.command(), ("brew", &["update"][..]));
         assert_eq!(
             Maintenance::BrewCleanup.command(),
             ("brew", &["cleanup", "--prune=all"][..])
         );
         assert_eq!(
+            Maintenance::MiseUpdate.command(),
+            ("mise", &["upgrade"][..])
+        );
+        assert_eq!(
             Maintenance::MiseCacheClear.command(),
             ("mise", &["cache", "clear"][..])
         );
+        assert_eq!(Maintenance::MasUpgrade.command(), ("mas", &["upgrade"][..]));
     }
 
     #[test]

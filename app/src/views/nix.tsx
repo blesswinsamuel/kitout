@@ -22,13 +22,27 @@ const flavors: Record<NixFlavor, string> = {
   nix: "Nix",
 };
 
-const actions: { id: NixAction; label: string; description: string; command: string }[] = [
+const actions: {
+  id: NixAction;
+  label: string;
+  description: string;
+  command: string;
+  destructive?: boolean;
+}[] = [
+  {
+    id: "updateFlake",
+    label: "Update flake inputs",
+    description:
+      "Update the repo's flake.lock to the latest commits of each input. Switch the system afterward to apply them.",
+    command: "nix flake update --flake <repo>",
+  },
   {
     id: "collectGarbage",
     label: "Collect garbage",
     description:
       "Delete store paths that no profile, generation or other root points at. Everything still reachable is kept.",
     command: "nix store gc",
+    destructive: true,
   },
   {
     id: "wipeGenerations",
@@ -36,6 +50,7 @@ const actions: { id: NixAction; label: string; description: string; command: str
     description:
       "Keep only the current user profile generation. Older generations can no longer be rolled back to.",
     command: "nix-env --delete-generations old",
+    destructive: true,
   },
 ];
 
@@ -149,6 +164,13 @@ export function NixView() {
   };
 
   const actionOf = (id: NixAction | null) => actions.find((a) => a.id === id);
+  const commandOf = (id: NixAction | null) => {
+    const action = actionOf(id);
+    if (!action) return "";
+    if (action.id !== "updateFlake") return action.command;
+    const repo = status()?.flake?.path.replace(/\/flake\.lock$/, "");
+    return repo ? `nix flake update --flake ${repo}` : action.command;
+  };
   const system = () => status()?.system ?? null;
 
   const subtitle = () => {
@@ -166,6 +188,9 @@ export function NixView() {
     applyLog.begin(actionOf(action)?.label ?? "Nix");
     try {
       await api.runNix(action, applyLog.onEvent);
+      if (action === "updateFlake") {
+        setNotice("Flake inputs updated. Switch the system to apply them.");
+      }
       await refetch();
     } catch (e) {
       applyLog.push({ kind: "error", text: errorMessage(e) });
@@ -386,14 +411,14 @@ export function NixView() {
       >
         <div class="space-y-3 p-4 text-xs">
           <p>{actionOf(pending())?.description}</p>
-          <p class="font-mono text-[11px] text-muted-foreground">{actionOf(pending())?.command}</p>
+          <p class="font-mono text-[11px] text-muted-foreground">{commandOf(pending())}</p>
           <div class="flex justify-end gap-2 pt-1">
             <Button size="sm" variant="ghost" onClick={() => setPending(null)}>
               Cancel
             </Button>
             <Button
               size="sm"
-              variant="destructive"
+              variant={actionOf(pending())?.destructive ? "destructive" : "default"}
               onClick={() => {
                 const action = pending();
                 if (action) run(action);

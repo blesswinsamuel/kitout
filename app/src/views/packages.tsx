@@ -75,6 +75,7 @@ export function PackagesView(props: {
     backend: PackageBackend,
     onEvent: (event: ApplyEvent) => void,
   ) => Promise<ApplyReport>;
+  onRefresh: () => void;
 }) {
   const items = () => props.plan?.packages ?? [];
   const pending = () => items().filter((i) => i.action !== "ok").length;
@@ -141,6 +142,7 @@ export function PackagesView(props: {
       setUpkeepResult(
         outcome === "reported" ? `${info.label} reported findings.` : `${info.label} finished.`,
       );
+      props.onRefresh();
     } catch (e) {
       applyLog.push({ kind: "error", text: errorMessage(e) });
       setError(errorMessage(e));

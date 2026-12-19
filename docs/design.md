@@ -81,7 +81,8 @@ repo's flake and are applied with nix-darwin or NixOS, never declared here.
 The Nix page reports that state — version and flavor, the system generation
 and its closure size, the user profile's generations and packages, the
 flake's locked inputs — and runs nix's own housekeeping: `nix store gc` and
-`nix-env --delete-generations old`. It can also switch to the system the
+`nix-env --delete-generations old`. It can also refresh the flake's lock file
+with `nix flake update --flake <repo>` and switch to the system the
 flake builds, following the same plan → apply rule as everything else: it
 builds the flake's system without touching the running one, diffs the new
 closure against the current one with `nix store diff-closures`, and shows
@@ -91,10 +92,11 @@ nixos-rebuild switch --flake <repo>#<host>`) only runs while the repo is unchang
 the preview; the flake output name defaults to the loadout host and can be
 overridden with `nix.host` on the host in `loadout.yaml`.
 
-Each backend also owns its own housekeeping, run on demand rather than
-planned: `brew doctor`, `brew cleanup --prune=all`, `mise prune` and
-`mise cache clear`. `brew doctor` exits non-zero when it has findings; that
-is its report, not a failure.
+Each backend also owns its own housekeeping and updates, run on demand rather
+than planned: `brew update`, `brew doctor`, `brew cleanup --prune=all`,
+`mise upgrade`, `mise prune`, `mise cache clear` and `mas upgrade`.
+`brew doctor` exits non-zero when it has findings; that is its report, not a
+failure.
 
 ### System (macOS)
 
@@ -471,7 +473,7 @@ is set up (then: `APPLE_CERTIFICATE`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
 ## CLI
 
 Implemented: `use`, `hosts`, `plan`, `status`, `apply`, `nix` (status,
-gc, wipe-generations, plan, switch), `maintain`. Planned:
+gc, wipe-generations, update, plan, switch), `maintain`. Planned:
 
 ```text
 loadout init [--from <repo>]   clone/point at the repo, set host id
@@ -481,9 +483,10 @@ loadout status                 drift since last apply
 loadout nix                    nix status: version, generations, packages, flake inputs
 loadout nix gc                 nix store gc
 loadout nix wipe-generations   delete every user profile generation but the current one
+loadout nix update             refresh the repo's flake.lock (`nix flake update`)
 loadout nix plan               build the flake's system and show the closure diff
 loadout nix switch [--yes]     switch to it (previews first; refuses if the repo changed)
-loadout maintain <action>      brew-doctor, brew-cleanup, mise-prune, mise-cache-clear
+loadout maintain <action>      brew-update, brew-doctor, brew-cleanup, mise-update, mise-prune, mise-cache-clear, mas-upgrade
 loadout adopt <path|harness>   pull existing on-disk config into the repo
 loadout lock update [models|skills|packages]
 loadout models [search|show <id>]
