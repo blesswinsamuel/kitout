@@ -5,6 +5,7 @@
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
 
 use loadout_web::{Config, Server};
 
@@ -42,13 +43,18 @@ fn example_repo() -> PathBuf {
         .unwrap()
 }
 
+/// Tests here change process-wide env vars, so they take turns.
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
 struct Home {
     dir: tempfile::TempDir,
+    _env: MutexGuard<'static, ()>,
 }
 
 impl Home {
     /// Points every loadout path at a temporary directory.
     fn new() -> Home {
+        let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         unsafe {
             std::env::set_var("HOME", dir.path());
@@ -57,7 +63,7 @@ impl Home {
             std::env::set_var("LOADOUT_REPO", example_repo());
             std::env::set_var("LOADOUT_HOST", "laptop");
         }
-        Home { dir }
+        Home { dir, _env: guard }
     }
 }
 
@@ -108,4 +114,32 @@ fn the_api_plans_and_applies_the_example_repo() {
     let after = send(&server, "/api/plan", Some("{}"));
     assert_eq!(status(&after), "200", "{after}");
     assert!(!body(&after).contains("\"create\""), "{after}");
+}
+
+#[test]
+fn the_models_call_serves_the_cached_catalog() {
+    let home = Home::new();
+    let state_dir = home.dir.path().join("state/loadout");
+    std::fs::create_dir_all(&state_dir).unwrap();
+    std::fs::write(
+        state_dir.join("models-dev.json"),
+        r#"{"anthropic":{"name":"Anthropic","npm":"@ai-sdk/anthropic","env":["ANTHROPIC_API_KEY"],"models":{"claude-sonnet":{"name":"Claude Sonnet"}}}}"#,
+    )
+    .unwrap();
+    let server = Server::start(Config {
+        port: 0,
+        password: None,
+        state_dir,
+    })
+    .unwrap();
+
+    let models = send(&server, "/api/models", Some(r#"{"refresh":false}"#));
+    assert_eq!(status(&models), "200", "{models}");
+    let body = body(&models);
+    assert!(
+        body.contains("\"baseUrl\":\"https://api.anthropic.com\""),
+        "{body}"
+    );
+    assert!(body.contains("\"api\":\"anthropic\""), "{body}");
+    assert!(body.contains("\"name\":\"Claude Sonnet\""), "{body}");
 }

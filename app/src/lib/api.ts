@@ -79,6 +79,28 @@ export interface Provider {
   apiKey?: string;
 }
 
+export interface CatalogModel {
+  id: string;
+  name: string;
+}
+
+/** One provider from the models.dev catalog. */
+export interface CatalogProvider {
+  id: string;
+  name: string;
+  /** Wire API loadout writes; null when models.dev's SDK is unsupported. */
+  api: ProviderApi | null;
+  baseUrl: string | null;
+  /** Env vars that hold the key; the first is the suggested `env://` ref. */
+  env: string[];
+  doc: string | null;
+  models: CatalogModel[];
+}
+
+export interface ModelsCatalog {
+  providers: CatalogProvider[];
+}
+
 export interface Harness {
   /** Where the harness reads skills from; empty for the built-in default. */
   skillsDir?: string;
@@ -437,6 +459,8 @@ export const api = {
   plan: () => call<Plan>("plan"),
   agentsInfo: () => call<AgentsInfo>("agents_info"),
   saveAgents: (profile: string, agents: Agents) => call<void>("save_agents", { profile, agents }),
+  /** Providers and models from models.dev, cached; `refresh` fetches a new snapshot. */
+  models: (refresh = false) => call<ModelsCatalog>("models", { refresh }),
   apply: (resolutions: Record<string, Resolution>, onEvent: (event: ApplyEvent) => void) =>
     callStream<ApplyReport>("apply", { resolutions }, onEvent),
   applyPackages: (backend: PackageBackend, onEvent: (event: ApplyEvent) => void) =>

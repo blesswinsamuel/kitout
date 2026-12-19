@@ -222,6 +222,12 @@ async fn save_agents(profile: String, agents: loadout_core::config::Agents) -> C
     blocking(move || engine()?.save_agents(&profile, &agents)).await
 }
 
+/// Providers and models from models.dev (cached; `refresh` fetches again).
+#[tauri::command]
+async fn models(refresh: bool) -> CmdResult<loadout_core::models::Catalog> {
+    blocking(move || engine()?.models(refresh)).await
+}
+
 /// The housekeeping commands a package backend offers.
 #[tauri::command]
 async fn maintenance(backend: PackageBackend) -> CmdResult<Vec<MaintenanceInfo>> {
@@ -388,6 +394,7 @@ pub fn run() {
             nix_switch,
             agents_info,
             save_agents,
+            models,
             maintenance,
             run_maintenance,
             web_status,

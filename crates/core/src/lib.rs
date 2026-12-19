@@ -9,6 +9,7 @@ pub mod machine;
 pub mod macos;
 pub mod maintenance;
 pub mod merge;
+pub mod models;
 pub mod nix;
 pub mod packages;
 pub mod paths;
@@ -334,6 +335,12 @@ impl Engine {
     /// Writes one profile's agents config back to `loadout.yaml`.
     pub fn save_agents(&self, profile: &str, agents: &config::Agents) -> Result<()> {
         agents::save_agents(&self.ctx.repo, profile, agents)
+    }
+
+    /// Providers and models from models.dev, served from the local cache
+    /// unless `refresh` fetches a fresh snapshot.
+    pub fn models(&self, refresh: bool) -> Result<models::Catalog> {
+        models::load(&self.ctx.state_dir, self.exec.as_ref(), refresh)
     }
 
     pub fn overview(&self) -> Result<Overview> {

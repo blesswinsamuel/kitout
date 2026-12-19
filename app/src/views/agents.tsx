@@ -1,5 +1,13 @@
 import { Plus, RefreshCcw, Trash2, TriangleAlert } from "lucide-solid";
-import { createEffect, createResource, createSignal, For, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  For,
+  onMount,
+  Show,
+} from "solid-js";
 import { PageHeader } from "../components/page";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -8,8 +16,10 @@ import {
   api,
   errorMessage,
   type Agents,
+  type CatalogProvider,
   type Harness,
   type HarnessEntryState,
+  type ModelsCatalog,
   type Provider,
   type ProviderApi,
   type Skills,
@@ -101,6 +111,50 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
   const [newHarness, setNewHarness] = createSignal("");
   const [newDir, setNewDir] = createSignal("");
   const [newProvider, setNewProvider] = createSignal("");
+  const [catalog, setCatalog] = createSignal<ModelsCatalog | null>(null);
+  const [catalogError, setCatalogError] = createSignal<string | null>(null);
+  const [catalogLoading, setCatalogLoading] = createSignal(false);
+
+  const loadCatalog = async (refresh: boolean) => {
+    setCatalogLoading(true);
+    setCatalogError(null);
+    try {
+      setCatalog(await api.models(refresh));
+    } catch (e) {
+      setCatalogError(errorMessage(e));
+    } finally {
+      setCatalogLoading(false);
+    }
+  };
+  onMount(() => void loadCatalog(false));
+
+  const catalogProviders = () => catalog()?.providers ?? [];
+  const catalogById = createMemo(
+    () => new Map(catalogProviders().map((provider) => [provider.id, provider] as const)),
+  );
+  const addableProviders = createMemo(() =>
+    catalogProviders()
+      .filter((provider) => provider.api && provider.baseUrl)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  );
+
+  /** The models.dev entry for a configured provider, matched by id, then base URL. */
+  const catalogFor = (id?: string): CatalogProvider | undefined => {
+    if (!id) return undefined;
+    const direct = catalogById().get(id);
+    if (direct) return direct;
+    const url = (draft().providers?.[id] ?? info()?.providers?.[id])?.baseUrl;
+    if (!url) return undefined;
+    const normalized = url.replace(/\/+$/, "");
+    return catalogProviders().find(
+      (provider) => provider.baseUrl?.replace(/\/+$/, "") === normalized,
+    );
+  };
+  const modelsFor = (id?: string) => catalogFor(id)?.models ?? [];
+  const providerLabel = (id: string) => {
+    const name = draft().providers?.[id]?.name ?? info()?.providers?.[id]?.name ?? catalogById().get(id)?.name;
+    return name && name !== id ? `${name} (${id})` : id;
+  };
 
   const profiles = () => info()?.profiles ?? [];
   const activeProfile = () => profiles().find((p) => p.profile === profile()) ?? undefined;
@@ -193,15 +247,26 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
   const addProvider = () => {
     const id = newProvider().trim();
     if (!id || draft().providers?.[id]) return;
+    const entry = catalogById().get(id);
+    if (entry && (!entry.api || !entry.baseUrl)) {
+      setError(
+        `models.dev lists ${id} with an SDK loadout cannot configure. Pick another provider or use a custom id.`,
+      );
+      return;
+    }
+    let provider: Provider = { api: "anthropic", baseUrl: "" };
+    if (entry?.api && entry.baseUrl) {
+      provider = { api: entry.api, baseUrl: entry.baseUrl };
+      if (entry.name && entry.name !== id) provider.name = entry.name;
+      if (entry.env[0]) provider.apiKey = `env://${entry.env[0]}`;
+    }
     setDraft((d) => ({
       ...d,
-      providers: {
-        ...(d.providers ?? {}),
-        [id]: { api: "anthropic", baseUrl: "" },
-      },
+      providers: { ...(d.providers ?? {}), [id]: provider },
     }));
     setNewProvider("");
     setNotice(null);
+    setError(null);
   };
 
   const removeProvider = (id: string) =>
@@ -391,14 +456,41 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                 <Card>
                   <CardHeader
                     title="Providers"
-                    description="Model endpoints harnesses can use. API keys are secret refs, resolved only at apply time."
-                  />
+                    description="Model endpoints harnesses can use, with providers and models listed from models.dev. API keys are secret refs, resolved only at apply time."
+                  >
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void loadCatalog(true)}
+                      disabled={catalogLoading()}
+                    >
+                      <RefreshCcw class={catalogLoading() ? "animate-spin" : ""} />
+                      Update catalog
+                    </Button>
+                  </CardHeader>
+                  <Show when={catalogError()}>
+                    <div class="border-b bg-danger/10 px-4 py-2 text-[11px] text-danger">
+                      <span class="selectable">models.dev catalog unavailable: {catalogError()}</span>
+                    </div>
+                  </Show>
                   <div class="divide-y">
                     <For each={providerEntries()}>
                       {([id, provider]) => (
                         <div class="space-y-1.5 px-4 py-2">
                           <div class="flex flex-wrap items-center gap-2">
-                            <span class="w-36 shrink-0 truncate font-mono text-[12px]">{id}</span>
+                            <span class="flex w-36 shrink-0 items-center gap-1.5">
+                              <span class="truncate font-mono text-[12px]">{id}</span>
+                              <Show when={catalogById().get(id)}>
+                                {(entry) => (
+                                  <span
+                                    class="shrink-0 text-[10px] text-muted-foreground"
+                                    title={`${entry().models.length} models in models.dev`}
+                                  >
+                                    {entry().models.length}
+                                  </span>
+                                )}
+                              </Show>
+                            </span>
                             <input
                               value={provider.name ?? ""}
                               onInput={(e) => setProvider(id, { name: e.currentTarget.value })}
@@ -448,15 +540,21 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                     </For>
                     <div class="flex flex-wrap items-center gap-2 px-4 py-2">
                       <input
+                        list="models-dev-providers"
                         value={newProvider()}
                         onInput={(e) => setNewProvider(e.currentTarget.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") addProvider();
                         }}
-                        placeholder="provider-id"
+                        placeholder="models.dev provider id"
                         aria-label="New provider id"
                         class="h-7 w-44 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
                       />
+                      <datalist id="models-dev-providers">
+                        <For each={addableProviders()}>
+                          {(provider) => <option value={provider.id}>{provider.name}</option>}
+                        </For>
+                      </datalist>
                       <Button
                         size="sm"
                         variant="outline"
@@ -468,7 +566,9 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                     </div>
                   </div>
                   <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
-                    Use <span class="font-mono">env://NAME</span>,{" "}
+                    Pick a models.dev provider to fill its API, base URL and default key reference;
+                    any other id is added as a custom endpoint. Use{" "}
+                    <span class="font-mono">env://NAME</span>,{" "}
                     <span class="font-mono">dotenv://~/.env#NAME</span>,{" "}
                     <span class="font-mono">keychain://service/account</span> or{" "}
                     <span class="font-mono">op://vault/item/field</span> for the API key. Literal keys
@@ -522,17 +622,27 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                 >
                                   <option value="">No provider</option>
                                   <For each={providerOptions(settings()?.provider)}>
-                                    {(id) => <option value={id}>{id}</option>}
+                                    {(id) => <option value={id}>{providerLabel(id)}</option>}
                                   </For>
                                 </select>
                                 <input
+                                  list={`models-${h.id}`}
                                   value={settings()?.model ?? ""}
                                   onInput={(e) => setHarnessModel(h.id, e.currentTarget.value)}
                                   disabled={!settings()?.provider}
-                                  placeholder="model (optional)"
+                                  placeholder={
+                                    modelsFor(settings()?.provider).length > 0
+                                      ? `model (${modelsFor(settings()?.provider).length} from models.dev)`
+                                      : "model (optional)"
+                                  }
                                   aria-label={`${h.id} model`}
                                   class="h-7 min-w-36 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50 max-sm:h-9 max-sm:text-base"
                                 />
+                                <datalist id={`models-${h.id}`}>
+                                  <For each={modelsFor(settings()?.provider)}>
+                                    {(model) => <option value={model.id}>{model.name}</option>}
+                                  </For>
+                                </datalist>
                                 <span class="truncate text-[11px] text-muted-foreground">
                                   → <span class="font-mono">{h.providerConfig}</span>
                                 </span>

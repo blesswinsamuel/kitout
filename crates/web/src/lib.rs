@@ -220,6 +220,7 @@ fn api(request: Request, path: &str, state: &State) {
         "overview" => reply(request, engine().and_then(|engine| engine.overview())),
         "plan" => reply(request, engine().and_then(|engine| engine.plan())),
         "agents_info" => reply(request, engine().and_then(|engine| engine.agents_info())),
+        "models" => with_body::<ModelsArgs, _>(request, |args| engine()?.models(args.refresh)),
         "save_agents" => with_body::<SaveAgentsArgs, _>(request, |args| {
             engine()?.save_agents(&args.profile, &args.agents)?;
             Ok(())
@@ -363,6 +364,12 @@ struct CloneArgs {
 #[derive(Deserialize)]
 struct RepoArgs {
     repo: String,
+}
+
+#[derive(Deserialize)]
+struct ModelsArgs {
+    #[serde(default)]
+    refresh: bool,
 }
 
 #[derive(Deserialize)]

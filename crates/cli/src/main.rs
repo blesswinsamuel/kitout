@@ -3,11 +3,12 @@ use std::io::{BufRead as _, IsTerminal as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use clap::{Parser, Subcommand};
 use loadout_core::config::Mode;
 use loadout_core::macos::MacosKind;
 use loadout_core::maintenance::{Maintenance, MaintenanceOutcome};
+use loadout_core::models::{self, Catalog, CatalogModel, CatalogProvider};
 use loadout_core::nix::{ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
 use loadout_core::packages::{PackageBackend, PackageKind};
 use loadout_core::{
@@ -59,6 +60,11 @@ enum Command {
     Status,
     /// Show the agent harnesses and skills configured for this host
     Agents,
+    /// List providers and models from models.dev
+    Models {
+        #[command(subcommand)]
+        action: Option<ModelsCommand>,
+    },
     /// List the hosts defined in the repo
     Hosts,
     /// Set this machine's repo and host (stored in machine.yaml)
@@ -119,6 +125,23 @@ enum NixCommand {
         /// Do not ask for confirmation
         #[arg(long, short)]
         yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ModelsCommand {
+    /// Download the latest catalog from models.dev
+    Refresh,
+    /// Show one provider and its models
+    Show {
+        /// Provider id from models.dev
+        #[arg(value_name = "PROVIDER")]
+        provider: String,
+    },
+    /// Search providers and models by id or name
+    Search {
+        #[arg(value_name = "QUERY")]
+        query: String,
     },
 }
 
@@ -266,6 +289,99 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
+        Command::Models { action } => {
+            let state_dir = paths::state_dir()?;
+            let fetch =
+                |refresh: bool| models::load(&state_dir, &loadout_core::runner::Command, refresh);
+            match action {
+                Some(ModelsCommand::Refresh) => {
+                    let catalog = fetch(true)?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&catalog)?);
+                    } else {
+                        println!(
+                            "{} providers, {} models (cached in {})",
+                            catalog.providers.len(),
+                            catalog
+                                .providers
+                                .iter()
+                                .map(|p| p.models.len())
+                                .sum::<usize>(),
+                            state_dir.display()
+                        );
+                    }
+                }
+                Some(ModelsCommand::Show { provider }) => {
+                    let catalog = fetch(false)?;
+                    let found = catalog
+                        .providers
+                        .iter()
+                        .find(|p| p.id == provider)
+                        .ok_or_else(|| anyhow!("models: no provider {provider:?} in models.dev"))?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(found)?);
+                    } else {
+                        print_models_provider(found);
+                    }
+                }
+                Some(ModelsCommand::Search { query }) => {
+                    let catalog = fetch(false)?;
+                    let needle = query.to_lowercase();
+                    let matches = |id: &str, name: &str| {
+                        id.to_lowercase().contains(&needle) || name.to_lowercase().contains(&needle)
+                    };
+                    let providers: Vec<CatalogProvider> = catalog
+                        .providers
+                        .into_iter()
+                        .filter_map(|p| {
+                            if matches(&p.id, &p.name) {
+                                return Some(p);
+                            }
+                            let models: Vec<CatalogModel> = p
+                                .models
+                                .into_iter()
+                                .filter(|m| matches(&m.id, &m.name))
+                                .collect();
+                            if models.is_empty() {
+                                None
+                            } else {
+                                Some(CatalogProvider { models, ..p })
+                            }
+                        })
+                        .collect();
+                    if providers.is_empty() {
+                        bail!("models: nothing in models.dev matches {query:?}");
+                    }
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&Catalog { providers })?);
+                    } else {
+                        for provider in &providers {
+                            for model in &provider.models {
+                                println!(
+                                    "{}/{}  {}",
+                                    provider.id,
+                                    model.id,
+                                    if model.name == model.id {
+                                        ""
+                                    } else {
+                                        &model.name
+                                    }
+                                );
+                            }
+                        }
+                    }
+                }
+                None => {
+                    let catalog = fetch(false)?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&catalog)?);
+                    } else {
+                        print_models_providers(&catalog);
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Apply {
             overwrite,
             yes,
@@ -381,6 +497,48 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 // report, not a failure.
                 MaintenanceOutcome::Reported => ExitCode::from(2),
             })
+        }
+    }
+}
+
+fn print_models_providers(catalog: &Catalog) {
+    for provider in &catalog.providers {
+        let api = provider.api.map(|api| api.as_str()).unwrap_or("-");
+        let url = provider.base_url.as_deref().unwrap_or("-");
+        println!(
+            "{:<24} {:<16} {:>4}  {:<40} {}",
+            provider.id,
+            api,
+            provider.models.len(),
+            url,
+            provider.name
+        );
+    }
+}
+
+fn print_models_provider(provider: &CatalogProvider) {
+    println!("{}  {}", provider.id, provider.name);
+    println!(
+        "  api:     {}",
+        provider.api.map(|api| api.as_str()).unwrap_or("-")
+    );
+    println!("  baseUrl: {}", provider.base_url.as_deref().unwrap_or("-"));
+    if let Some(doc) = &provider.doc {
+        println!("  doc:     {doc}");
+    }
+    if let Some(env) = provider.env.first() {
+        println!("  apiKey:  env://{env}");
+    }
+    if provider.models.is_empty() {
+        println!("  models:  none");
+    } else {
+        println!("  models:");
+        for model in &provider.models {
+            if model.name == model.id {
+                println!("    {}", model.id);
+            } else {
+                println!("    {:<36} {}", model.id, model.name);
+            }
         }
     }
 }

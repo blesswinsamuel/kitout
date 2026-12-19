@@ -130,7 +130,12 @@ left alone; an entry where the repo wants a skill is a conflict.
 **Providers.** `agents.providers` defines named endpoints (`api`, `baseUrl`,
 optional `name` and `apiKey`), merged by id across the host's profiles. A
 harness picks one with `harnesses.<id>.provider` and an optional `model`.
-Adapters write the harness's own config:
+The pickers are backed by the models.dev catalog (`loadout models` on the
+CLI): adding a models.dev provider fills its API, base URL and default
+`env://` key reference, and the model field lists that provider's models
+(typing a custom model or endpoint still works). The repo stays the source of
+truth; the catalog only feeds the pickers. Adapters write the harness's own
+config:
 
 | Harness     | File                               | Format |
 | ----------- | ---------------------------------- | ------ |
@@ -487,8 +492,10 @@ The app runs in the tray and can notify on drift. It never auto-applies.
 
 ## Model data
 
-1. models.dev `api.json`, cached; the snapshot hash goes in `loadout.lock`,
-   so every machine renders the same model lists until you update it.
+1. models.dev `api.json`, cached in `$XDG_STATE_HOME/loadout/models-dev.json`;
+   `loadout models refresh` and the Agents page's Update catalog button fetch
+   a new snapshot. The snapshot hash will go in `loadout.lock`, so every
+   machine renders the same model lists until you update it.
 2. Provider `/models` with your key: keep only models your key can use.
 3. Your overrides, last.
 
@@ -537,8 +544,9 @@ is set up (then: `APPLE_CERTIFICATE`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
 
 ## CLI
 
-Implemented: `use`, `hosts`, `plan`, `status`, `apply`, `nix` (status,
-gc, wipe-generations, update, plan, switch), `maintain`. Planned:
+Implemented: `use`, `hosts`, `plan`, `status`, `apply`, `agents`, `models`
+(list, refresh, show, search), `nix` (status, gc, wipe-generations, update,
+plan, switch), `maintain`. Planned:
 
 ```text
 loadout init [--from <repo>]   clone/point at the repo, set host id
@@ -554,7 +562,6 @@ loadout nix switch [--yes]     switch to it (previews first; refuses if the repo
 loadout maintain <action>      brew-update, brew-upgrade, brew-doctor, brew-cleanup, mise-update, mise-prune, mise-cache-clear, mas-upgrade
 loadout adopt <path|harness>   pull existing on-disk config into the repo
 loadout lock update [models|skills|packages]
-loadout models [search|show <id>]
 loadout secret [get|set|check]
 loadout doctor
 loadout proxy                  (optional)
