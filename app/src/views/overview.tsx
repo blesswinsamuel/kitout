@@ -26,10 +26,10 @@ export function OverviewView(props: { overview: Overview | undefined; plan: Plan
   return (
     <div class="flex h-full flex-col">
       <PageHeader title="Overview" subtitle={props.overview?.repo} />
-      <div class="flex-1 space-y-4 overflow-y-auto p-5">
+      <div class="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
         <Show when={pending() > 0}>
-          <Card class="flex items-center justify-between gap-4 border-primary/30 bg-primary/5 px-4 py-3">
-            <div>
+          <Card class="flex flex-wrap items-center justify-between gap-3 border-primary/30 bg-primary/5 px-4 py-3">
+            <div class="min-w-0">
               <div class="font-medium">
                 {pending()} change{pending() === 1 ? "" : "s"} waiting to be applied
               </div>
@@ -45,7 +45,7 @@ export function OverviewView(props: { overview: Overview | undefined; plan: Plan
           </Card>
         </Show>
 
-        <div class="grid grid-cols-4 gap-3">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {stat("Managed files", props.overview?.fileCount ?? 0)}
           {stat("Up to date", count("ok"), "text-success")}
           {stat("Pending", pending(), pending() ? "text-warning" : "")}
@@ -82,14 +82,14 @@ export function OverviewView(props: { overview: Overview | undefined; plan: Plan
           <div class="divide-y">
             <For each={props.overview?.hosts ?? []}>
               {(h) => (
-                <div class="flex items-center justify-between px-4 py-2">
+                <div class="flex flex-wrap items-center justify-between gap-x-2 px-4 py-2">
                   <div class="flex items-center gap-2">
                     <span class="font-medium">{h.name}</span>
                     <Show when={h.name === props.overview?.host}>
                       <Badge tone="primary">this machine</Badge>
                     </Show>
                   </div>
-                  <span class="text-xs text-muted-foreground">{h.profiles.join(" → ")}</span>
+                  <span class="truncate text-xs text-muted-foreground">{h.profiles.join(" → ")}</span>
                 </div>
               )}
             </For>

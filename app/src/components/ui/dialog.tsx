@@ -11,7 +11,7 @@ export function Dialog(props: {
   return (
     <Show when={props.open}>
       <div
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-6"
         onClick={props.onClose}
       >
         <div

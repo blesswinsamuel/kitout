@@ -38,7 +38,7 @@ export function LoginView(props: { onSignedIn: () => void }) {
               placeholder="Password"
               autocomplete="current-password"
               autofocus
-              class="h-7 w-full rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40"
+              class="h-7 w-full rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-10 max-sm:text-base"
             />
             <Show when={error()}>
               <div class="selectable rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">

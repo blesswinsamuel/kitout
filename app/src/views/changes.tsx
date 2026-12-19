@@ -1,4 +1,4 @@
-import { CheckCircle2, RotateCw } from "lucide-solid";
+import { CheckCircle2, ChevronLeft, RotateCw } from "lucide-solid";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { ActionBadge, ActionIcon } from "../components/action";
 import { ApplyLogDialog, ApplyProgressBar, useApplyLog } from "../components/apply-log";
@@ -138,6 +138,7 @@ export function ChangesView(props: {
       if (r) {
         setReport(r);
         setResolutions({});
+        setSelected(null);
       }
     } catch (e) {
       applyLog.push({ kind: "error", text: errorMessage(e) });
@@ -168,7 +169,7 @@ export function ChangesView(props: {
 
       <Show when={report()}>
         {(r) => (
-          <div class="flex items-center justify-between gap-4 border-b bg-success/10 px-4 py-2 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b bg-success/10 px-4 py-2 text-xs">
             <span>
               Applied {r().results.filter((x) => x.outcome === "applied").length}, skipped{" "}
               {r().results.filter((x) => x.outcome === "skipped").length}, failed{" "}
@@ -188,7 +189,7 @@ export function ChangesView(props: {
       </Show>
 
       <Show when={error()}>
-        <div class="flex items-center justify-between gap-4 border-b bg-danger/10 px-4 py-2 text-xs text-danger">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b bg-danger/10 px-4 py-2 text-xs text-danger">
           <span class="selectable">{error()}</span>
           <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
             Log
@@ -205,7 +206,14 @@ export function ChangesView(props: {
         }
       >
         <div class="flex min-h-0 flex-1">
-          <div class="w-80 shrink-0 overflow-y-auto border-r py-2">
+          <div
+            class={cn(
+              // A phone has no room for two panes: the list fills the width and
+              // steps aside while one change is open.
+              "w-80 shrink-0 overflow-y-auto border-r py-2 max-md:w-full max-md:border-r-0",
+              selected() && "max-md:hidden",
+            )}
+          >
             <For each={order}>
               {(action) => {
                 const items = () => pending().filter((i) => i.action === action);
@@ -240,10 +248,18 @@ export function ChangesView(props: {
             </For>
           </div>
 
-          <div class="min-w-0 flex-1 overflow-y-auto">
+          <div class={cn("min-w-0 flex-1 overflow-y-auto", !selected() && "max-md:hidden")}>
             <Show when={current()}>
               {(i) => (
-                <div class="space-y-4 p-5">
+                <div class="space-y-4 p-4 sm:p-5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="-ml-2 md:hidden"
+                    onClick={() => setSelected(null)}
+                  >
+                    <ChevronLeft /> All changes
+                  </Button>
                   <div class="space-y-1">
                     <div class="flex items-center gap-2">
                       <span class="selectable font-mono text-sm font-medium">{i().title}</span>

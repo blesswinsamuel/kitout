@@ -73,6 +73,15 @@ body,
   height: 100%;
 }
 
+/* A phone's browser chrome comes and goes; the window inside it does not. */
+@supports (height: 100dvh) {
+  html,
+  body,
+  #root {
+    height: 100dvh;
+  }
+}
+
 body {
   margin: 0;
   background: var(--background);
@@ -85,6 +94,7 @@ body {
   user-select: none;
   -webkit-user-select: none;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .selectable,

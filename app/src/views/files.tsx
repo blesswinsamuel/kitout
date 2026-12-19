@@ -13,9 +13,9 @@ export function FilesView(props: { plan: Plan | undefined }) {
           <thead class="sticky top-0 bg-background text-[11px] text-muted-foreground">
             <tr class="border-b">
               <th class="px-4 py-2 font-medium">Target</th>
-              <th class="px-4 py-2 font-medium">Source</th>
-              <th class="px-4 py-2 font-medium">Mode</th>
-              <th class="px-4 py-2 font-medium">Profile</th>
+              <th class="px-4 py-2 font-medium max-md:hidden">Source</th>
+              <th class="px-4 py-2 font-medium max-md:hidden">Mode</th>
+              <th class="px-4 py-2 font-medium max-md:hidden">Profile</th>
               <th class="px-4 py-2 font-medium">Status</th>
             </tr>
           </thead>
@@ -23,12 +23,18 @@ export function FilesView(props: { plan: Plan | undefined }) {
             <For each={items()}>
               {(i) => (
                 <tr class="hover:bg-accent/40">
-                  <td class="selectable px-4 py-1.5 font-mono text-[12px]">{i.target}</td>
-                  <td class="selectable px-4 py-1.5 font-mono text-[12px] text-muted-foreground">
+                  <td class="selectable px-4 py-1.5 font-mono text-[12px]">
+                    {i.target}
+                    {/* The columns to the right fold in here on a narrow screen. */}
+                    <div class="font-sans text-[11px] text-muted-foreground md:hidden">
+                      {[i.source ?? "generated", i.mode, i.profile].filter(Boolean).join(" · ")}
+                    </div>
+                  </td>
+                  <td class="selectable px-4 py-1.5 font-mono text-[12px] text-muted-foreground max-md:hidden">
                     {i.source ?? "generated"}
                   </td>
-                  <td class="px-4 py-1.5 text-xs">{i.mode}</td>
-                  <td class="px-4 py-1.5 text-xs">{i.profile}</td>
+                  <td class="px-4 py-1.5 text-xs max-md:hidden">{i.mode}</td>
+                  <td class="px-4 py-1.5 text-xs max-md:hidden">{i.profile}</td>
                   <td class="px-4 py-1.5">
                     <ActionBadge action={i.action} />
                   </td>

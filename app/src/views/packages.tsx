@@ -55,9 +55,13 @@ function PackageRow(props: { item: PackageItem }) {
         <Show when={props.item.reason}>
           <div class="text-[11px] text-muted-foreground">{props.item.reason}</div>
         </Show>
+        {/* The columns below fold into the name on a narrow screen. */}
+        <div class="text-[11px] text-muted-foreground md:hidden">
+          {[props.item.version, props.item.profile].filter(Boolean).join(" · ")}
+        </div>
       </td>
-      <td class="px-4 py-1.5 text-xs text-muted-foreground">{props.item.version}</td>
-      <td class="px-4 py-1.5 text-xs">{props.item.profile}</td>
+      <td class="px-4 py-1.5 text-xs text-muted-foreground max-md:hidden">{props.item.version}</td>
+      <td class="px-4 py-1.5 text-xs max-md:hidden">{props.item.profile}</td>
       <td class="px-4 py-1.5">
         <ActionBadge action={props.item.action} />
       </td>
@@ -277,8 +281,8 @@ export function PackagesView(props: {
             <thead class="sticky top-0 bg-background text-[11px] text-muted-foreground">
               <tr class="border-b">
                 <th class="px-4 py-2 font-medium">Name</th>
-                <th class="px-4 py-2 font-medium">Version</th>
-                <th class="px-4 py-2 font-medium">Profile</th>
+                <th class="px-4 py-2 font-medium max-md:hidden">Version</th>
+                <th class="px-4 py-2 font-medium max-md:hidden">Profile</th>
                 <th class="px-4 py-2 font-medium">Status</th>
               </tr>
             </thead>

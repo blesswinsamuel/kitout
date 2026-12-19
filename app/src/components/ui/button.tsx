@@ -13,9 +13,9 @@ const variants: Record<Variant, string> = {
 };
 
 const sizes: Record<Size, string> = {
-  sm: "h-6 px-2 text-xs gap-1 rounded-md",
-  md: "h-7 px-3 text-[13px] gap-1.5 rounded-md",
-  icon: "h-7 w-7 rounded-md",
+  sm: "h-6 px-2 text-xs gap-1 rounded-md max-sm:h-8 max-sm:px-3 max-sm:text-[13px]",
+  md: "h-7 px-3 text-[13px] gap-1.5 rounded-md max-sm:h-9 max-sm:px-4",
+  icon: "h-7 w-7 rounded-md max-sm:h-9 max-sm:w-9",
 };
 
 export interface ButtonProps extends JSX.ButtonHTMLAttributes<HTMLButtonElement> {

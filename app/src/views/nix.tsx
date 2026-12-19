@@ -134,7 +134,7 @@ export function NixView() {
                   title="System"
                   description={`Installed by ${flavors[s().flavor]} from the repo's flake; loadout reads it, it does not write it.`}
                 >
-                  <div class="flex shrink-0 gap-1.5">
+                  <div class="flex shrink-0 gap-1.5 max-sm:w-full max-sm:flex-wrap">
                     <For each={actions}>
                       {(a) => (
                         <Button
@@ -250,7 +250,7 @@ export function NixView() {
                         {(input) => (
                           <tr class="hover:bg-accent/40">
                             <td class="px-4 py-1.5 font-mono text-[12px]">{input.name}</td>
-                            <td class="selectable px-4 py-1.5 font-mono text-[12px] text-muted-foreground">
+                            <td class="selectable px-4 py-1.5 font-mono text-[12px] break-all text-muted-foreground">
                               {input.source}
                             </td>
                             <td class="px-4 py-1.5 text-xs text-muted-foreground">
