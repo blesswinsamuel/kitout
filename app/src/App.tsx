@@ -3,7 +3,7 @@ import { createResource, createSignal, Match, Show, Switch } from "solid-js";
 import { EmptyState } from "./components/page";
 import { Sidebar, type View } from "./components/sidebar";
 import { Button } from "./components/ui/button";
-import { api, errorMessage, type Resolution } from "./lib/api";
+import { api, errorMessage, type PackageBackend, type Resolution } from "./lib/api";
 import { ChangesView } from "./views/changes";
 import { FilesView } from "./views/files";
 import { OverviewView } from "./views/overview";
@@ -50,6 +50,13 @@ export default function App() {
     setView("changes");
   };
 
+  /** Applies one backend's package changes; the view reports the failures. */
+  const reconcile = async (backend: PackageBackend) => {
+    const report = await api.applyPackages(backend);
+    await refetch();
+    return report;
+  };
+
   return (
     <div class="flex h-full">
       <Sidebar
@@ -92,7 +99,7 @@ export default function App() {
                   <FilesView plan={data()?.plan} />
                 </Match>
                 <Match when={view() === "packages"}>
-                  <PackagesView plan={data()?.plan} />
+                  <PackagesView plan={data()?.plan} onReconcile={reconcile} />
                 </Match>
                 <Match when={["agents", "secrets", "updates", "machines"].includes(view())}>
                   <PlannedView id={view() as "agents" | "secrets" | "updates" | "machines"} />

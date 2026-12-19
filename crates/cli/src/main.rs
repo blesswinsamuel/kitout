@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use loadout_core::config::Mode;
 use loadout_core::macos::MacosKind;
-use loadout_core::packages::PackageKind;
+use loadout_core::packages::{PackageBackend, PackageKind};
 use loadout_core::{
     Action, ApplyReport, Config, Context, Engine, Machine, Outcome, Plan, PlanItem, Resolution,
     paths, repo,
@@ -49,6 +49,9 @@ enum Command {
         /// Do not ask for confirmation
         #[arg(long, short)]
         yes: bool,
+        /// Apply only packages, from this backend (brew, mas or mise)
+        #[arg(long, value_enum, value_name = "BACKEND")]
+        package: Option<PackageArg>,
     },
     /// Show only what differs from the repo
     Status,
@@ -177,61 +180,129 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
-        Command::Apply { overwrite, yes } => {
+        Command::Apply {
+            overwrite,
+            yes,
+            package,
+        } => {
             let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
-            let plan = engine.plan()?;
-            if !plan.has_changes() {
-                println!("Nothing to do.");
-                return Ok(ExitCode::SUCCESS);
+            match package {
+                Some(backend) => apply_packages(&engine, backend.into(), yes, cli.json),
+                None => apply_all(&engine, overwrite, yes, cli.json),
             }
-            print_plan(&plan, false, false);
-            let interactive = std::io::stdin().is_terminal() && !cli.json;
-            let mut res = BTreeMap::new();
-            for item in plan.items.iter().filter(|i| i.action == Action::Conflict) {
-                let r = if overwrite {
-                    Resolution::Overwrite
-                } else if interactive {
-                    ask_conflict(item)?
-                } else {
-                    Resolution::Skip
-                };
-                res.insert(item.id.clone(), r);
-            }
-            let is_change =
-                |a: Action| matches!(a, Action::Create | Action::Update | Action::Remove);
-            let changes = plan
-                .items
-                .iter()
-                .filter(|i| match i.action {
-                    Action::Conflict => res.get(&i.id) != Some(&Resolution::Skip),
-                    a => is_change(a),
-                })
-                .count()
-                + plan.packages.iter().filter(|i| is_change(i.action)).count()
-                + plan.macos.iter().filter(|i| is_change(i.action)).count();
-            if changes == 0 {
-                println!("Nothing to apply.");
-                return Ok(ExitCode::SUCCESS);
-            }
-            if !yes {
-                if !interactive {
-                    bail!("refusing to apply without confirmation; pass --yes");
-                }
-                if !confirm(&format!("Apply {changes} change(s)?"))? {
-                    return Ok(ExitCode::FAILURE);
-                }
-            }
-            let report = engine.apply(&res)?;
-            if cli.json {
-                println!("{}", serde_json::to_string_pretty(&report)?);
-            } else {
-                print_report(&report);
-            }
-            Ok(if report.count(Outcome::Failed) > 0 {
-                ExitCode::FAILURE
-            } else {
-                ExitCode::SUCCESS
-            })
+        }
+    }
+}
+
+/// Everything the repo describes: files, packages and macOS settings.
+fn apply_all(engine: &Engine, overwrite: bool, yes: bool, json: bool) -> Result<ExitCode> {
+    let plan = engine.plan()?;
+    if !plan.has_changes() {
+        println!("Nothing to do.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    print_plan(&plan, false, false);
+    let interactive = std::io::stdin().is_terminal() && !json;
+    let mut res = BTreeMap::new();
+    for item in plan.items.iter().filter(|i| i.action == Action::Conflict) {
+        let r = if overwrite {
+            Resolution::Overwrite
+        } else if interactive {
+            ask_conflict(item)?
+        } else {
+            Resolution::Skip
+        };
+        res.insert(item.id.clone(), r);
+    }
+    let is_change = |a: Action| matches!(a, Action::Create | Action::Update | Action::Remove);
+    let changes = plan
+        .items
+        .iter()
+        .filter(|i| match i.action {
+            Action::Conflict => res.get(&i.id) != Some(&Resolution::Skip),
+            a => is_change(a),
+        })
+        .count()
+        + plan.packages.iter().filter(|i| is_change(i.action)).count()
+        + plan.macos.iter().filter(|i| is_change(i.action)).count();
+    if changes == 0 {
+        println!("Nothing to apply.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !yes {
+        if !interactive {
+            bail!("refusing to apply without confirmation; pass --yes");
+        }
+        if !confirm(&format!("Apply {changes} change(s)?"))? {
+            return Ok(ExitCode::FAILURE);
+        }
+    }
+    finish(&engine.apply(&res)?, json)
+}
+
+/// One backend's packages; files and macOS settings are left alone.
+fn apply_packages(
+    engine: &Engine,
+    backend: PackageBackend,
+    yes: bool,
+    json: bool,
+) -> Result<ExitCode> {
+    let kinds = backend.kinds();
+    let plan = engine.plan()?;
+    let plan = Plan {
+        items: Vec::new(),
+        packages: plan
+            .packages
+            .into_iter()
+            .filter(|i| kinds.contains(&i.kind))
+            .collect(),
+        macos: Vec::new(),
+    };
+    let is_change = |a: Action| matches!(a, Action::Create | Action::Update | Action::Remove);
+    let changes = plan.packages.iter().filter(|i| is_change(i.action)).count();
+    if changes == 0 {
+        println!("Nothing to apply.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    print_plan(&plan, false, false);
+    let interactive = std::io::stdin().is_terminal() && !json;
+    if !yes {
+        if !interactive {
+            bail!("refusing to apply without confirmation; pass --yes");
+        }
+        if !confirm(&format!("Apply {changes} change(s)?"))? {
+            return Ok(ExitCode::FAILURE);
+        }
+    }
+    finish(&engine.apply_packages(Some(backend))?, json)
+}
+
+fn finish(report: &ApplyReport, json: bool) -> Result<ExitCode> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(report)?);
+    } else {
+        print_report(report);
+    }
+    Ok(if report.count(Outcome::Failed) > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum PackageArg {
+    Brew,
+    Mas,
+    Mise,
+}
+
+impl From<PackageArg> for PackageBackend {
+    fn from(arg: PackageArg) -> PackageBackend {
+        match arg {
+            PackageArg::Brew => PackageBackend::Brew,
+            PackageArg::Mas => PackageBackend::Mas,
+            PackageArg::Mise => PackageBackend::Mise,
         }
     }
 }

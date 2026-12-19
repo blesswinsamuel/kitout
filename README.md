@@ -98,6 +98,7 @@ The macOS app is not notarized yet. After moving it to Applications, run
 loadout use ~/my-machines laptop   # point this machine at a repo and host
 loadout plan                       # what would change (--diff for all diffs)
 loadout apply                      # asks about each conflict, then confirms
+loadout apply --package brew       # only Homebrew packages (brew, mas or mise)
 loadout status                     # only what differs; exit code 2 if anything does
 loadout hosts                      # hosts in the repo
 ```

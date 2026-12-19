@@ -18,6 +18,7 @@ export interface PlanItem {
 }
 
 export type PackageKind = "tap" | "formula" | "cask" | "mas" | "mise";
+export type PackageBackend = "brew" | "mas" | "mise";
 
 export interface PackageItem {
   id: string;
@@ -95,6 +96,7 @@ export const api = {
   plan: () => invoke<Plan>("plan"),
   apply: (resolutions: Record<string, Resolution>) =>
     invoke<ApplyReport>("apply", { resolutions }),
+  applyPackages: (backend: PackageBackend) => invoke<ApplyReport>("apply_packages", { backend }),
 };
 
 export function errorMessage(e: unknown): string {

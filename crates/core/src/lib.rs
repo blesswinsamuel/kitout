@@ -24,7 +24,7 @@ pub use config::Config;
 pub use files::{Action, ApplyReport, Outcome, Plan, PlanItem, Resolution};
 pub use machine::Machine;
 pub use macos::MacosItem;
-pub use packages::PackageItem;
+pub use packages::{PackageBackend, PackageItem};
 pub use resolve::Resolved;
 pub use runner::{Command, Executor};
 
@@ -146,9 +146,19 @@ impl Engine {
         let ctx = self.system_ctx();
         report
             .results
-            .extend(packages::apply(&resolved.packages, &ctx)?);
+            .extend(packages::apply(&resolved.packages, &ctx, None)?);
         report.results.extend(macos::apply(&resolved.macos, &ctx)?);
         Ok(report)
+    }
+
+    /// Applies only package changes, limited to `backend` when given. Files
+    /// and macOS settings are left alone.
+    pub fn apply_packages(&self, backend: Option<PackageBackend>) -> Result<ApplyReport> {
+        let resolved = self.resolve()?;
+        Ok(ApplyReport {
+            results: packages::apply(&resolved.packages, &self.system_ctx(), backend)?,
+            ..ApplyReport::default()
+        })
     }
 
     pub fn overview(&self) -> Result<Overview> {

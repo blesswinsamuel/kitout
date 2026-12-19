@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Result, anyhow, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::config::{Mise, Packages};
 use crate::files::{Action, ApplyResult, Outcome};
@@ -172,6 +172,25 @@ pub enum PackageKind {
     Cask,
     Mas,
     Mise,
+}
+
+/// The tool that installs a group of kinds; the app groups its tabs this way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PackageBackend {
+    Brew,
+    Mas,
+    Mise,
+}
+
+impl PackageBackend {
+    pub fn kinds(self) -> &'static [PackageKind] {
+        match self {
+            PackageBackend::Brew => &[PackageKind::Tap, PackageKind::Formula, PackageKind::Cask],
+            PackageBackend::Mas => &[PackageKind::Mas],
+            PackageBackend::Mise => &[PackageKind::Mise],
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -477,8 +496,17 @@ fn command_name(it: &PackageItem) -> String {
     }
 }
 
-pub fn apply(desired: &Desired, ctx: &SystemContext) -> Result<Vec<ApplyResult>> {
-    let items = plan(desired, ctx)?;
+/// Applies package changes, or only those of `backend` when one is given.
+/// Recomputes the plan, like every apply.
+pub fn apply(
+    desired: &Desired,
+    ctx: &SystemContext,
+    backend: Option<PackageBackend>,
+) -> Result<Vec<ApplyResult>> {
+    let mut items = plan(desired, ctx)?;
+    if let Some(kinds) = backend.map(PackageBackend::kinds) {
+        items.retain(|i| kinds.contains(&i.kind));
+    }
     let mut results = Vec::new();
 
     let group = |kind: PackageKind, action: Action| -> Vec<(&PackageItem, String)> {
@@ -787,7 +815,7 @@ mod tests {
         assert_eq!(removed[0].display_name.as_deref(), Some("Old"));
         assert_eq!(removed[0].version.as_deref(), Some("1.0"));
 
-        let report = apply(&desired, &ctx(&fake)).unwrap();
+        let report = apply(&desired, &ctx(&fake), None).unwrap();
         assert!(
             report
                 .iter()
@@ -811,7 +839,7 @@ mod tests {
             &packages("prune: true\nmise: { tools: { oh-my-pi: latest } }"),
             "p",
         );
-        apply(&desired, &ctx(&fake)).unwrap();
+        apply(&desired, &ctx(&fake), None).unwrap();
         let calls = fake.calls();
         let remove = calls
             .iter()
@@ -822,6 +850,41 @@ mod tests {
             .position(|c| c == "mise install oh-my-pi@latest")
             .expect("install");
         assert!(remove < install, "{calls:?}");
+    }
+
+    #[test]
+    fn apply_scopes_to_one_backend() {
+        let fake = Fake::new(
+            &["brew", "mas", "mise"],
+            &[
+                ("brew tap", ""),
+                ("brew list --formula", ""),
+                ("brew list --cask", ""),
+                ("mas list", ""),
+                ("mise ls --json --installed --global", "{}"),
+            ],
+        );
+        let mut desired = Desired::default();
+        merge(
+            &mut desired,
+            &packages(
+                "brew: { formulae: [jq], mas: [497799835] }\n\
+                 mise: { tools: { bun: latest } }",
+            ),
+            "p",
+        );
+        let report = apply(&desired, &ctx(&fake), Some(PackageBackend::Mas)).unwrap();
+        let ids: Vec<_> = report.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["mas:497799835"]);
+        assert_eq!(report[0].outcome, Outcome::Applied);
+        let calls = fake.calls();
+        assert!(calls.iter().any(|c| c == "mas install 497799835"));
+        assert!(
+            !calls
+                .iter()
+                .any(|c| c.starts_with("brew install") || c.starts_with("mise install")),
+            "{calls:?}"
+        );
     }
 
     #[test]
@@ -844,7 +907,7 @@ mod tests {
             ),
             "p",
         );
-        let report = apply(&desired, &ctx(&fake)).unwrap();
+        let report = apply(&desired, &ctx(&fake), None).unwrap();
         assert_eq!(
             report
                 .iter()

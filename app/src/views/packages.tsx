@@ -2,15 +2,26 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { ActionBadge } from "../components/action";
 import { PageHeader } from "../components/page";
 import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
 import { SegmentedTabs, Tabs } from "../components/ui/tabs";
-import type { PackageItem, PackageKind, Plan } from "../lib/api";
+import {
+  errorMessage,
+  type Action,
+  type ApplyReport,
+  type PackageBackend,
+  type PackageItem,
+  type PackageKind,
+  type Plan,
+} from "../lib/api";
 import { cn } from "../lib/cn";
 
-const backends: { id: string; label: string; kinds: PackageKind[] }[] = [
+const backends: { id: PackageBackend; label: string; kinds: PackageKind[] }[] = [
   { id: "brew", label: "Homebrew", kinds: ["formula", "cask", "tap"] },
   { id: "mas", label: "Mac App Store", kinds: ["mas"] },
   { id: "mise", label: "mise", kinds: ["mise"] },
 ];
+
+const isChange = (action: Action) => action === "create" || action === "update" || action === "remove";
 
 const kindLabels: Record<PackageKind, string> = {
   formula: "Formulae",
@@ -49,7 +60,10 @@ function PackageRow(props: { item: PackageItem }) {
   );
 }
 
-export function PackagesView(props: { plan: Plan | undefined }) {
+export function PackagesView(props: {
+  plan: Plan | undefined;
+  onReconcile: (backend: PackageBackend) => Promise<ApplyReport>;
+}) {
   const items = () => props.plan?.packages ?? [];
   const pending = () => items().filter((i) => i.action !== "ok").length;
   const removals = () => items().filter((i) => i.action === "remove");
@@ -57,14 +71,38 @@ export function PackagesView(props: { plan: Plan | undefined }) {
   const alertOf = (kinds: PackageKind[]) => rowsOf(kinds).some((i) => i.action !== "ok");
 
   const activeBackends = createMemo(() => backends.filter((b) => rowsOf(b.kinds).length > 0));
-  const [backend, setBackend] = createSignal<string | null>(null);
+  const [backend, setBackend] = createSignal<PackageBackend | null>(null);
 
   createEffect(() => {
     const ids = activeBackends().map((b) => b.id);
-    if (!backend() || !ids.includes(backend() as string)) setBackend(ids[0] ?? null);
+    const current = backend();
+    if (!current || !ids.includes(current)) setBackend(ids[0] ?? null);
   });
 
   const currentBackend = () => activeBackends().find((b) => b.id === backend());
+
+  const [applying, setApplying] = createSignal(false);
+  const [report, setReport] = createSignal<ApplyReport | null>(null);
+  const [error, setError] = createSignal<string | null>(null);
+
+  const backendChanges = () => {
+    const b = currentBackend();
+    return b ? rowsOf(b.kinds).filter((i) => isChange(i.action)).length : 0;
+  };
+
+  const reconcile = async () => {
+    const b = currentBackend();
+    if (!b) return;
+    setApplying(true);
+    setError(null);
+    try {
+      setReport(await props.onReconcile(b.id));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setApplying(false);
+    }
+  };
 
   const subTabs = createMemo(() =>
     (currentBackend()?.kinds ?? [])
@@ -91,7 +129,29 @@ export function PackagesView(props: { plan: Plan | undefined }) {
         <Show when={removals().length > 0}>
           <Badge tone="danger">{removals().length} to prune</Badge>
         </Show>
+        <Show when={backendChanges() > 0}>
+          <Button size="sm" onClick={reconcile} disabled={applying()}>
+            {applying() ? "Reconciling…" : `Reconcile ${currentBackend()?.label}`}
+          </Button>
+        </Show>
       </PageHeader>
+      <Show when={report()}>
+        {(r) => (
+          <div class="flex items-center justify-between gap-4 border-b bg-success/10 px-4 py-2 text-xs">
+            <span>
+              Applied {r().results.filter((x) => x.outcome === "applied").length}, skipped{" "}
+              {r().results.filter((x) => x.outcome === "skipped").length}, failed{" "}
+              {r().results.filter((x) => x.outcome === "failed").length}.
+            </span>
+            <Button variant="ghost" size="sm" onClick={() => setReport(null)}>
+              Dismiss
+            </Button>
+          </div>
+        )}
+      </Show>
+      <Show when={error()}>
+        <div class="selectable border-b bg-danger/10 px-4 py-2 text-xs text-danger">{error()}</div>
+      </Show>
       <Show
         when={activeBackends().length > 0}
         fallback={
@@ -103,7 +163,7 @@ export function PackagesView(props: { plan: Plan | undefined }) {
       >
         <Tabs
           value={backend()}
-          onChange={setBackend}
+          onChange={(id) => setBackend(id as PackageBackend)}
           tabs={activeBackends().map((b) => ({
             id: b.id,
             label: b.label,
