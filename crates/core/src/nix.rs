@@ -385,16 +385,22 @@ fn system_attr(flavor: NixFlavor, host: &str) -> Result<String> {
     }
 }
 
+/// System activation needs root; `darwin-rebuild` refuses to run otherwise,
+/// and sudo's password prompt is handled by the runner on a pty.
 fn switch_command(flavor: NixFlavor, flake: &str) -> (&'static str, Vec<String>) {
-    let args = vec![
-        "switch".to_string(),
-        "--flake".to_string(),
-        flake.to_string(),
-    ];
-    match flavor {
-        NixFlavor::Nixos => ("nixos-rebuild", args),
-        _ => ("darwin-rebuild", args),
-    }
+    let rebuild = match flavor {
+        NixFlavor::Nixos => "nixos-rebuild",
+        _ => "darwin-rebuild",
+    };
+    (
+        "sudo",
+        vec![
+            rebuild.to_string(),
+            "switch".to_string(),
+            "--flake".to_string(),
+            flake.to_string(),
+        ],
+    )
 }
 
 /// Hashes what nix will actually see in the repo, so a preview cannot be
@@ -1102,11 +1108,11 @@ mod tests {
         assert_eq!(flake_host("host", Some(" macbook ")), "macbook");
         assert_eq!(flake_host("host", Some("  ")), "host");
         let (program, args) = switch_command(NixFlavor::Darwin, "/r#mac");
-        assert_eq!(program, "darwin-rebuild");
-        assert_eq!(args, ["switch", "--flake", "/r#mac"]);
+        assert_eq!(program, "sudo");
+        assert_eq!(args, ["darwin-rebuild", "switch", "--flake", "/r#mac"]);
         let (program, args) = switch_command(NixFlavor::Nixos, "/r#box");
-        assert_eq!(program, "nixos-rebuild");
-        assert_eq!(args, ["switch", "--flake", "/r#box"]);
+        assert_eq!(program, "sudo");
+        assert_eq!(args, ["nixos-rebuild", "switch", "--flake", "/r#box"]);
     }
 
     fn switch_fixture(lines: &[&str]) -> (tempfile::TempDir, Fake, String, String) {
@@ -1165,7 +1171,7 @@ mod tests {
         assert_eq!(
             plan.command,
             format!(
-                "darwin-rebuild switch --flake {}#mac",
+                "sudo darwin-rebuild switch --flake {}#mac",
                 repo.path().display()
             )
         );
@@ -1266,7 +1272,7 @@ mod tests {
             !fake
                 .calls()
                 .iter()
-                .any(|call| call.starts_with("darwin-rebuild"))
+                .any(|call| call.starts_with("sudo darwin-rebuild"))
         );
 
         switch_system(
@@ -1279,7 +1285,7 @@ mod tests {
         )
         .unwrap();
         let want = format!(
-            "darwin-rebuild switch --flake {}#mac",
+            "sudo darwin-rebuild switch --flake {}#mac",
             repo.path().display()
         );
         assert!(fake.calls().contains(&want), "{:?}", fake.calls());

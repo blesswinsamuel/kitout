@@ -86,8 +86,8 @@ flake builds, following the same plan → apply rule as everything else: it
 builds the flake's system without touching the running one, diffs the new
 closure against the current one with `nix store diff-closures`, and shows
 the package changes, warnings and size/generation delta first. The switch
-itself (`darwin-rebuild switch --flake <repo>#<host>` or `nixos-rebuild
-switch --flake <repo>#<host>`) only runs while the repo is unchanged since
+itself (`sudo darwin-rebuild switch --flake <repo>#<host>` or `sudo
+nixos-rebuild switch --flake <repo>#<host>`) only runs while the repo is unchanged since
 the preview; the flake output name defaults to the loadout host and can be
 overridden with `nix.host` on the host in `loadout.yaml`.
 
