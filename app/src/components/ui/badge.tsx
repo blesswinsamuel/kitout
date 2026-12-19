@@ -17,7 +17,7 @@ export function Badge(props: JSX.HTMLAttributes<HTMLSpanElement> & { tone?: Tone
   return (
     <span
       class={cn(
-        "inline-flex h-[18px] items-center rounded px-1.5 text-[11px] font-medium tabular-nums",
+        "inline-flex h-[18px] items-center rounded px-1.5 text-[11px] font-medium whitespace-nowrap tabular-nums",
         tones[local.tone ?? "neutral"],
         local.class,
       )}
