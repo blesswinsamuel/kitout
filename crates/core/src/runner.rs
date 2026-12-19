@@ -42,10 +42,47 @@ pub struct SystemContext<'a> {
 #[derive(Debug, Default)]
 pub struct Command;
 
+/// Sudo can only prompt for a password on a terminal, and the app is a GUI
+/// process without one: `mas uninstall` would fail with "a terminal is
+/// required to read the password". With no terminal sudo falls back to
+/// `SUDO_ASKPASS`, so this helper shows the macOS password dialog and prints
+/// what was typed. That output goes to sudo; loadout never sees the password.
+#[cfg(target_os = "macos")]
+fn askpass() -> Option<&'static Path> {
+    use std::sync::OnceLock;
+
+    const SCRIPT: &str = r#"#!/bin/sh
+exec osascript -e 'text returned of (display dialog "loadout needs your administrator password to continue." default answer "" with hidden answer buttons {"Cancel", "OK"} default button "OK" with title "loadout")'
+"#;
+
+    static HELPER: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
+    HELPER
+        .get_or_init(|| {
+            let path = std::env::temp_dir().join("loadout-askpass.sh");
+            std::fs::write(&path, SCRIPT).ok()?;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).ok()?;
+            Some(path)
+        })
+        .as_deref()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn askpass() -> Option<&'static Path> {
+    None
+}
+
 impl Command {
+    fn process(program: &str, args: &[&str]) -> Process {
+        let mut process = Process::new(program);
+        process.args(args);
+        if let Some(helper) = askpass() {
+            process.env("SUDO_ASKPASS", helper);
+        }
+        process
+    }
+
     fn spawn(program: &str, args: &[&str]) -> Result<std::process::Output> {
-        Process::new(program)
-            .args(args)
+        Command::process(program, args)
             .output()
             .with_context(|| format!("runner: {program} {}", args.join(" ")))
     }
@@ -87,8 +124,7 @@ impl Executor for Command {
     }
 
     fn run(&self, program: &str, args: &[&str], on_line: &mut dyn FnMut(Line<'_>)) -> Result<()> {
-        let mut child = Process::new(program)
-            .args(args)
+        let mut child = Command::process(program, args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -233,6 +269,17 @@ mod tests {
                 .unwrap_err()
         );
         assert!(err.contains("nope"), "{err}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn commands_can_ask_for_a_password_without_a_terminal() {
+        let out = Command
+            .output("sh", &["-c", r#"printf %s "$SUDO_ASKPASS""#])
+            .unwrap();
+        let helper = Path::new(&out);
+        assert!(helper.is_file(), "no askpass helper: {out:?}");
+        assert!(is_executable(helper), "{out}");
     }
 
     #[test]
