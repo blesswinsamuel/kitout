@@ -282,40 +282,6 @@ fn mise_actual(ctx: &SystemContext) -> Result<BTreeMap<String, Vec<String>>> {
     Ok(out)
 }
 
-/// Short name → every name that refers to the same tool, from `mise
-/// registry`. Lets `oh-my-pi` and `github:can1357/oh-my-pi` compare equal.
-fn mise_aliases(ctx: &SystemContext) -> Result<BTreeMap<String, BTreeSet<String>>> {
-    let out = ctx.exec.output("mise", &["registry"])?;
-    let mut aliases: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for line in out.lines() {
-        let mut fields = line.split_whitespace();
-        let Some(short) = fields.next() else {
-            continue;
-        };
-        let mut group: BTreeSet<String> = fields.map(str::to_string).collect();
-        if group.is_empty() {
-            continue;
-        }
-        group.insert(short.to_string());
-        for name in &group {
-            aliases
-                .entry(name.clone())
-                .or_default()
-                .extend(group.iter().cloned());
-        }
-    }
-    Ok(aliases)
-}
-
-/// One name for a tool, so aliases of the same tool land on the same key.
-fn tool_key(aliases: &BTreeMap<String, BTreeSet<String>>, name: &str) -> String {
-    aliases
-        .get(name)
-        .and_then(|group| group.first())
-        .cloned()
-        .unwrap_or_else(|| name.to_string())
-}
-
 pub fn plan(desired: &Desired, ctx: &SystemContext) -> Result<Vec<PackageItem>> {
     let mut items = Vec::new();
     let brew_wanted = !desired.brew.taps.is_empty()
@@ -408,17 +374,9 @@ pub fn plan(desired: &Desired, ctx: &SystemContext) -> Result<Vec<PackageItem>> 
             return Ok(items);
         }
         let installed = mise_actual(ctx)?;
-        let aliases = mise_aliases(ctx)?;
-        let installed_versions = |name: &str| {
-            let key = tool_key(&aliases, name);
-            installed
-                .iter()
-                .find(|(tool, _)| tool_key(&aliases, tool) == key)
-                .map(|(_, versions)| versions)
-        };
         for tool in mise.config.tools.keys() {
             let requirement = mise.config.requirement(tool)?;
-            let versions = installed_versions(tool);
+            let versions = installed.get(tool);
             let mut it = item(PackageKind::Mise, tool, Some(&mise.profile));
             it.version = Some(requirement.clone());
             match satisfy(&requirement, versions) {
@@ -436,15 +394,9 @@ pub fn plan(desired: &Desired, ctx: &SystemContext) -> Result<Vec<PackageItem>> 
             items.push(it);
         }
         if desired.prune {
-            let wanted: BTreeSet<String> = mise
-                .config
-                .tools
-                .keys()
-                .map(|tool| tool_key(&aliases, tool))
-                .collect();
             for (tool, versions) in &installed {
                 // Never uninstall the running tool, whatever its backend.
-                if wanted.contains(&tool_key(&aliases, tool))
+                if mise.config.tools.contains_key(tool)
                     || tool.rsplit([':', '/']).next() == Some("loadout")
                 {
                     continue;
@@ -491,7 +443,11 @@ pub fn apply(desired: &Desired, ctx: &SystemContext) -> Result<Vec<ApplyResult>>
             .collect()
     };
 
-    let batches: [(PackageKind, Action, &str, &[&str]); 9] = [
+    let batches: [(PackageKind, Action, &str, &[&str]); 10] = [
+        // Prune before installing: the same tool can be listed under a
+        // different name than it was installed with, and uninstalling after
+        // the install would remove what was just put in place.
+        (PackageKind::Mise, Action::Remove, "mise", &["uninstall"]),
         (PackageKind::Tap, Action::Create, "brew", &["tap"]),
         (PackageKind::Formula, Action::Create, "brew", &["install"]),
         (
@@ -523,25 +479,6 @@ pub fn apply(desired: &Desired, ctx: &SystemContext) -> Result<Vec<ApplyResult>>
         args.extend(names);
         let outcome = ctx.exec.run(program, &args);
         for (it, _) in group {
-            done.insert(it.id.clone());
-            match &outcome {
-                Ok(()) => results.push(ApplyResult {
-                    id: it.id.clone(),
-                    target: it.name.clone(),
-                    outcome: Outcome::Applied,
-                    message: None,
-                }),
-                Err(e) => results.push(failed(it, e)),
-            }
-        }
-    }
-    let mise_removes = group(PackageKind::Mise, Action::Remove);
-    if !mise_removes.is_empty() {
-        let names: Vec<&str> = mise_removes.iter().map(|(_, name)| name.as_str()).collect();
-        let mut args = vec!["uninstall"];
-        args.extend(names);
-        let outcome = ctx.exec.run("mise", &args);
-        for (it, _) in mise_removes {
             done.insert(it.id.clone());
             match &outcome {
                 Ok(()) => results.push(ApplyResult {
@@ -652,7 +589,6 @@ mod tests {
                 ("brew list --formula", "jq\n"),
                 ("brew list --cask", ""),
                 ("mas list", "497799835 Xcode (15.0)\n"),
-                ("mise registry", ""),
                 (
                     "mise ls --json --installed --global",
                     r#"{"bun":[{"version":"1.1.0","installed":true}],"rust":[{"version":"1.80.0","installed":true}]}"#,
@@ -753,41 +689,6 @@ mod tests {
     }
 
     #[test]
-    fn mise_aliases_are_one_tool() {
-        let fake = Fake::new(
-            &["mise"],
-            &[
-                (
-                    "mise registry",
-                    "oh-my-pi github:can1357/oh-my-pi\nnode core:node\n",
-                ),
-                (
-                    "mise ls --json --installed --global",
-                    r#"{"github:can1357/oh-my-pi":[{"version":"18.16.0","installed":true}],
-                        "node":[{"version":"26.0.0","installed":true}]}"#,
-                ),
-            ],
-        );
-        let mut desired = Desired::default();
-        merge(
-            &mut desired,
-            &packages("prune: true\nmise: { tools: { oh-my-pi: latest, node: latest } }"),
-            "p",
-        );
-        let items = plan(&desired, &ctx(&fake)).unwrap();
-        assert!(items.iter().all(|i| i.action == Action::Ok), "{items:?}");
-        assert_eq!(
-            items
-                .iter()
-                .find(|i| i.id == "mise:oh-my-pi")
-                .unwrap()
-                .version
-                .as_deref(),
-            Some("18.16.0")
-        );
-    }
-
-    #[test]
     fn prune_uninstalls_mas_apps() {
         let fake = Fake::new(
             &["mas"],
@@ -817,6 +718,34 @@ mod tests {
     }
 
     #[test]
+    fn mise_prune_runs_before_install() {
+        let fake = Fake::new(
+            &["mise"],
+            &[(
+                "mise ls --json --installed --global",
+                r#"{"github:can1357/oh-my-pi":[{"version":"18.16.0","installed":true}]}"#,
+            )],
+        );
+        let mut desired = Desired::default();
+        merge(
+            &mut desired,
+            &packages("prune: true\nmise: { tools: { oh-my-pi: latest } }"),
+            "p",
+        );
+        apply(&desired, &ctx(&fake)).unwrap();
+        let calls = fake.calls();
+        let remove = calls
+            .iter()
+            .position(|c| c == "mise uninstall github:can1357/oh-my-pi@18.16.0")
+            .expect("remove");
+        let install = calls
+            .iter()
+            .position(|c| c == "mise install oh-my-pi@latest")
+            .expect("install");
+        assert!(remove < install, "{calls:?}");
+    }
+
+    #[test]
     fn apply_batches_per_kind_in_order() {
         let fake = Fake::new(
             &["brew", "mise"],
@@ -824,7 +753,6 @@ mod tests {
                 ("brew tap", ""),
                 ("brew list --formula", ""),
                 ("brew list --cask", ""),
-                ("mise registry", ""),
                 ("mise ls --json --installed --global", "{}"),
             ],
         );
