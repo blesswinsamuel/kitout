@@ -333,6 +333,7 @@ pub(crate) mod fake {
     pub struct Fake {
         available: Vec<String>,
         output: HashMap<String, String>,
+        lines: HashMap<String, Vec<(bool, String)>>,
         calls: Mutex<Vec<String>>,
     }
 
@@ -346,6 +347,15 @@ pub(crate) mod fake {
                     .collect(),
                 ..Fake::default()
             }
+        }
+
+        /// Lines a `run` call streams to its callback, as stdout.
+        pub fn with_lines(mut self, program: &str, args: &[&str], lines: &[&str]) -> Fake {
+            self.lines.insert(
+                Fake::key(program, args),
+                lines.iter().map(|line| (false, line.to_string())).collect(),
+            );
+            self
         }
 
         fn key(program: &str, args: &[&str]) -> String {
@@ -377,10 +387,18 @@ pub(crate) mod fake {
             &self,
             program: &str,
             args: &[&str],
-            _on_line: &mut dyn FnMut(Line<'_>),
+            on_line: &mut dyn FnMut(Line<'_>),
         ) -> Result<()> {
             let key = Fake::key(program, args);
-            self.calls.lock().unwrap().push(key);
+            self.calls.lock().unwrap().push(key.clone());
+            if let Some(lines) = self.lines.get(&key) {
+                for (stderr, text) in lines {
+                    on_line(Line {
+                        stderr: *stderr,
+                        text,
+                    });
+                }
+            }
             Ok(())
         }
     }

@@ -28,6 +28,17 @@ pub struct Host {
     /// Template variables; win over profile variables.
     #[serde(default)]
     pub vars: Vars,
+    /// How this host maps to the repo's flake.
+    #[serde(default)]
+    pub nix: Option<NixHost>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct NixHost {
+    /// Output name under `darwinConfigurations` / `nixosConfigurations`.
+    /// Defaults to the host name in `loadout.yaml`.
+    #[serde(default)]
+    pub host: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -228,6 +239,11 @@ impl Config {
                     bail!("host {name:?} uses unknown profile {profile:?}");
                 }
             }
+            if let Some(nix) = &host.nix
+                && nix.host.as_deref().is_some_and(|h| h.trim().is_empty())
+            {
+                bail!("host {name:?}: nix.host must not be empty");
+            }
         }
         for (name, profile) in &config.profiles {
             validate_profile(name, profile)?;
@@ -361,6 +377,24 @@ mod tests {
         assert!(
             with_profile("macos: { defaultApps: { \"uti:public.html\": ~/Applications/Zen.app } }")
                 .is_ok()
+        );
+    }
+
+    #[test]
+    fn nix_host_names_may_not_be_empty() {
+        let err = Config::parse(
+            "version: 1\nhosts: { h: { profiles: [p], nix: { host: \"  \" } } }\nprofiles: { p: {} }",
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("nix.host must not be empty"),
+            "{err}"
+        );
+        assert!(
+            Config::parse(
+                "version: 1\nhosts: { h: { profiles: [p], nix: { host: mac } } }\nprofiles: { p: {} }"
+            )
+            .is_ok()
         );
     }
 

@@ -138,6 +138,33 @@ export interface NixStatus {
   flake: Flake | null;
 }
 
+export type ClosureChangeKind = "added" | "removed" | "changed";
+
+export interface ClosureChange {
+  name: string;
+  from: string | null;
+  to: string | null;
+  kind: ClosureChangeKind;
+  sizeDelta: string | null;
+}
+
+export interface NixSwitchPlan {
+  flavor: NixFlavor;
+  host: string;
+  flake: string;
+  current: string | null;
+  target: string;
+  upToDate: boolean;
+  currentGeneration: number | null;
+  nextGeneration: number | null;
+  sizeBefore: string | null;
+  sizeAfter: string | null;
+  changes: ClosureChange[];
+  warnings: string[];
+  fingerprint: string;
+  command: string;
+}
+
 export type NixAction = "collectGarbage" | "wipeGenerations";
 
 export type Maintenance =
@@ -328,6 +355,10 @@ export const api = {
   nixStatus: () => call<NixStatus>("nix_status"),
   runNix: (action: NixAction, onEvent: (event: ApplyEvent) => void) =>
     callStream<void>("run_nix", { action }, onEvent),
+  nixPlanSwitch: (onEvent: (event: ApplyEvent) => void) =>
+    callStream<NixSwitchPlan>("nix_plan_switch", {}, onEvent),
+  nixSwitch: (fingerprint: string, onEvent: (event: ApplyEvent) => void) =>
+    callStream<void>("nix_switch", { fingerprint }, onEvent),
   maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
   runMaintenance: (action: Maintenance, onEvent: (event: ApplyEvent) => void) =>
     callStream<MaintenanceOutcome>("run_maintenance", { action }, onEvent),

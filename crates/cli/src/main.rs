@@ -8,7 +8,7 @@ use clap::{Parser, Subcommand};
 use loadout_core::config::Mode;
 use loadout_core::macos::MacosKind;
 use loadout_core::maintenance::{Maintenance, MaintenanceOutcome};
-use loadout_core::nix::{NixAction, NixFlavor, NixStatus};
+use loadout_core::nix::{ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
 use loadout_core::packages::{PackageBackend, PackageKind};
 use loadout_core::{
     Action, ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Outcome, Plan, PlanItem,
@@ -100,6 +100,14 @@ enum NixCommand {
     },
     /// Delete every generation but the current one (`nix-env --delete-generations old`)
     WipeGenerations {
+        /// Do not ask for confirmation
+        #[arg(long, short)]
+        yes: bool,
+    },
+    /// Build the flake's system and show what switching would change
+    Plan,
+    /// Switch the machine to the system the repo's flake builds
+    Switch {
         /// Do not ask for confirmation
         #[arg(long, short)]
         yes: bool,
@@ -251,6 +259,57 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::SUCCESS);
             };
             let (action, yes) = match action {
+                NixCommand::Plan => {
+                    let plan = if cli.json {
+                        engine.nix_plan_switch(&mut |_| {})?
+                    } else {
+                        engine.nix_plan_switch(&mut print_event)?
+                    };
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&plan)?);
+                    } else {
+                        print_switch_plan(&plan);
+                    }
+                    return Ok(ExitCode::SUCCESS);
+                }
+                NixCommand::Switch { yes } => {
+                    let plan = if cli.json {
+                        engine.nix_plan_switch(&mut |_| {})?
+                    } else {
+                        engine.nix_plan_switch(&mut print_event)?
+                    };
+                    if plan.up_to_date {
+                        if cli.json {
+                            println!("{}", serde_json::to_string_pretty(&plan)?);
+                        } else {
+                            print_switch_plan(&plan);
+                        }
+                        return Ok(ExitCode::SUCCESS);
+                    }
+                    if cli.json {
+                        if !yes {
+                            bail!("refusing to switch without confirmation; pass --yes");
+                        }
+                        engine.nix_switch(&plan.fingerprint, &mut |_| {})?;
+                        println!("{}", serde_json::to_string_pretty(&engine.nix_status()?)?);
+                        return Ok(ExitCode::SUCCESS);
+                    }
+                    print_switch_plan(&plan);
+                    if !yes {
+                        if !std::io::stdin().is_terminal() {
+                            bail!("refusing to switch without confirmation; pass --yes");
+                        }
+                        let next = plan
+                            .next_generation
+                            .map(|n| format!("generation {n}"))
+                            .unwrap_or_else(|| "the new generation".into());
+                        if !confirm(&format!("Switch to {next}?"))? {
+                            return Ok(ExitCode::FAILURE);
+                        }
+                    }
+                    engine.nix_switch(&plan.fingerprint, &mut print_event)?;
+                    return Ok(ExitCode::SUCCESS);
+                }
                 NixCommand::Gc { yes } => (NixAction::CollectGarbage, yes),
                 NixCommand::WipeGenerations { yes } => (NixAction::WipeGenerations, yes),
             };
@@ -653,6 +712,75 @@ fn print_nix(status: &NixStatus) {
         println!("\n{} ({})", paint("1", "Flake inputs"), flake.inputs.len());
         for input in &flake.inputs {
             println!("  {:<28} {}", input.name, paint("2", &input.source));
+        }
+    }
+}
+
+fn print_switch_plan(plan: &SwitchPlan) {
+    println!(
+        "{} {} {}",
+        paint("1", "Nix switch"),
+        paint("2", "→"),
+        plan.flake
+    );
+    if let (Some(before), Some(after)) = (&plan.size_before, &plan.size_after) {
+        println!("  closure {before} → {after}");
+    }
+    if let (Some(current), Some(next)) = (plan.current_generation, plan.next_generation) {
+        println!("  generation {current} → {next}");
+    }
+    println!("  {}", paint("2", &plan.command));
+
+    if plan.up_to_date {
+        println!("\nAlready running the system this repo builds.");
+    } else if plan.changes.is_empty() {
+        println!("\nNo package changes in the closure.");
+    } else {
+        let added = plan
+            .changes
+            .iter()
+            .filter(|c| c.kind == ClosureChangeKind::Added)
+            .count();
+        let removed = plan
+            .changes
+            .iter()
+            .filter(|c| c.kind == ClosureChangeKind::Removed)
+            .count();
+        let changed = plan.changes.len() - added - removed;
+        println!(
+            "\n{} ({added} added, {changed} changed, {removed} removed)",
+            paint("1", "Closure changes")
+        );
+        for change in &plan.changes {
+            let (tag, code) = match change.kind {
+                ClosureChangeKind::Added => ("+ added  ", "32"),
+                ClosureChangeKind::Removed => ("- remove ", "31"),
+                ClosureChangeKind::Changed => ("~ change ", "33"),
+            };
+            let versions = match (&change.from, &change.to) {
+                (Some(from), Some(to)) => format!("{from} → {to}"),
+                (None, Some(to)) => to.clone(),
+                (Some(from), None) => from.clone(),
+                (None, None) => String::new(),
+            };
+            let delta = change
+                .size_delta
+                .as_deref()
+                .map(|d| paint(if d.starts_with('-') { "32" } else { "33" }, d))
+                .unwrap_or_default();
+            println!(
+                "{:<11} {:<28} {:<22} {delta}",
+                paint(code, tag),
+                change.name,
+                versions
+            );
+        }
+    }
+
+    if !plan.warnings.is_empty() {
+        println!("\n{}", paint("1", "Warnings"));
+        for warning in &plan.warnings {
+            println!("  {} {warning}", paint("33", "!"));
         }
     }
 }

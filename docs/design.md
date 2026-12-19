@@ -76,12 +76,20 @@ itself (`mise`, `mas`, `dockutil`, `utiluti`, `op`, `git`) are never pruned.
 Mise tools are matched by name, so a tool the config renames (say
 `github:can1357/oh-my-pi` to `oh-my-pi`) plans as a remove and a create; apply
 runs mise prunes before installs so the rename leaves the tool in place.
-Nix stays outside loadout: packages come from the repo's flake and are
-applied with nix-darwin, never declared here. The Nix page reads that state
-instead — version and flavor, the system generation and its closure size, the
-user profile's generations and packages, the flake's locked inputs — and runs
-only nix's own housekeeping: `nix store gc` and
-`nix-env --delete-generations old`. It never calls `darwin-rebuild`.
+Nix stays outside loadout's file and package plan: packages come from the
+repo's flake and are applied with nix-darwin or NixOS, never declared here.
+The Nix page reports that state — version and flavor, the system generation
+and its closure size, the user profile's generations and packages, the
+flake's locked inputs — and runs nix's own housekeeping: `nix store gc` and
+`nix-env --delete-generations old`. It can also switch to the system the
+flake builds, following the same plan → apply rule as everything else: it
+builds the flake's system without touching the running one, diffs the new
+closure against the current one with `nix store diff-closures`, and shows
+the package changes, warnings and size/generation delta first. The switch
+itself (`darwin-rebuild switch --flake <repo>#<host>` or `nixos-rebuild
+switch --flake <repo>#<host>`) only runs while the repo is unchanged since
+the preview; the flake output name defaults to the loadout host and can be
+overridden with `nix.host` on the host in `loadout.yaml`.
 
 Each backend also owns its own housekeeping, run on demand rather than
 planned: `brew doctor`, `brew cleanup --prune=all`, `mise prune` and
@@ -238,7 +246,7 @@ Machine-local state never goes in the repo:
 
 ## Config sketch
 
-Implemented today: `version`, `hosts`, `profiles.*.vars`,
+Implemented today: `version`, `hosts` (and `hosts.*.nix.host`), `profiles.*.vars`,
 `profiles.*.files`, `profiles.*.packages` (brew and mise) and
 `profiles.*.macos` (dock, default apps). `profiles.*.agents` is the target
 shape. See [examples/basic](../examples/basic/loadout.yaml).
@@ -312,7 +320,7 @@ reports on it and can bump its pin.
 | brew           | `brew tap/list` vs config   | `brew outdated` / bump config           | `brew install` / `uninstall` |
 | mas            | `mas list` vs config        | n/a                                     | `mas install`            |
 | macos          | `dockutil --list`, `defaults read`, `utiluti` | n/a                      | `dockutil`, `defaults write`, `utiluti` |
-| nix (read-only) | version, system generation, profile generations and packages, flake inputs | n/a                     | nix's housekeeping: `nix store gc`, `nix-env --delete-generations old` |
+| nix | version, system generation, profile generations and packages, flake inputs | n/a | housekeeping: `nix store gc`, `nix-env --delete-generations old`; switch: build flake, preview closure diff, `darwin-rebuild` / `nixos-rebuild switch` |
 
 The app's **Updates** screen lists everything outdated across backends, and
 updates selected items as one commit.
@@ -462,8 +470,8 @@ is set up (then: `APPLE_CERTIFICATE`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
 
 ## CLI
 
-Implemented: `use`, `hosts`, `plan`, `status`, `apply`, `nix`, `maintain`.
-Planned:
+Implemented: `use`, `hosts`, `plan`, `status`, `apply`, `nix` (status,
+gc, wipe-generations, plan, switch), `maintain`. Planned:
 
 ```text
 loadout init [--from <repo>]   clone/point at the repo, set host id
@@ -473,6 +481,8 @@ loadout status                 drift since last apply
 loadout nix                    nix status: version, generations, packages, flake inputs
 loadout nix gc                 nix store gc
 loadout nix wipe-generations   delete every user profile generation but the current one
+loadout nix plan               build the flake's system and show the closure diff
+loadout nix switch [--yes]     switch to it (previews first; refuses if the repo changed)
 loadout maintain <action>      brew-doctor, brew-cleanup, mise-prune, mise-cache-clear
 loadout adopt <path|harness>   pull existing on-disk config into the repo
 loadout lock update [models|skills|packages]
@@ -489,8 +499,8 @@ loadout proxy                  (optional)
    conflicts, steps, `init` flow, git sync. Goal: set up a fresh machine's
    dotfiles from the repo.
 2. **Packages**: mise, Homebrew and Mac App Store backends, `mise.lock`,
-   macOS dock and default apps, per-backend maintenance, and the read-only
-   Nix page. *(done)*
+   macOS dock and default apps, per-backend maintenance, and the Nix page
+   (status, housekeeping, previewed flake switch). *(done)*
 3. **Agents**: models.dev + lock, providers/roles, MCP, rules, skills,
    commands for claude-code, codex, opencode, pi.
 4. **Desktop app**: started alongside milestone 1 (overview, changes with

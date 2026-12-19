@@ -1,12 +1,20 @@
 import { createResource, createSignal, For, Show } from "solid-js";
-import { RefreshCcw, Snowflake } from "lucide-solid";
+import { ArrowUpCircle, RefreshCcw, Snowflake, TriangleAlert } from "lucide-solid";
 import { ApplyLogDialog, ApplyProgressBar, useApplyLog } from "../components/apply-log";
 import { EmptyState, PageHeader } from "../components/page";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardHeader } from "../components/ui/card";
 import { Dialog } from "../components/ui/dialog";
-import { api, errorMessage, type NixAction, type NixFlavor, type NixStatus } from "../lib/api";
+import {
+  api,
+  errorMessage,
+  type ClosureChangeKind,
+  type NixAction,
+  type NixFlavor,
+  type NixStatus,
+  type NixSwitchPlan,
+} from "../lib/api";
 
 const flavors: Record<NixFlavor, string> = {
   darwin: "nix-darwin",
@@ -40,6 +48,35 @@ function date(unix: number | null): string | null {
   });
 }
 
+const changeTones: Record<ClosureChangeKind, "success" | "danger" | "warning"> = {
+  added: "success",
+  removed: "danger",
+  changed: "warning",
+};
+
+const changeLabels: Record<ClosureChangeKind, string> = {
+  added: "added",
+  removed: "removed",
+  changed: "changed",
+};
+
+function changeVersions(from: string | null, to: string | null): string {
+  if (from && to) return `${from} → ${to}`;
+  if (to) return to;
+  if (from) return from;
+  return "size changed";
+}
+
+const changeOrder: ClosureChangeKind[] = ["added", "changed", "removed"];
+
+function countChanges(plan: NixSwitchPlan, kind: ClosureChangeKind): number {
+  return plan.changes.filter((c) => c.kind === kind).length;
+}
+
+function orderedChanges(plan: NixSwitchPlan) {
+  return changeOrder.flatMap((kind) => plan.changes.filter((c) => c.kind === kind));
+}
+
 function Stat(props: { label: string; children: string | number | null | undefined }) {
   return (
     <div>
@@ -54,7 +91,62 @@ export function NixView() {
   const [pending, setPending] = createSignal<NixAction | null>(null);
   const [running, setRunning] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [notice, setNotice] = createSignal<string | null>(null);
   const applyLog = useApplyLog();
+
+  const [switchOpen, setSwitchOpen] = createSignal(false);
+  const [switchPhase, setSwitchPhase] = createSignal<
+    "previewing" | "preview" | "switching" | "error"
+  >("previewing");
+  const [switchPlan, setSwitchPlan] = createSignal<NixSwitchPlan | null>(null);
+  const [switchError, setSwitchError] = createSignal<string | null>(null);
+  const switchLog = useApplyLog();
+  const switching = () => switchPhase() === "previewing" || switchPhase() === "switching";
+
+  const openSwitch = async () => {
+    setNotice(null);
+    setError(null);
+    setSwitchPlan(null);
+    setSwitchError(null);
+    setSwitchPhase("previewing");
+    setSwitchOpen(true);
+    switchLog.begin("Preview switch");
+    try {
+      const plan = await api.nixPlanSwitch(switchLog.onEvent);
+      setSwitchPlan(plan);
+      setSwitchPhase("preview");
+    } catch (e) {
+      setSwitchError(errorMessage(e));
+      setSwitchPhase("error");
+    }
+  };
+
+  const applySwitch = async () => {
+    const plan = switchPlan();
+    if (!plan) return;
+    setSwitchError(null);
+    setSwitchPhase("switching");
+    switchLog.begin("Switch system");
+    try {
+      await api.nixSwitch(plan.fingerprint, switchLog.onEvent);
+      setSwitchOpen(false);
+      switchLog.reset();
+      setNotice(
+        plan.nextGeneration == null
+          ? "Switched to the system the repo builds."
+          : `Switched to generation ${plan.nextGeneration}.`,
+      );
+      await refetch();
+    } catch (e) {
+      setSwitchError(errorMessage(e));
+      setSwitchPhase("error");
+    }
+  };
+
+  const closeSwitch = () => {
+    if (switchPhase() === "switching") return;
+    setSwitchOpen(false);
+  };
 
   const actionOf = (id: NixAction | null) => actions.find((a) => a.id === id);
   const system = () => status()?.system ?? null;
@@ -70,6 +162,7 @@ export function NixView() {
     setPending(null);
     setRunning(true);
     setError(null);
+    setNotice(null);
     applyLog.begin(actionOf(action)?.label ?? "Nix");
     try {
       await api.runNix(action, applyLog.onEvent);
@@ -110,6 +203,14 @@ export function NixView() {
           </Button>
         </div>
       </Show>
+      <Show when={notice()}>
+        <div class="flex items-center justify-between gap-4 border-b bg-success/10 px-4 py-2 text-xs text-success">
+          <span class="selectable">{notice()}</span>
+          <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
+            Dismiss
+          </Button>
+        </div>
+      </Show>
       <Show when={status.error}>
         {(err) => (
           <EmptyState icon={<Snowflake />} title="Could not read nix">
@@ -135,12 +236,22 @@ export function NixView() {
                   description={`Installed by ${flavors[s().flavor]} from the repo's flake; loadout reads it, it does not write it.`}
                 >
                   <div class="flex shrink-0 gap-1.5 max-sm:w-full max-sm:flex-wrap">
+                    <Show when={s().flavor !== "nix"}>
+                      <Button
+                        size="sm"
+                        disabled={running() || switching() || switchOpen()}
+                        onClick={openSwitch}
+                      >
+                        <ArrowUpCircle />
+                        Switch system
+                      </Button>
+                    </Show>
                     <For each={actions}>
                       {(a) => (
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={running()}
+                          disabled={running() || switching()}
                           onClick={() => setPending(a.id)}
                         >
                           {a.label}
@@ -294,11 +405,153 @@ export function NixView() {
         </div>
       </Dialog>
 
+      <Dialog open={switchOpen()} title="Switch system" onClose={closeSwitch}>
+        <Show when={switching()}>
+          <ApplyProgressBar
+            title={switchPhase() === "previewing" ? "Building" : "Switching"}
+            progress={switchLog.progress()}
+            onShowLog={() => switchLog.setOpen(true)}
+          />
+        </Show>
+        <div class="space-y-3 p-4 text-xs">
+          <Show when={switchPhase() === "previewing"}>
+            <p class="text-muted-foreground">
+              Building the system from the repo's flake and comparing it with the running one…
+            </p>
+          </Show>
+          <Show when={switchError()}>
+            <p class="selectable rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger">
+              {switchError()}
+            </p>
+          </Show>
+          <Show when={switchPlan()}>
+            {(plan) => (
+              <>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                  <span class="selectable font-mono">{plan().flake}</span>
+                  <Show
+                    when={
+                      plan().currentGeneration != null && plan().nextGeneration != null
+                    }
+                  >
+                    <span>
+                      generation {plan().currentGeneration} → {plan().nextGeneration}
+                    </span>
+                  </Show>
+                  <Show when={plan().sizeBefore && plan().sizeAfter}>
+                    <span>
+                      closure {plan().sizeBefore} → {plan().sizeAfter}
+                    </span>
+                  </Show>
+                </div>
+                <p class="selectable font-mono text-[11px] text-muted-foreground">
+                  {plan().command}
+                </p>
+                <Show when={plan().warnings.length > 0}>
+                  <div class="space-y-1 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-warning">
+                    <For each={plan().warnings}>
+                      {(warning) => (
+                        <div class="flex items-start gap-1.5">
+                          <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
+                          <span class="selectable">{warning}</span>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+                <Show
+                  when={plan().upToDate}
+                  fallback={
+                    <Show
+                      when={plan().changes.length > 0}
+                      fallback={
+                        <p class="text-muted-foreground">No package changes in the closure.</p>
+                      }
+                    >
+                      <div class="overflow-hidden rounded-md border">
+                        <div class="flex flex-wrap items-center gap-1.5 border-b bg-muted/40 px-2 py-1.5">
+                          <For each={changeOrder}>
+                            {(kind) => (
+                              <Show when={countChanges(plan(), kind) > 0}>
+                                <Badge tone={changeTones[kind]}>
+                                  {countChanges(plan(), kind)} {changeLabels[kind]}
+                                </Badge>
+                              </Show>
+                            )}
+                          </For>
+                        </div>
+                        <div class="max-h-56 divide-y overflow-auto">
+                          <For each={orderedChanges(plan())}>
+                            {(change) => (
+                              <div class="flex items-baseline gap-2 px-2 py-1">
+                                <div class="min-w-0 flex-1">
+                                  <span class="font-mono text-[12px]">{change.name}</span>
+                                  <span class="ml-2 text-muted-foreground">
+                                    {changeVersions(change.from, change.to)}
+                                  </span>
+                                </div>
+                                <Badge tone={changeTones[change.kind]}>
+                                  {changeLabels[change.kind]}
+                                </Badge>
+                                <span class="w-20 shrink-0 text-right font-mono text-[11px] tabular-nums text-muted-foreground">
+                                  {change.sizeDelta ?? ""}
+                                </span>
+                              </div>
+                            )}
+                          </For>
+                        </div>
+                      </div>
+                    </Show>
+                  }
+                >
+                  <p class="text-muted-foreground">
+                    Already running the system this repo builds.
+                  </p>
+                </Show>
+              </>
+            )}
+          </Show>
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <Show when={switchError() && switchLog.log().length > 0}>
+              <Button size="sm" variant="ghost" onClick={() => switchLog.setOpen(true)}>
+                Log
+              </Button>
+            </Show>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={switchPhase() === "switching"}
+              onClick={closeSwitch}
+            >
+              Close
+            </Button>
+            <Show when={switchPhase() === "error"}>
+              <Button size="sm" variant="outline" onClick={openSwitch}>
+                Preview again
+              </Button>
+            </Show>
+            <Show when={switchPhase() === "preview" && switchPlan() && !switchPlan()!.upToDate}>
+              <Button size="sm" onClick={applySwitch}>
+                {switchPlan()!.nextGeneration == null
+                  ? "Switch system"
+                  : `Switch to generation ${switchPlan()!.nextGeneration}`}
+              </Button>
+            </Show>
+          </div>
+        </div>
+      </Dialog>
+
       <ApplyLogDialog
         open={applyLog.open()}
         title={`${applyLog.progress()?.label ?? "Nix"} log`}
         lines={applyLog.log()}
         onClose={() => applyLog.setOpen(false)}
+      />
+      <ApplyLogDialog
+        open={switchLog.open()}
+        title={`${switchLog.progress()?.label ?? "Switch"} log`}
+        lines={switchLog.log()}
+        onClose={() => switchLog.setOpen(false)}
       />
     </div>
   );

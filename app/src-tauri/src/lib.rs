@@ -5,6 +5,7 @@ use anyhow::Context as _;
 use loadout_core::{
     ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Maintenance, MaintenanceInfo,
     MaintenanceOutcome, NixAction, NixStatus, Overview, PackageBackend, Plan, Resolution,
+    SwitchPlan,
 };
 use loadout_web::Server as WebServer;
 use serde::Serialize;
@@ -186,6 +187,29 @@ async fn run_nix(action: NixAction, on_event: Channel<ApplyEvent>) -> CmdResult<
     .await
 }
 
+/// Builds the flake's system and compares it with the running one.
+/// Changes nothing on the machine.
+#[tauri::command]
+async fn nix_plan_switch(on_event: Channel<ApplyEvent>) -> CmdResult<SwitchPlan> {
+    blocking(move || {
+        engine()?.nix_plan_switch(&mut |event| {
+            let _ = on_event.send(event);
+        })
+    })
+    .await
+}
+
+/// Switches to the system a preview built, if the repo has not changed.
+#[tauri::command]
+async fn nix_switch(fingerprint: String, on_event: Channel<ApplyEvent>) -> CmdResult<()> {
+    blocking(move || {
+        engine()?.nix_switch(&fingerprint, &mut |event| {
+            let _ = on_event.send(event);
+        })
+    })
+    .await
+}
+
 /// The housekeeping commands a package backend offers.
 #[tauri::command]
 async fn maintenance(backend: PackageBackend) -> CmdResult<Vec<MaintenanceInfo>> {
@@ -347,6 +371,8 @@ pub fn run() {
             apply_packages,
             nix_status,
             run_nix,
+            nix_plan_switch,
+            nix_switch,
             maintenance,
             run_maintenance,
             web_status,

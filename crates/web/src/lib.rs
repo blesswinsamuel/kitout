@@ -238,6 +238,14 @@ fn api(request: Request, path: &str, state: &State) {
         "run_nix" => with_body_stream::<NixArgs, (), _>(request, |args, on_event| {
             engine()?.run_nix(args.action, on_event)
         }),
+        "nix_plan_switch" => {
+            with_body_stream::<EmptyArgs, loadout_core::SwitchPlan, _>(request, |_, on_event| {
+                engine()?.nix_plan_switch(on_event)
+            })
+        }
+        "nix_switch" => with_body_stream::<SwitchArgs, (), _>(request, |args, on_event| {
+            engine()?.nix_switch(&args.fingerprint, on_event)
+        }),
         "run_maintenance" => {
             with_body_stream::<MaintainArgs, MaintenanceOutcome, _>(request, |args, on_event| {
                 engine()?.run_maintenance(args.action, on_event)
@@ -364,6 +372,14 @@ struct BackendArgs {
 #[derive(Deserialize)]
 struct NixArgs {
     action: NixAction,
+}
+
+#[derive(Deserialize)]
+struct EmptyArgs {}
+
+#[derive(Deserialize)]
+struct SwitchArgs {
+    fingerprint: String,
 }
 
 #[derive(Deserialize)]

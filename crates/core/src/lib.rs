@@ -30,7 +30,7 @@ pub use files::{Action, ApplyReport, Outcome, Plan, PlanItem, Resolution};
 pub use machine::{DEFAULT_WEB_PORT, Machine, Web};
 pub use macos::MacosItem;
 pub use maintenance::{Maintenance, MaintenanceInfo, MaintenanceOutcome};
-pub use nix::{NixAction, NixFlavor, NixStatus};
+pub use nix::{ClosureChange, ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
 pub use packages::{PackageBackend, PackageItem};
 pub use resolve::Resolved;
 pub use runner::{Command, Executor};
@@ -202,6 +202,45 @@ impl Engine {
         on_event: &mut dyn FnMut(ApplyEvent),
     ) -> Result<()> {
         nix::run(action, &self.system_ctx(), on_event)
+    }
+
+    /// The flake output name this host switches, from `nix.host` in the
+    /// config or the host name.
+    fn nix_host(&self) -> Option<String> {
+        self.config
+            .hosts
+            .get(&self.ctx.host)
+            .and_then(|host| host.nix.as_ref())
+            .and_then(|nix| nix.host.clone())
+    }
+
+    /// Builds the system the repo's flake describes and compares it with the
+    /// running one, streaming the build. Changes nothing.
+    pub fn nix_plan_switch(&self, on_event: &mut dyn FnMut(ApplyEvent)) -> Result<nix::SwitchPlan> {
+        nix::plan_switch(
+            &self.system_ctx(),
+            &self.ctx.repo,
+            &self.ctx.host,
+            self.nix_host().as_deref(),
+            on_event,
+        )
+    }
+
+    /// Switches to the flake's system. `fingerprint` is the one from the
+    /// preview; the switch refuses when the repo changed since then.
+    pub fn nix_switch(
+        &self,
+        fingerprint: &str,
+        on_event: &mut dyn FnMut(ApplyEvent),
+    ) -> Result<()> {
+        nix::switch_system(
+            &self.system_ctx(),
+            &self.ctx.repo,
+            &self.ctx.host,
+            self.nix_host().as_deref(),
+            fingerprint,
+            on_event,
+        )
     }
 
     /// The housekeeping actions a package backend offers.
