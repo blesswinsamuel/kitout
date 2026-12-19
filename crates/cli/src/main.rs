@@ -57,6 +57,8 @@ enum Command {
     },
     /// Show only what differs from the repo
     Status,
+    /// Show the agent harnesses and skills configured for this host
+    Agents,
     /// List the hosts defined in the repo
     Hosts,
     /// Set this machine's repo and host (stored in machine.yaml)
@@ -250,6 +252,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
+        Command::Agents => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            let info = engine.agents_info()?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&info)?);
+            } else {
+                print_agents(&info);
+            }
+            Ok(if info.blocked.is_some() {
+                ExitCode::from(2)
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
         Command::Apply {
             overwrite,
             yes,
@@ -365,6 +381,33 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 // report, not a failure.
                 MaintenanceOutcome::Reported => ExitCode::from(2),
             })
+        }
+    }
+}
+
+fn print_agents(info: &loadout_core::agents::AgentsInfo) {
+    println!("host: {}", info.host);
+    if info.active_harnesses.is_empty() {
+        println!("harnesses: none");
+    } else {
+        println!("harnesses:");
+        for harness in &info.active_harnesses {
+            println!("  {:<16} {}", harness.id, harness.skills_dir);
+        }
+    }
+    println!("source: {}", info.source);
+    if let Some(blocked) = &info.blocked {
+        println!("blocked: {blocked}");
+    }
+    if info.skills.is_empty() {
+        println!("skills: none");
+    } else {
+        println!("skills:");
+        for skill in &info.skills {
+            match &skill.description {
+                Some(description) => println!("  {:<30} {description}", skill.name),
+                None => println!("  {}", skill.name),
+            }
         }
     }
 }

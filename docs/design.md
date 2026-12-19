@@ -250,9 +250,10 @@ Machine-local state never goes in the repo:
 ## Config sketch
 
 Implemented today: `version`, `hosts` (and `hosts.*.nix.host`), `profiles.*.vars`,
-`profiles.*.files`, `profiles.*.packages` (brew and mise) and
-`profiles.*.macos` (dock, default apps). `profiles.*.agents` is the target
-shape. See [examples/basic](../examples/basic/loadout.yaml).
+`profiles.*.files`, `profiles.*.packages` (brew and mise),
+`profiles.*.macos` (dock, default apps) and `profiles.*.agents` (harnesses
+and skills). The rest of the agents sketch is the target shape. See
+[examples/basic](../examples/basic/loadout.yaml).
 
 ```yaml
 version: 1
@@ -282,7 +283,16 @@ profiles:
         "uti:public.html": /Applications/Visual Studio Code.app
         "scheme:https": /Applications/Safari.app
     agents:
-      harnesses: [claude-code, codex, opencode, pi]
+      harnesses:
+        claude-code: {}
+        codex: { skillsDir: ~/.codex/skills }   # overrides the built-in default
+        opencode: {}
+        pi: {}
+        custom: { skillsDir: ~/.custom/skills } # unknown harnesses need a directory
+      skills:
+        source: agents/skills                  # repo-relative; the default
+        include: [grilling]                    # empty = every skill
+        exclude: [rex]
       providers:
         anthropic: { key: keychain://loadout/anthropic }
       models: { main: anthropic/claude-opus-5-5, fast: anthropic/claude-haiku-5-5 }

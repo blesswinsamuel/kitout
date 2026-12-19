@@ -68,6 +68,53 @@ export type ApplyEvent =
   | { type: "step"; index: number; text: string; command: boolean }
   | { type: "output"; stderr: boolean; text: string };
 
+export interface Harness {
+  /** Where the harness reads skills from; empty for the built-in default. */
+  skillsDir?: string;
+}
+
+export interface Skills {
+  /** Repo-relative source directory; empty for `agents/skills`. */
+  source?: string;
+  include?: string[];
+  exclude?: string[];
+}
+
+export interface Agents {
+  harnesses?: Record<string, Harness>;
+  skills?: Skills;
+}
+
+export interface SkillInfo {
+  name: string;
+  description: string | null;
+}
+
+export interface ProfileAgents {
+  profile: string;
+  agents: Agents;
+}
+
+export interface KnownHarness {
+  id: string;
+  defaultSkillsDir: string;
+}
+
+export interface ActiveHarness {
+  id: string;
+  skillsDir: string;
+}
+
+export interface AgentsInfo {
+  host: string;
+  profiles: ProfileAgents[];
+  knownHarnesses: KnownHarness[];
+  source: string;
+  skills: SkillInfo[];
+  activeHarnesses: ActiveHarness[];
+  blocked: string | null;
+}
+
 export interface HostSummary {
   name: string;
   profiles: string[];
@@ -354,6 +401,8 @@ export const api = {
   setMachine: (repo: string, host: string) => call<void>("set_machine", { repo, host }),
   overview: () => call<Overview>("overview"),
   plan: () => call<Plan>("plan"),
+  agentsInfo: () => call<AgentsInfo>("agents_info"),
+  saveAgents: (profile: string, agents: Agents) => call<void>("save_agents", { profile, agents }),
   apply: (resolutions: Record<string, Resolution>, onEvent: (event: ApplyEvent) => void) =>
     callStream<ApplyReport>("apply", { resolutions }, onEvent),
   applyPackages: (backend: PackageBackend, onEvent: (event: ApplyEvent) => void) =>

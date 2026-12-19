@@ -342,6 +342,24 @@ fn compute(resolved: &Resolved, state: &State, ctx: &FilesContext) -> Result<Vec
         });
     }
 
+    if let Some(reason) = &resolved.agents.blocked {
+        out.push(Computed {
+            item: PlanItem {
+                id: "agents:skills".into(),
+                target: resolved.agents.source.clone(),
+                source: None,
+                mode: None,
+                profile: None,
+                action: Action::Blocked,
+                reason: Some(reason.clone()),
+                diff: None,
+                can_adopt: false,
+            },
+            desired: None,
+            file: None,
+        });
+    }
+
     for (path, entry) in &state.files {
         if seen.contains(path) {
             continue;
@@ -835,6 +853,88 @@ mod tests {
         let r = e.apply(&[(".config/nvim", Resolution::Overwrite)]);
         assert_eq!(r.count(Outcome::Applied), 1, "{:?}", r.results);
         assert_eq!(e.action(".config/nvim"), Action::Ok);
+    }
+
+    fn skills_cfg(skills: &str) -> String {
+        format!(
+            "version: 1\nhosts: {{ h: {{ profiles: [p] }} }}\nprofiles:\n  p:\n    agents:\n      harnesses: {{ claude-code: {{}}, opencode: {{ skillsDir: ~/custom/skills }} }}\n      skills: {skills}\n"
+        )
+    }
+
+    #[test]
+    fn skills_are_linked_per_harness_and_removed_when_disabled() {
+        let e = Env::new(
+            &skills_cfg("{ source: home/agents/skills }"),
+            &[
+                (
+                    "home/agents/skills/alpha/SKILL.md",
+                    "---\ndescription: A\n---\n",
+                ),
+                (
+                    "home/agents/skills/beta/SKILL.md",
+                    "---\ndescription: B\n---\n",
+                ),
+            ],
+        );
+        let plan = e.plan();
+        assert_eq!(plan.count(Action::Create), 4, "{:?}", plan.items);
+        e.apply(&[]);
+        assert_eq!(
+            fs::read_link(e.home.join(".claude/skills/alpha")).unwrap(),
+            e.repo.join("home/agents/skills/alpha")
+        );
+        assert_eq!(
+            fs::read_link(e.home.join("custom/skills/beta")).unwrap(),
+            e.repo.join("home/agents/skills/beta")
+        );
+        assert_eq!(e.action(".claude/skills/alpha"), Action::Ok);
+
+        // Excluding a skill removes it from every harness that had it.
+        fs::write(
+            e.repo.join("loadout.yaml"),
+            skills_cfg("{ source: home/agents/skills, exclude: [beta] }"),
+        )
+        .unwrap();
+        assert_eq!(e.action(".claude/skills/beta"), Action::Remove);
+        assert_eq!(e.action(".claude/skills/alpha"), Action::Ok);
+        e.apply(&[]);
+        assert!(fs::symlink_metadata(e.home.join(".claude/skills/beta")).is_err());
+        assert!(fs::symlink_metadata(e.home.join("custom/skills/beta")).is_err());
+    }
+
+    #[test]
+    fn a_missing_skills_source_is_blocked_in_the_plan() {
+        let e = Env::new(&skills_cfg("{ source: home/agents/skills }"), &[]);
+        let plan = e.plan();
+        let blocked = plan
+            .items
+            .iter()
+            .find(|i| i.id == "agents:skills")
+            .expect("blocked item");
+        assert_eq!(blocked.action, Action::Blocked);
+        assert!(blocked.reason.as_ref().unwrap().contains("does not exist"));
+        e.apply(&[]);
+    }
+
+    #[test]
+    fn an_unmanaged_skill_directory_is_a_conflict() {
+        let e = Env::new(
+            &skills_cfg("{ source: home/agents/skills }"),
+            &[("home/agents/skills/alpha/SKILL.md", "x")],
+        );
+        fs::create_dir_all(e.home.join(".claude/skills/alpha")).unwrap();
+        assert_eq!(e.action(".claude/skills/alpha"), Action::Conflict);
+        let r = e.apply(&[(".claude/skills/alpha", Resolution::Overwrite)]);
+        assert_eq!(r.count(Outcome::Applied), 2, "{:?}", r.results);
+        assert_eq!(e.action(".claude/skills/alpha"), Action::Ok);
+        // The backed-up directory is gone from the target, not deleted.
+        let backup = PathBuf::from(r.backup_dir.unwrap()).join(
+            e.home
+                .join(".claude/skills/alpha")
+                .strip_prefix("/")
+                .unwrap(),
+        );
+        assert!(backup.is_dir());
     }
 
     fn mise_cfg(extra: &str) -> String {

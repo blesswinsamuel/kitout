@@ -223,6 +223,11 @@ fn api(request: Request, path: &str, state: &State) {
         }
         "overview" => reply(request, engine().and_then(|engine| engine.overview())),
         "plan" => reply(request, engine().and_then(|engine| engine.plan())),
+        "agents_info" => reply(request, engine().and_then(|engine| engine.agents_info())),
+        "save_agents" => with_body::<SaveAgentsArgs, _>(request, |args| {
+            engine()?.save_agents(&args.profile, &args.agents)?;
+            Ok(())
+        }),
         "nix_status" => reply(request, engine().and_then(|engine| engine.nix_status())),
         "maintenance" => with_body::<BackendArgs, _>(request, |args| {
             Ok(json!(engine()?.maintenance(args.backend)))
@@ -356,6 +361,12 @@ struct CloneArgs {
 #[derive(Deserialize)]
 struct RepoArgs {
     repo: String,
+}
+
+#[derive(Deserialize)]
+struct SaveAgentsArgs {
+    profile: String,
+    agents: loadout_core::config::Agents,
 }
 
 #[derive(Deserialize)]

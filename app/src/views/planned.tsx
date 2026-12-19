@@ -1,14 +1,9 @@
-import { Bot, KeyRound, Server } from "lucide-solid";
+import { KeyRound, Server } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { EmptyState, PageHeader } from "../components/page";
 import { Badge } from "../components/ui/badge";
 
 const planned: Record<string, { title: string; icon: () => JSX.Element; body: string }> = {
-  agents: {
-    title: "AI agents",
-    icon: () => <Bot />,
-    body: "Configure Claude Code, Codex, OpenCode and Pi from one place: providers and models from models.dev, MCP servers, rules, skills and commands.",
-  },
   secrets: {
     title: "Secrets",
     icon: () => <KeyRound />,

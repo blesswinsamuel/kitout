@@ -210,6 +210,18 @@ async fn nix_switch(fingerprint: String, on_event: Channel<ApplyEvent>) -> CmdRe
     .await
 }
 
+/// Harnesses, skill sources and skills configured for this host.
+#[tauri::command]
+async fn agents_info() -> CmdResult<loadout_core::agents::AgentsInfo> {
+    blocking(|| engine()?.agents_info()).await
+}
+
+/// Writes one profile's agents config back to loadout.yaml.
+#[tauri::command]
+async fn save_agents(profile: String, agents: loadout_core::config::Agents) -> CmdResult<()> {
+    blocking(move || engine()?.save_agents(&profile, &agents)).await
+}
+
 /// The housekeeping commands a package backend offers.
 #[tauri::command]
 async fn maintenance(backend: PackageBackend) -> CmdResult<Vec<MaintenanceInfo>> {
@@ -373,6 +385,8 @@ pub fn run() {
             run_nix,
             nix_plan_switch,
             nix_switch,
+            agents_info,
+            save_agents,
             maintenance,
             run_maintenance,
             web_status,

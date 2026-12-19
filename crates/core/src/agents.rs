@@ -1,0 +1,393 @@
+//! The agents layer: harness skill directories and the skills in the repo.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, anyhow};
+use serde::{Deserialize, Serialize};
+
+use crate::config::{Agents, CONFIG_FILE, Config, Skills, validate_profile};
+
+/// Built-in harnesses and the directory each reads skills from.
+pub const KNOWN_HARNESSES: [(&str, &str); 4] = [
+    ("claude-code", "~/.claude/skills"),
+    ("codex", "~/.codex/skills"),
+    ("opencode", "~/.config/opencode/skills"),
+    ("pi", "~/.pi/agent/skills"),
+];
+
+/// Where skills live in the repo when `agents.skills.source` is not set.
+pub const DEFAULT_SKILLS_SOURCE: &str = "agents/skills";
+
+pub fn default_skills_dir(harness: &str) -> Option<&'static str> {
+    KNOWN_HARNESSES
+        .iter()
+        .find(|(id, _)| *id == harness)
+        .map(|(_, dir)| *dir)
+}
+
+pub fn harness_skills_dir(harness: &str, settings: &crate::config::Harness) -> Option<String> {
+    settings
+        .skills_dir
+        .clone()
+        .or_else(|| default_skills_dir(harness).map(str::to_string))
+}
+
+pub fn skills_source(skills: &Skills) -> String {
+    skills
+        .source
+        .clone()
+        .unwrap_or_else(|| DEFAULT_SKILLS_SOURCE.to_string())
+}
+
+/// Merges one profile's agents config into the accumulated one. Later
+/// profiles win for scalar fields; include/exclude lists accumulate.
+pub fn merge(into: &mut Agents, from: &Agents) {
+    for (id, settings) in &from.harnesses {
+        let entry = into.harnesses.entry(id.clone()).or_default();
+        if settings.skills_dir.is_some() {
+            entry.skills_dir = settings.skills_dir.clone();
+        }
+    }
+    if let Some(skills) = &from.skills {
+        let target = into.skills.get_or_insert_with(Skills::default);
+        if skills.source.is_some() {
+            target.source = skills.source.clone();
+        }
+        extend_unique(&mut target.include, &skills.include);
+        extend_unique(&mut target.exclude, &skills.exclude);
+    }
+}
+
+fn extend_unique(into: &mut Vec<String>, items: &[String]) {
+    for item in items {
+        if !into.contains(item) {
+            into.push(item.clone());
+        }
+    }
+}
+
+/// A skill directory in the repo: `<source>/<name>/SKILL.md`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillInfo {
+    /// Directory name, which is also the link target's name.
+    pub name: String,
+    /// The `description` from `SKILL.md` frontmatter, when present.
+    pub description: Option<String>,
+}
+
+/// Lists `<source_dir>/<name>/SKILL.md` skills sorted by name. Returns `None`
+/// when `source_dir` does not exist.
+pub fn scan_skills(source_dir: &Path) -> Result<Option<Vec<SkillInfo>>> {
+    let read = match fs::read_dir(source_dir) {
+        Ok(read) => read,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(e).with_context(|| format!("agents: read {}", source_dir.display()));
+        }
+    };
+    let mut skills = Vec::new();
+    for entry in read {
+        let entry = entry.with_context(|| format!("agents: read {}", source_dir.display()))?;
+        let path = entry.path();
+        if !path.is_dir() || !path.join("SKILL.md").is_file() {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        skills.push(SkillInfo {
+            description: skill_description(&path.join("SKILL.md")),
+            name,
+        });
+    }
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Some(skills))
+}
+
+/// Reads `name` and `description` from the YAML frontmatter of a `SKILL.md`.
+fn skill_description(path: &Path) -> Option<String> {
+    let text = fs::read_to_string(path).ok()?;
+    let rest = text.strip_prefix("---")?;
+    let end = rest.find("\n---")?;
+    let frontmatter = rest[..end].trim_start_matches(['\r', '\n']);
+    #[derive(Deserialize)]
+    struct Frontmatter {
+        description: Option<String>,
+    }
+    let parsed: Frontmatter = serde_yaml_ng::from_str(frontmatter).ok()?;
+    parsed
+        .description
+        .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|d| !d.is_empty())
+}
+
+/// Applies `include` / `exclude` to the skills found in `source`. Returns the
+/// selected names, or a message when a listed skill is not there.
+pub fn select_skills(
+    available: &[SkillInfo],
+    skills: &Skills,
+    source: &str,
+) -> std::result::Result<Vec<String>, String> {
+    let names: BTreeSet<&str> = available.iter().map(|s| s.name.as_str()).collect();
+    for (label, list) in [("include", &skills.include), ("exclude", &skills.exclude)] {
+        if let Some(missing) = list.iter().find(|s| !names.contains(s.as_str())) {
+            return Err(format!(
+                "agents: skills.{label} lists {missing:?}, but {source}/{missing}/SKILL.md does not exist"
+            ));
+        }
+    }
+    let selected = available
+        .iter()
+        .filter(|s| {
+            (skills.include.is_empty() || skills.include.contains(&s.name))
+                && !skills.exclude.contains(&s.name)
+        })
+        .map(|s| s.name.clone())
+        .collect();
+    Ok(selected)
+}
+
+/// Writes one profile's `agents` config back to `loadout.yaml`, keeping
+/// comments and formatting everywhere else.
+pub fn save_agents(repo: &Path, profile: &str, agents: &Agents) -> Result<()> {
+    let path = repo.join(CONFIG_FILE);
+    let text =
+        fs::read_to_string(&path).with_context(|| format!("config: read {}", path.display()))?;
+    let mut config =
+        Config::parse(&text).with_context(|| format!("config: parse {}", path.display()))?;
+    let target = config
+        .profiles
+        .get_mut(profile)
+        .ok_or_else(|| anyhow!("profile {profile:?} is not defined in {}", path.display()))?;
+    target.agents = agents.clone();
+    validate_profile(profile, target)?;
+
+    let doc: yaml_edit::YamlFile = text
+        .parse()
+        .map_err(|e| anyhow!("config: parse {}: {e}", path.display()))?;
+    let profiles = doc
+        .document()
+        .and_then(|d| d.as_mapping())
+        .and_then(|root| root.get_mapping("profiles"))
+        .ok_or_else(|| anyhow!("config: {} has no profiles mapping", path.display()))?;
+    let profile_map = profiles
+        .get_mapping(profile)
+        .ok_or_else(|| anyhow!("config: profile {profile:?} is not a mapping"))?;
+    if agents.is_empty() {
+        profile_map.remove("agents");
+    } else {
+        let yaml = serde_yaml_ng::to_string(agents)?;
+        let value = yaml_edit::YamlValue::parse_raw(&yaml)
+            .map_err(|e| anyhow!("config: encode agents: {e}"))?;
+        profile_map.set("agents", value);
+    }
+    let updated = doc.to_string();
+    Config::parse(&updated).context("config: edited loadout.yaml does not parse")?;
+    let tmp = path.with_extension("yaml.loadout-tmp");
+    fs::write(&tmp, updated).with_context(|| format!("config: write {}", tmp.display()))?;
+    fs::rename(&tmp, &path).with_context(|| format!("config: write {}", path.display()))?;
+    Ok(())
+}
+
+/// Everything the UI needs to show and edit the agents layer for this host.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentsInfo {
+    pub host: String,
+    /// The host's profiles in order, each with its own `agents` config.
+    pub profiles: Vec<ProfileAgents>,
+    /// Harnesses loadout knows the skills directory of.
+    pub known_harnesses: Vec<KnownHarness>,
+    /// Effective skills source in the repo, relative to the repo.
+    pub source: String,
+    /// Every skill directory found in `source`.
+    pub skills: Vec<SkillInfo>,
+    /// Harnesses enabled across the host's profiles and where they read skills.
+    pub active_harnesses: Vec<ActiveHarness>,
+    /// Why skills cannot be planned, when something is wrong.
+    pub blocked: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileAgents {
+    pub profile: String,
+    pub agents: Agents,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownHarness {
+    pub id: String,
+    pub default_skills_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveHarness {
+    pub id: String,
+    pub skills_dir: String,
+}
+
+/// Resolves a harness's skills directory against `home`.
+pub fn expand_skills_dir(
+    harness: &str,
+    settings: &crate::config::Harness,
+    home: &Path,
+) -> Option<PathBuf> {
+    harness_skills_dir(harness, settings).map(|dir| crate::paths::expand(&dir, home))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Harness;
+
+    #[test]
+    fn frontmatter_description_is_flattened() {
+        let tmp = tempfile::tempdir().unwrap();
+        let md = tmp.path().join("SKILL.md");
+        fs::write(
+            &md,
+            "---\nname: demo\ndescription: |\n  Does a thing\n  on two lines.\n---\n# Demo\n",
+        )
+        .unwrap();
+        assert_eq!(
+            skill_description(&md).as_deref(),
+            Some("Does a thing on two lines.")
+        );
+    }
+
+    #[test]
+    fn scan_and_select_skills() {
+        let tmp = tempfile::tempdir().unwrap();
+        for name in ["a", "b", "c"] {
+            let dir = tmp.path().join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("SKILL.md"),
+                format!("---\ndescription: {name}\n---\n"),
+            )
+            .unwrap();
+        }
+        fs::create_dir_all(tmp.path().join("no-skill")).unwrap();
+
+        let found = scan_skills(tmp.path()).unwrap().unwrap();
+        let names: Vec<_> = found.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["a", "b", "c"]);
+
+        let skills = Skills {
+            source: None,
+            include: vec!["a".into(), "c".into()],
+            exclude: vec!["c".into()],
+        };
+        assert_eq!(
+            select_skills(&found, &skills, "s").unwrap(),
+            vec!["a".to_string()]
+        );
+        let missing = select_skills(
+            &found,
+            &Skills {
+                include: vec!["nope".into()],
+                ..Skills::default()
+            },
+            "s",
+        )
+        .unwrap_err();
+        assert!(missing.contains("nope"), "{missing}");
+    }
+
+    #[test]
+    fn merge_lets_later_profiles_override_and_extends_lists() {
+        let mut into = Agents::default();
+        merge(
+            &mut into,
+            &Agents {
+                harnesses: [(
+                    "claude-code".to_string(),
+                    Harness {
+                        skills_dir: Some("~/one".into()),
+                    },
+                )]
+                .into(),
+                skills: Some(Skills {
+                    source: Some("a".into()),
+                    include: vec!["x".into()],
+                    exclude: vec![],
+                }),
+            },
+        );
+        merge(
+            &mut into,
+            &Agents {
+                harnesses: [
+                    ("claude-code".to_string(), Harness::default()),
+                    ("codex".to_string(), Harness::default()),
+                ]
+                .into(),
+                skills: Some(Skills {
+                    source: Some("b".into()),
+                    include: vec!["y".into()],
+                    exclude: vec!["z".into()],
+                }),
+            },
+        );
+        assert_eq!(
+            into.harnesses["claude-code"].skills_dir.as_deref(),
+            Some("~/one")
+        );
+        assert!(into.harnesses.contains_key("codex"));
+        let skills = into.skills.unwrap();
+        assert_eq!(skills.source.as_deref(), Some("b"));
+        assert_eq!(skills.include, ["x", "y"]);
+        assert_eq!(skills.exclude, ["z"]);
+    }
+
+    #[test]
+    fn save_agents_keeps_comments_and_round_trips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let text = "# top comment\nversion: 1\nhosts: { h: { profiles: [p] } }\nprofiles:\n  p:\n    # keep me\n    files: {}\n";
+        fs::write(tmp.path().join(CONFIG_FILE), text).unwrap();
+        let agents = Agents {
+            harnesses: [
+                ("claude-code".to_string(), Harness::default()),
+                (
+                    "opencode".to_string(),
+                    Harness {
+                        skills_dir: Some("~/custom/skills".into()),
+                    },
+                ),
+            ]
+            .into(),
+            skills: Some(Skills {
+                source: Some("home/agents/skills".into()),
+                include: vec!["grilling".into()],
+                exclude: vec![],
+            }),
+        };
+        save_agents(tmp.path(), "p", &agents).unwrap();
+        let saved = fs::read_to_string(tmp.path().join(CONFIG_FILE)).unwrap();
+        assert!(saved.contains("# top comment"), "{saved}");
+        assert!(saved.contains("# keep me"), "{saved}");
+        let parsed = Config::load(tmp.path()).unwrap();
+        let p = &parsed.profiles["p"].agents;
+        assert!(p.harnesses.contains_key("claude-code"));
+        assert_eq!(
+            p.harnesses["opencode"].skills_dir.as_deref(),
+            Some("~/custom/skills")
+        );
+        assert_eq!(
+            p.skills.as_ref().unwrap().source.as_deref(),
+            Some("home/agents/skills")
+        );
+        assert_eq!(p.skills.as_ref().unwrap().include, ["grilling"]);
+
+        save_agents(tmp.path(), "p", &Agents::default()).unwrap();
+        let saved = fs::read_to_string(tmp.path().join(CONFIG_FILE)).unwrap();
+        assert!(!saved.contains("agents:"), "{saved}");
+        assert!(saved.contains("# keep me"), "{saved}");
+    }
+}

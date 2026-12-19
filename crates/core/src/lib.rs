@@ -1,5 +1,6 @@
 //! loadout core: shared by the CLI and the desktop app.
 
+pub mod agents;
 pub mod auth;
 pub mod config;
 pub mod events;
@@ -255,6 +256,59 @@ impl Engine {
         on_event: &mut dyn FnMut(ApplyEvent),
     ) -> Result<maintenance::MaintenanceOutcome> {
         maintenance::run(action, &self.system_ctx(), on_event)
+    }
+
+    /// Harnesses, skill sources and skills configured for this host.
+    pub fn agents_info(&self) -> Result<agents::AgentsInfo> {
+        let resolved = self.resolve()?;
+        let host = self
+            .config
+            .hosts
+            .get(&self.ctx.host)
+            .ok_or_else(|| anyhow!("unknown host {:?}", self.ctx.host))?;
+        let profiles = host
+            .profiles
+            .iter()
+            .filter_map(|name| {
+                self.config
+                    .profiles
+                    .get(name)
+                    .map(|profile| agents::ProfileAgents {
+                        profile: name.clone(),
+                        agents: profile.agents.clone(),
+                    })
+            })
+            .collect();
+        let source_dir = self.ctx.repo.join(&resolved.agents.source);
+        let skills = agents::scan_skills(&source_dir)?.unwrap_or_default();
+        Ok(agents::AgentsInfo {
+            host: self.ctx.host.clone(),
+            profiles,
+            known_harnesses: agents::KNOWN_HARNESSES
+                .iter()
+                .map(|(id, dir)| agents::KnownHarness {
+                    id: id.to_string(),
+                    default_skills_dir: dir.to_string(),
+                })
+                .collect(),
+            source: resolved.agents.source.clone(),
+            skills,
+            active_harnesses: resolved
+                .agents
+                .harnesses
+                .iter()
+                .map(|h| agents::ActiveHarness {
+                    id: h.id.clone(),
+                    skills_dir: h.skills_dir.clone(),
+                })
+                .collect(),
+            blocked: resolved.agents.blocked.clone(),
+        })
+    }
+
+    /// Writes one profile's agents config back to `loadout.yaml`.
+    pub fn save_agents(&self, profile: &str, agents: &config::Agents) -> Result<()> {
+        agents::save_agents(&self.ctx.repo, profile, agents)
     }
 
     pub fn overview(&self) -> Result<Overview> {

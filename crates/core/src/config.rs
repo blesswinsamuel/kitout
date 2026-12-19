@@ -52,6 +52,49 @@ pub struct Profile {
     pub packages: Packages,
     #[serde(default)]
     pub macos: Macos,
+    #[serde(default)]
+    pub agents: Agents,
+}
+
+/// AI coding agent configuration: harnesses to configure and the skills they
+/// receive.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct Agents {
+    /// Harness id → settings. A known harness without `skillsDir` uses its
+    /// built-in directory; any other name needs an explicit `skillsDir`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub harnesses: BTreeMap<String, Harness>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Skills>,
+}
+
+impl Agents {
+    pub fn is_empty(&self) -> bool {
+        self.harnesses.is_empty() && self.skills.is_none()
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Harness {
+    /// Where this harness reads skills from; overrides the adapter's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Skills {
+    /// Directory in the repo holding `<name>/SKILL.md`; defaults to
+    /// `agents/skills`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Skills to include; empty means every skill in `source`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub include: Vec<String>,
+    /// Skills to leave out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude: Vec<String>,
 }
 
 /// Homebrew and mise packages.
@@ -252,7 +295,7 @@ impl Config {
     }
 }
 
-fn validate_profile(name: &str, profile: &Profile) -> Result<()> {
+pub(crate) fn validate_profile(name: &str, profile: &Profile) -> Result<()> {
     for (target, entry) in &profile.files {
         if entry.spec().mode == Mode::Generated {
             bail!("profile {name:?}: {target}: mode generated is implied by packages.mise");
@@ -275,6 +318,8 @@ fn validate_profile(name: &str, profile: &Profile) -> Result<()> {
         }
     }
 
+    validate_agents(name, &profile.agents)?;
+
     if let Some(dock) = &profile.macos.dock {
         validate_dock(name, dock)?;
     }
@@ -290,6 +335,70 @@ fn validate_profile(name: &str, profile: &Profile) -> Result<()> {
             );
         }
         check_app_path(name, &format!("macos.defaultApps.{key}"), app)?;
+    }
+    Ok(())
+}
+
+fn validate_agents(profile: &str, agents: &Agents) -> Result<()> {
+    for (harness, settings) in &agents.harnesses {
+        if harness.trim().is_empty() {
+            bail!("profile {profile:?}: agents.harnesses has an empty harness name");
+        }
+        match &settings.skills_dir {
+            Some(dir) => {
+                if dir.trim().is_empty() {
+                    bail!(
+                        "profile {profile:?}: agents.harnesses.{harness}: skillsDir must not be empty"
+                    );
+                }
+                if !(dir.starts_with('/') || dir.starts_with("~/")) {
+                    bail!(
+                        "profile {profile:?}: agents.harnesses.{harness}: skillsDir {dir:?} must be absolute or start with ~/"
+                    );
+                }
+            }
+            None if crate::agents::default_skills_dir(harness).is_none() => {
+                let known: Vec<_> = crate::agents::KNOWN_HARNESSES
+                    .iter()
+                    .map(|(id, _)| *id)
+                    .collect();
+                bail!(
+                    "profile {profile:?}: agents.harnesses.{harness}: unknown harness (known: {}); set skillsDir",
+                    known.join(", ")
+                );
+            }
+            None => {}
+        }
+    }
+    if let Some(skills) = &agents.skills {
+        if let Some(source) = &skills.source {
+            let p = Path::new(source);
+            if source.trim().is_empty() {
+                bail!("profile {profile:?}: agents.skills.source must not be empty");
+            }
+            if p.is_absolute()
+                || p.components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                bail!(
+                    "profile {profile:?}: agents.skills.source {source:?} must be relative to the repo"
+                );
+            }
+        }
+        for (label, list) in [("include", &skills.include), ("exclude", &skills.exclude)] {
+            for skill in list {
+                if skill.is_empty()
+                    || skill == "."
+                    || skill == ".."
+                    || skill.contains('/')
+                    || skill.contains('\\')
+                {
+                    bail!(
+                        "profile {profile:?}: agents.skills.{label} contains an invalid skill name {skill:?}"
+                    );
+                }
+            }
+        }
     }
     Ok(())
 }

@@ -12,6 +12,7 @@ import {
   type PackageBackend,
   type Resolution,
 } from "./lib/api";
+import { AgentsView } from "./views/agents";
 import { ChangesView } from "./views/changes";
 import { FilesView } from "./views/files";
 import { LoginView } from "./views/login";
@@ -176,8 +177,15 @@ export default function App() {
                     <Match when={view() === "nix"}>
                       <NixView />
                     </Match>
-                    <Match when={["agents", "secrets", "machines"].includes(view())}>
-                      <PlannedView id={view() as "agents" | "secrets" | "machines"} />
+                    <Match when={view() === "agents"}>
+                      <AgentsView
+                        onSaved={async () => {
+                          await refetch();
+                        }}
+                      />
+                    </Match>
+                    <Match when={["secrets", "machines"].includes(view())}>
+                      <PlannedView id={view() as "secrets" | "machines"} />
                     </Match>
                   </Switch>
                 </Show>
