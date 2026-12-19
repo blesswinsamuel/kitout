@@ -14,6 +14,7 @@ use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Mise, Packages};
+use crate::events::ApplyEvent;
 use crate::files::{Action, ApplyResult, Outcome};
 use crate::runner::SystemContext;
 
@@ -517,16 +518,14 @@ fn command_name(it: &PackageItem) -> String {
     }
 }
 
-/// What a package apply is doing, streamed as it runs.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase", tag = "type")]
-pub enum ApplyEvent {
-    /// How many commands the apply will run.
-    Steps { total: usize },
-    /// A command starts; `command` is what ran, as typed.
-    Step { index: usize, command: String },
-    /// One line of a command's output.
-    Output { stderr: bool, text: String },
+/// What the user sees this backend called.
+fn stage_label(backend: Option<PackageBackend>) -> &'static str {
+    match backend {
+        Some(PackageBackend::Brew) => "Homebrew",
+        Some(PackageBackend::Mas) => "Mac App Store",
+        Some(PackageBackend::Mise) => "mise",
+        None => "Packages",
+    }
 }
 
 /// Applies package changes, or only those of `backend` when one is given.
@@ -581,7 +580,10 @@ pub fn apply(
         .iter()
         .filter(|(kind, action, ..)| items.iter().any(|i| i.kind == *kind && i.action == *action))
         .count();
-    on_event(ApplyEvent::Steps { total });
+    on_event(ApplyEvent::Stage {
+        label: stage_label(backend).to_string(),
+        total,
+    });
     let mut index = 0;
     for (kind, action, program, prefix) in batches {
         let group = group(kind, action);
@@ -594,7 +596,8 @@ pub fn apply(
         index += 1;
         on_event(ApplyEvent::Step {
             index,
-            command: format!("{program} {}", args.join(" ")),
+            text: format!("{program} {}", args.join(" ")),
+            command: true,
         });
         let outcome = ctx.exec.run(program, &args, &mut |line| {
             on_event(ApplyEvent::Output {
@@ -1011,16 +1014,28 @@ mod tests {
         );
         let mut steps = Vec::new();
         let mut total = 0;
+        let mut label = String::new();
         let mut commands = Vec::new();
         apply(&desired, &ctx(&fake), None, &mut |event| match event {
-            ApplyEvent::Steps { total: n } => total = n,
-            ApplyEvent::Step { index, command } => {
+            ApplyEvent::Stage {
+                label: stage,
+                total: n,
+            } => {
+                label = stage;
+                total = n;
+            }
+            ApplyEvent::Step {
+                index,
+                text,
+                command: _,
+            } => {
                 steps.push(index);
-                commands.push(command);
+                commands.push(text);
             }
             ApplyEvent::Output { .. } => {}
         })
         .unwrap();
+        assert_eq!(label, "Packages");
         assert_eq!(total, 2);
         assert_eq!(steps, [1, 2]);
         assert_eq!(commands, ["brew install jq rg", "mise install bun@latest"]);

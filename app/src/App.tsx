@@ -23,7 +23,6 @@ export default function App() {
       return { overview, plan };
     },
   );
-  const [applyError, setApplyError] = createSignal<string | null>(null);
 
   const actions = () => {
     const plan = data()?.plan;
@@ -33,16 +32,14 @@ export default function App() {
   const pending = () => actions().filter((a) => a !== "ok").length;
   const conflicts = () => actions().filter((a) => a === "conflict").length;
 
-  const apply = async (resolutions: Record<string, Resolution>) => {
-    setApplyError(null);
-    try {
-      const report = await api.apply(resolutions);
-      await refetch();
-      return report;
-    } catch (e) {
-      setApplyError(errorMessage(e));
-      return undefined;
-    }
+  /** Applies the plan; the view streams the progress and reports the failures. */
+  const apply = async (
+    resolutions: Record<string, Resolution>,
+    onEvent: (event: ApplyEvent) => void,
+  ) => {
+    const report = await api.apply(resolutions, onEvent);
+    await refetch();
+    return report;
   };
 
   const saved = async () => {
@@ -85,9 +82,6 @@ export default function App() {
                 </EmptyState>
               }
             >
-              <Show when={applyError()}>
-                <div class="selectable border-b bg-danger/10 px-4 py-2 text-xs text-danger">{applyError()}</div>
-              </Show>
               <Switch>
                 <Match when={view() === "overview"}>
                   <OverviewView overview={data()?.overview} plan={data()?.plan} go={setView} />

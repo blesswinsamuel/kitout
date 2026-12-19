@@ -7,6 +7,7 @@ use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
 
 use crate::config::{Dock, DockEntry, Macos};
+use crate::events::ApplyEvent;
 use crate::files::{Action, ApplyResult, Outcome, diff};
 use crate::paths;
 use crate::runner::SystemContext;
@@ -286,10 +287,55 @@ fn basename(path: &str) -> String {
         .unwrap_or_else(|| path.to_string())
 }
 
-pub fn apply(macos: &Macos, ctx: &SystemContext) -> Result<Vec<ApplyResult>> {
+/// One line for the apply log: the command, or what loadout itself is doing.
+fn describe(it: &MacosItem, macos: &Macos, home: &Path) -> (String, bool) {
+    match it.kind {
+        MacosKind::DefaultApp => {
+            let key = it.id.trim_start_matches("defaultApp:");
+            let app = macos
+                .default_apps
+                .get(key)
+                .map(String::as_str)
+                .unwrap_or("");
+            let app = basename(&app_path(app, home));
+            (format!("set {} to open {app}", it.target), false)
+        }
+        MacosKind::DockSetting => {
+            let key = it.id.trim_start_matches("dock:");
+            let value = macos
+                .dock
+                .as_ref()
+                .and_then(|d| d.settings.get(key))
+                .and_then(|v| setting_value(v).ok());
+            match value {
+                Some((want, kind)) => (
+                    format!("defaults write com.apple.dock {key} {} {want}", kind.flag()),
+                    true,
+                ),
+                None => (format!("write dock setting {key}"), false),
+            }
+        }
+        MacosKind::Dock => ("replace the dock".into(), false),
+    }
+}
+
+pub fn apply(
+    macos: &Macos,
+    ctx: &SystemContext,
+    on_event: &mut dyn FnMut(ApplyEvent),
+) -> Result<Vec<ApplyResult>> {
     let items = plan(macos, ctx)?;
     let mut results = Vec::new();
     let mut dock_changed = false;
+
+    let restart = items
+        .iter()
+        .any(|i| i.action == Action::Update && i.kind != MacosKind::DefaultApp);
+    on_event(ApplyEvent::Stage {
+        label: "macOS".into(),
+        total: items.iter().filter(|i| i.action == Action::Update).count() + usize::from(restart),
+    });
+    let mut index = 0;
 
     for it in &items {
         let run = || -> Result<()> {
@@ -345,6 +391,13 @@ pub fn apply(macos: &Macos, ctx: &SystemContext) -> Result<Vec<ApplyResult>> {
         if it.kind != MacosKind::DefaultApp {
             dock_changed = true;
         }
+        index += 1;
+        let (text, command) = describe(it, macos, ctx.home);
+        on_event(ApplyEvent::Step {
+            index,
+            text,
+            command,
+        });
         match run() {
             Ok(()) => results.push(ApplyResult {
                 id: it.id.clone(),
@@ -352,22 +405,40 @@ pub fn apply(macos: &Macos, ctx: &SystemContext) -> Result<Vec<ApplyResult>> {
                 outcome: Outcome::Applied,
                 message: it.reason.clone(),
             }),
-            Err(e) => results.push(ApplyResult {
-                id: it.id.clone(),
-                target: it.target.clone(),
-                outcome: Outcome::Failed,
-                message: Some(format!("{e:#}")),
-            }),
+            Err(e) => {
+                on_event(ApplyEvent::Output {
+                    stderr: true,
+                    text: format!("{e:#}"),
+                });
+                results.push(ApplyResult {
+                    id: it.id.clone(),
+                    target: it.target.clone(),
+                    outcome: Outcome::Failed,
+                    message: Some(format!("{e:#}")),
+                });
+            }
         }
     }
 
-    if dock_changed && let Err(e) = ctx.exec.run("killall", &["Dock"], &mut |_| {}) {
-        results.push(ApplyResult {
-            id: "dock:restart".into(),
-            target: "Dock restart".into(),
-            outcome: Outcome::Failed,
-            message: Some(format!("{e:#}")),
+    if dock_changed {
+        index += 1;
+        on_event(ApplyEvent::Step {
+            index,
+            text: "killall Dock".into(),
+            command: true,
         });
+        if let Err(e) = ctx.exec.run("killall", &["Dock"], &mut |_| {}) {
+            on_event(ApplyEvent::Output {
+                stderr: true,
+                text: format!("{e:#}"),
+            });
+            results.push(ApplyResult {
+                id: "dock:restart".into(),
+                target: "Dock restart".into(),
+                outcome: Outcome::Failed,
+                message: Some(format!("{e:#}")),
+            });
+        }
     }
     Ok(results)
 }
@@ -523,7 +594,7 @@ mod tests {
         }
         let m = macos("dock:\n  entries:\n    - path: /Applications/Safari.app\n");
         let fake = Fake::new(&["dockutil"], &[("dockutil --list", "")]);
-        let results = apply(&m, &ctx(&fake)).unwrap();
+        let results = apply(&m, &ctx(&fake), &mut |_| {}).unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].outcome, Outcome::Applied);
         assert_eq!(

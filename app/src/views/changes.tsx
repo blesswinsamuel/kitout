@@ -1,10 +1,19 @@
 import { CheckCircle2, RotateCw } from "lucide-solid";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { ActionBadge, ActionIcon } from "../components/action";
+import { ApplyLogDialog, ApplyProgressBar, useApplyLog } from "../components/apply-log";
 import { DiffView } from "../components/diff-view";
 import { EmptyState, PageHeader } from "../components/page";
 import { Button } from "../components/ui/button";
-import type { Action, ApplyReport, Mode, Plan, Resolution } from "../lib/api";
+import {
+  errorMessage,
+  type Action,
+  type ApplyEvent,
+  type ApplyReport,
+  type Mode,
+  type Plan,
+  type Resolution,
+} from "../lib/api";
 import { cn } from "../lib/cn";
 
 const order: Action[] = ["conflict", "create", "update", "remove", "blocked"];
@@ -91,12 +100,17 @@ export function ChangesView(props: {
   plan: Plan | undefined;
   loading: boolean;
   onRefresh: () => void;
-  onApply: (r: Record<string, Resolution>) => Promise<ApplyReport | undefined>;
+  onApply: (
+    r: Record<string, Resolution>,
+    onEvent: (event: ApplyEvent) => void,
+  ) => Promise<ApplyReport | undefined>;
 }) {
   const [selected, setSelected] = createSignal<string | null>(null);
   const [resolutions, setResolutions] = createSignal<Record<string, Resolution>>({});
   const [applying, setApplying] = createSignal(false);
   const [report, setReport] = createSignal<ApplyReport | null>(null);
+  const [error, setError] = createSignal<string | null>(null);
+  const applyLog = useApplyLog();
 
   const pending = createMemo(() =>
     changesOf(props.plan)
@@ -116,12 +130,18 @@ export function ChangesView(props: {
 
   const apply = async () => {
     setApplying(true);
+    setError(null);
+    setReport(null);
+    applyLog.begin("changes");
     try {
-      const r = await props.onApply(resolutions());
+      const r = await props.onApply(resolutions(), applyLog.onEvent);
       if (r) {
         setReport(r);
         setResolutions({});
       }
+    } catch (e) {
+      applyLog.push({ kind: "error", text: errorMessage(e) });
+      setError(errorMessage(e));
     } finally {
       setApplying(false);
     }
@@ -138,6 +158,14 @@ export function ChangesView(props: {
         </Button>
       </PageHeader>
 
+      <Show when={applying()}>
+        <ApplyProgressBar
+          title="Applying"
+          progress={applyLog.progress()}
+          onShowLog={() => applyLog.setOpen(true)}
+        />
+      </Show>
+
       <Show when={report()}>
         {(r) => (
           <div class="flex items-center justify-between gap-4 border-b bg-success/10 px-4 py-2 text-xs">
@@ -147,11 +175,25 @@ export function ChangesView(props: {
               {r().results.filter((x) => x.outcome === "failed").length}.
               {r().backupDir && <span class="text-muted-foreground"> Backups in {r().backupDir}</span>}
             </span>
-            <Button variant="ghost" size="sm" onClick={() => setReport(null)}>
-              Dismiss
-            </Button>
+            <div class="flex items-center gap-2">
+              <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
+                Log
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setReport(null)}>
+                Dismiss
+              </Button>
+            </div>
           </div>
         )}
+      </Show>
+
+      <Show when={error()}>
+        <div class="flex items-center justify-between gap-4 border-b bg-danger/10 px-4 py-2 text-xs text-danger">
+          <span class="selectable">{error()}</span>
+          <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
+            Log
+          </Button>
+        </div>
       </Show>
 
       <Show
@@ -292,6 +334,12 @@ export function ChangesView(props: {
           </div>
         </div>
       </Show>
+      <ApplyLogDialog
+        open={applyLog.open()}
+        title="Apply log"
+        lines={applyLog.log()}
+        onClose={() => applyLog.setOpen(false)}
+      />
     </div>
   );
 }

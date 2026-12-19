@@ -1,6 +1,7 @@
 //! loadout core: shared by the CLI and the desktop app.
 
 pub mod config;
+pub mod events;
 pub mod files;
 pub mod machine;
 pub mod macos;
@@ -21,10 +22,11 @@ use anyhow::{Result, anyhow};
 use serde::Serialize;
 
 pub use config::Config;
+pub use events::ApplyEvent;
 pub use files::{Action, ApplyReport, Outcome, Plan, PlanItem, Resolution};
 pub use machine::Machine;
 pub use macos::MacosItem;
-pub use packages::{ApplyEvent, PackageBackend, PackageItem};
+pub use packages::{PackageBackend, PackageItem};
 pub use resolve::Resolved;
 pub use runner::{Command, Executor};
 
@@ -141,16 +143,24 @@ impl Engine {
     /// Applies files, then packages, then macOS — so a generated config exists
     /// before the tool that reads it runs, and the Dock restarts last.
     pub fn apply(&self, resolutions: &BTreeMap<String, Resolution>) -> Result<ApplyReport> {
+        self.apply_with(resolutions, &mut |_| {})
+    }
+
+    /// Same as [`Engine::apply`], streaming progress as it runs.
+    pub fn apply_with(
+        &self,
+        resolutions: &BTreeMap<String, Resolution>,
+        on_event: &mut dyn FnMut(ApplyEvent),
+    ) -> Result<ApplyReport> {
         let resolved = self.resolve()?;
-        let mut report = files::apply(&resolved, &self.files_ctx(), resolutions)?;
+        let mut report = files::apply(&resolved, &self.files_ctx(), resolutions, on_event)?;
         let ctx = self.system_ctx();
-        report.results.extend(packages::apply(
-            &resolved.packages,
-            &ctx,
-            None,
-            &mut |_| {},
-        )?);
-        report.results.extend(macos::apply(&resolved.macos, &ctx)?);
+        report
+            .results
+            .extend(packages::apply(&resolved.packages, &ctx, None, on_event)?);
+        report
+            .results
+            .extend(macos::apply(&resolved.macos, &ctx, on_event)?);
         Ok(report)
     }
 
@@ -164,7 +174,7 @@ impl Engine {
     pub fn apply_packages_with(
         &self,
         backend: Option<PackageBackend>,
-        on_event: &mut dyn FnMut(packages::ApplyEvent),
+        on_event: &mut dyn FnMut(ApplyEvent),
     ) -> Result<ApplyReport> {
         let resolved = self.resolve()?;
         Ok(ApplyReport {

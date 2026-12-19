@@ -60,10 +60,10 @@ export interface ApplyReport {
   backupDir: string | null;
 }
 
-/** What a package apply is doing, streamed while it runs. */
+/** What an apply is doing, streamed while it runs. */
 export type ApplyEvent =
-  | { type: "steps"; total: number }
-  | { type: "step"; index: number; command: string }
+  | { type: "stage"; label: string; total: number }
+  | { type: "step"; index: number; text: string; command: boolean }
   | { type: "output"; stderr: boolean; text: string };
 
 export interface HostSummary {
@@ -100,8 +100,11 @@ export const api = {
   setMachine: (repo: string, host: string) => invoke<void>("set_machine", { repo, host }),
   overview: () => invoke<Overview>("overview"),
   plan: () => invoke<Plan>("plan"),
-  apply: (resolutions: Record<string, Resolution>) =>
-    invoke<ApplyReport>("apply", { resolutions }),
+  apply: (resolutions: Record<string, Resolution>, onEvent: (event: ApplyEvent) => void) => {
+    const channel = new Channel<ApplyEvent>();
+    channel.onmessage = onEvent;
+    return invoke<ApplyReport>("apply", { resolutions, onEvent: channel });
+  },
   applyPackages: (backend: PackageBackend, onEvent: (event: ApplyEvent) => void) => {
     const channel = new Channel<ApplyEvent>();
     channel.onmessage = onEvent;

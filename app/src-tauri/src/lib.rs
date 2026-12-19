@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
-use loadout_core::packages::ApplyEvent;
 use loadout_core::{
-    ApplyReport, Config, Context, Engine, Machine, Overview, PackageBackend, Plan, Resolution,
+    ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Overview, PackageBackend, Plan,
+    Resolution,
 };
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -136,9 +136,18 @@ async fn plan() -> CmdResult<Plan> {
     blocking(|| engine()?.plan()).await
 }
 
+/// Applies the plan, streaming progress as it runs.
 #[tauri::command]
-async fn apply(resolutions: BTreeMap<String, Resolution>) -> CmdResult<ApplyReport> {
-    blocking(move || engine()?.apply(&resolutions)).await
+async fn apply(
+    resolutions: BTreeMap<String, Resolution>,
+    on_event: Channel<ApplyEvent>,
+) -> CmdResult<ApplyReport> {
+    blocking(move || {
+        engine()?.apply_with(&resolutions, &mut |event| {
+            let _ = on_event.send(event);
+        })
+    })
+    .await
 }
 
 /// Applies only one backend's package changes, streaming progress as it runs.

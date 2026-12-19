@@ -16,6 +16,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Mode;
+use crate::events::ApplyEvent;
 use crate::paths;
 use crate::resolve::{Resolved, ResolvedFile};
 use crate::secrets::Secrets;
@@ -377,6 +378,41 @@ fn compute(resolved: &Resolved, state: &State, ctx: &FilesContext) -> Result<Vec
     Ok(out)
 }
 
+/// Whether applying this item touches the disk at all.
+fn does_work(c: &Computed, resolutions: &BTreeMap<String, Resolution>) -> bool {
+    match c.item.action {
+        Action::Create | Action::Update | Action::Remove => true,
+        Action::Conflict => matches!(
+            resolutions.get(&c.item.id),
+            Some(Resolution::Overwrite | Resolution::Adopt)
+        ),
+        Action::Ok | Action::Blocked => false,
+    }
+}
+
+/// One line for the apply log: what happens to this target.
+fn describe(c: &Computed, resolution: Option<Resolution>) -> String {
+    let target = &c.item.target;
+    match c.item.action {
+        Action::Remove => format!("remove {target}"),
+        Action::Conflict => match resolution {
+            Some(Resolution::Overwrite) => format!("back up and overwrite {target}"),
+            Some(Resolution::Adopt) => format!("adopt {target}"),
+            Some(Resolution::Skip) | None => format!("skip {target}"),
+        },
+        _ => {
+            let verb = match c.item.mode {
+                Some(Mode::Link) => "link",
+                Some(Mode::Copy) => "copy",
+                Some(Mode::Template) => "render",
+                Some(Mode::Generated) => "write",
+                None => "write",
+            };
+            format!("{verb} {target}")
+        }
+    }
+}
+
 fn conflict_reason(entry: Option<&Entry>, disk: &Disk) -> String {
     match entry {
         Some(_) => format!("changed since last apply ({})", disk.describe()),
@@ -404,6 +440,7 @@ pub fn apply(
     resolved: &Resolved,
     ctx: &FilesContext,
     resolutions: &BTreeMap<String, Resolution>,
+    on_event: &mut dyn FnMut(ApplyEvent),
 ) -> Result<ApplyReport> {
     let mut state = State::load(ctx.state_dir)?;
     let computed = compute(resolved, &state, ctx)?;
@@ -414,10 +451,27 @@ pub fn apply(
     let backup_root = ctx.state_dir.join("backups").join(stamp.to_string());
     let mut report = ApplyReport::default();
 
+    on_event(ApplyEvent::Stage {
+        label: "Files".into(),
+        total: computed
+            .iter()
+            .filter(|c| does_work(c, resolutions))
+            .count(),
+    });
+    let mut index = 0;
+
     for c in computed {
         let item = &c.item;
         let path = PathBuf::from(&item.id);
         let resolution = resolutions.get(&item.id).copied();
+        if does_work(&c, resolutions) {
+            index += 1;
+            on_event(ApplyEvent::Step {
+                index,
+                text: describe(&c, resolution),
+                command: false,
+            });
+        }
         let result = (|| -> Result<Outcome> {
             match item.action {
                 Action::Ok => {
@@ -482,7 +536,13 @@ pub fn apply(
         })();
         let (outcome, message) = match result {
             Ok(o) => (o, None),
-            Err(e) => (Outcome::Failed, Some(format!("{e:#}"))),
+            Err(e) => {
+                on_event(ApplyEvent::Output {
+                    stderr: true,
+                    text: format!("{e:#}"),
+                });
+                (Outcome::Failed, Some(format!("{e:#}")))
+            }
         };
         report.results.push(ApplyResult {
             id: item.id.clone(),
@@ -643,7 +703,7 @@ mod tests {
                 .iter()
                 .map(|(t, r)| (self.home.join(t).display().to_string(), *r))
                 .collect();
-            apply(&self.resolved(), &self.ctx(), &res).unwrap()
+            apply(&self.resolved(), &self.ctx(), &res, &mut |_| {}).unwrap()
         }
 
         fn action(&self, target: &str) -> Action {
