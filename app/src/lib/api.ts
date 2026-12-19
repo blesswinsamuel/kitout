@@ -100,9 +100,19 @@ export interface KnownHarness {
   defaultSkillsDir: string;
 }
 
+export type HarnessEntryState = "managed" | "conflict" | "unmanaged";
+
+export interface HarnessEntry {
+  name: string;
+  /** What sits on disk, e.g. "directory" or "symlink to ~/.skills-manager/…". */
+  kind: string;
+  state: HarnessEntryState;
+}
+
 export interface ActiveHarness {
   id: string;
   skillsDir: string;
+  entries: HarnessEntry[];
 }
 
 export interface AgentsInfo {

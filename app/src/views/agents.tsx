@@ -9,11 +9,21 @@ import {
   errorMessage,
   type Agents,
   type Harness,
+  type HarnessEntryState,
   type Skills,
 } from "../lib/api";
 import { cn } from "../lib/cn";
 
 const DEFAULT_SOURCE = "agents/skills";
+
+const entryMeta: Record<
+  HarnessEntryState,
+  { label: string; tone: "success" | "conflict" | "warning" }
+> = {
+  managed: { label: "Managed", tone: "success" },
+  conflict: { label: "Conflict", tone: "conflict" },
+  unmanaged: { label: "Unmanaged", tone: "warning" },
+};
 
 function clone(agents: Agents | undefined): Agents {
   return JSON.parse(JSON.stringify(agents ?? {})) as Agents;
@@ -127,6 +137,13 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
       return { ...d, skills };
     });
 
+  const conflicts = () =>
+    (info()?.activeHarnesses ?? []).flatMap((h) =>
+      h.entries
+        .filter((entry) => entry.state === "conflict")
+        .map((entry) => `${h.id}/${entry.name}`),
+    );
+
   const include = () => draft().skills?.include ?? [];
   const exclude = () => draft().skills?.exclude ?? [];
   const isSelected = (name: string) =>
@@ -230,6 +247,17 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                     <span class="selectable">{blocked()}</span>
                   </div>
                 )}
+              </Show>
+
+              <Show when={conflicts().length > 0}>
+                <div class="flex items-start gap-2 rounded-md border border-conflict/40 bg-conflict/10 px-3 py-2 text-xs text-conflict">
+                  <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
+                  <span class="selectable">
+                    Already on disk, not managed by loadout: {conflicts().join(", ")}. Applying
+                    will ask you to overwrite, adopt or skip each one in Changes; nothing is
+                    replaced automatically.
+                  </span>
+                </div>
               </Show>
 
               <Show when={profiles().length > 1}>
@@ -455,14 +483,45 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                     <div class="divide-y">
                       <For each={data().activeHarnesses}>
                         {(h) => (
-                          <div class="flex items-center gap-3 px-4 py-1.5 text-[12px]">
-                            <span class="w-44 shrink-0 font-mono">{h.id}</span>
-                            <span class="selectable min-w-0 flex-1 truncate font-mono text-muted-foreground">
-                              {h.skillsDir}
-                            </span>
+                          <div class="px-4 py-2">
+                            <div class="flex items-center gap-3 text-[12px]">
+                              <span class="w-44 shrink-0 font-mono">{h.id}</span>
+                              <span class="selectable min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                                {h.skillsDir}
+                              </span>
+                            </div>
+                            <Show
+                              when={h.entries.length > 0}
+                              fallback={
+                                <div class="pt-1 pl-4 text-[11px] text-muted-foreground">
+                                  Directory is empty.
+                                </div>
+                              }
+                            >
+                              <div class="mt-1.5 space-y-1 pl-4">
+                                <For each={h.entries}>
+                                  {(entry) => (
+                                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                                      <span class="w-44 truncate font-mono">{entry.name}</span>
+                                      <Badge tone={entryMeta[entry.state].tone}>
+                                        {entryMeta[entry.state].label}
+                                      </Badge>
+                                      <span class="min-w-0 flex-1 truncate text-muted-foreground">
+                                        {entry.kind}
+                                      </span>
+                                    </div>
+                                  )}
+                                </For>
+                              </div>
+                            </Show>
                           </div>
                         )}
                       </For>
+                    </div>
+                    <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
+                      Unmanaged entries were not created by loadout and are left alone. Entries
+                      already on disk where the repo wants a skill are conflicts; Changes asks
+                      before replacing them.
                     </div>
                   </Show>
                 </Card>

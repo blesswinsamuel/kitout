@@ -281,6 +281,22 @@ impl Engine {
             .collect();
         let source_dir = self.ctx.repo.join(&resolved.agents.source);
         let skills = agents::scan_skills(&source_dir)?.unwrap_or_default();
+        let state = state::State::load(&self.ctx.state_dir)?;
+        let mut active_harnesses = Vec::new();
+        for harness in &resolved.agents.harnesses {
+            let entries = agents::scan_harness_entries(
+                &harness.path,
+                &self.ctx.home,
+                &source_dir,
+                &resolved.agents.skills,
+                &state,
+            )?;
+            active_harnesses.push(agents::ActiveHarness {
+                id: harness.id.clone(),
+                skills_dir: harness.skills_dir.clone(),
+                entries,
+            });
+        }
         Ok(agents::AgentsInfo {
             host: self.ctx.host.clone(),
             profiles,
@@ -293,15 +309,7 @@ impl Engine {
                 .collect(),
             source: resolved.agents.source.clone(),
             skills,
-            active_harnesses: resolved
-                .agents
-                .harnesses
-                .iter()
-                .map(|h| agents::ActiveHarness {
-                    id: h.id.clone(),
-                    skills_dir: h.skills_dir.clone(),
-                })
-                .collect(),
+            active_harnesses,
             blocked: resolved.agents.blocked.clone(),
         })
     }

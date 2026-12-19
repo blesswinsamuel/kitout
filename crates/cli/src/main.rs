@@ -393,6 +393,14 @@ fn print_agents(info: &loadout_core::agents::AgentsInfo) {
         println!("harnesses:");
         for harness in &info.active_harnesses {
             println!("  {:<16} {}", harness.id, harness.skills_dir);
+            for entry in &harness.entries {
+                let state = match entry.state {
+                    loadout_core::agents::HarnessEntryState::Managed => "managed",
+                    loadout_core::agents::HarnessEntryState::Conflict => "conflict",
+                    loadout_core::agents::HarnessEntryState::Unmanaged => "unmanaged",
+                };
+                println!("    {state:<9} {:<30} {}", entry.name, entry.kind);
+            }
         }
     }
     println!("source: {}", info.source);

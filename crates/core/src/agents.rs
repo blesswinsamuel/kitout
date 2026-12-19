@@ -8,6 +8,8 @@ use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Agents, CONFIG_FILE, Config, Skills, validate_profile};
+use crate::paths;
+use crate::state::{Entry, State, sha256};
 
 /// Built-in harnesses and the directory each reads skills from.
 pub const KNOWN_HARNESSES: [(&str, &str); 4] = [
@@ -230,6 +232,88 @@ pub struct KnownHarness {
 pub struct ActiveHarness {
     pub id: String,
     pub skills_dir: String,
+    /// What is in the skills directory, marked managed or not.
+    pub entries: Vec<HarnessEntry>,
+}
+
+/// Whether loadout owns an entry inside a harness's skills directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HarnessEntryState {
+    /// Loadout already left the desired link here (or recorded managing it).
+    Managed,
+    /// Something else is here and the repo wants a skill with this name.
+    Conflict,
+    /// Something loadout does not manage is here, and the repo does not want it.
+    Unmanaged,
+}
+
+/// One entry inside a harness's skills directory.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HarnessEntry {
+    pub name: String,
+    /// What sits on disk, e.g. "directory" or "symlink to ~/.skills-manager/…".
+    pub kind: String,
+    pub state: HarnessEntryState,
+}
+
+/// Lists a harness's skills directory and marks entries loadout does not own.
+pub fn scan_harness_entries(
+    dir: &Path,
+    home: &Path,
+    source_dir: &Path,
+    selected: &[String],
+    state: &State,
+) -> Result<Vec<HarnessEntry>> {
+    let read = match fs::read_dir(dir) {
+        Ok(read) => read,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e).with_context(|| format!("agents: read {}", dir.display())),
+    };
+    let mut entries = Vec::new();
+    for entry in read {
+        let entry = entry.with_context(|| format!("agents: read {}", dir.display()))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path)
+            .with_context(|| format!("agents: stat {}", path.display()))?;
+        let ft = meta.file_type();
+        let (kind, link_target) = if ft.is_symlink() {
+            let to = fs::read_link(&path)
+                .with_context(|| format!("agents: read link {}", path.display()))?;
+            let shown = paths::display(&to, home);
+            (format!("symlink to {shown}"), Some(to))
+        } else if ft.is_dir() {
+            ("directory".to_string(), None)
+        } else if ft.is_file() {
+            ("file".to_string(), None)
+        } else {
+            ("special file".to_string(), None)
+        };
+        let wanted = selected.iter().any(|skill| skill == &name);
+        let desired = source_dir.join(&name);
+        let is_desired_link = wanted && link_target.as_deref() == Some(desired.as_path());
+        let managed_match = match state.files.get(&path) {
+            Some(Entry::Link { to }) => link_target.as_deref() == Some(to.as_path()),
+            Some(Entry::Content { sha256: hash }) if ft.is_file() => {
+                let bytes =
+                    fs::read(&path).with_context(|| format!("agents: read {}", path.display()))?;
+                sha256(&bytes) == *hash
+            }
+            Some(Entry::Content { .. }) | None => false,
+        };
+        let state = if is_desired_link || managed_match {
+            HarnessEntryState::Managed
+        } else if wanted {
+            HarnessEntryState::Conflict
+        } else {
+            HarnessEntryState::Unmanaged
+        };
+        entries.push(HarnessEntry { name, kind, state });
+    }
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(entries)
 }
 
 /// Resolves a harness's skills directory against `home`.
@@ -389,5 +473,66 @@ mod tests {
         let saved = fs::read_to_string(tmp.path().join(CONFIG_FILE)).unwrap();
         assert!(!saved.contains("agents:"), "{saved}");
         assert!(saved.contains("# keep me"), "{saved}");
+    }
+
+    #[test]
+    fn harness_entries_show_managed_conflicts_and_unmanaged() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let home = root.join("home");
+        let source = root.join("repo/agents/skills");
+        for name in ["alpha", "old"] {
+            fs::create_dir_all(source.join(name)).unwrap();
+            fs::write(source.join(name).join("SKILL.md"), name).unwrap();
+        }
+        let dir = home.join(".claude/skills");
+        fs::create_dir_all(&dir).unwrap();
+        symlink(source.join("alpha"), dir.join("alpha")).unwrap();
+        symlink(root.join("elsewhere/skills/beta"), dir.join("beta")).unwrap();
+        fs::create_dir_all(dir.join("gamma")).unwrap();
+
+        let selected = vec!["alpha".to_string(), "beta".to_string()];
+        let entries =
+            scan_harness_entries(&dir, &home, &source, &selected, &State::default()).unwrap();
+        let states: Vec<_> = entries.iter().map(|e| (e.name.as_str(), e.state)).collect();
+        assert_eq!(
+            states,
+            [
+                ("alpha", HarnessEntryState::Managed),
+                ("beta", HarnessEntryState::Conflict),
+                ("gamma", HarnessEntryState::Unmanaged),
+            ]
+        );
+        assert_eq!(entries[2].kind, "directory");
+        assert!(
+            entries[1].kind.starts_with("symlink to "),
+            "{:?}",
+            entries[1].kind
+        );
+
+        // An entry loadout recorded in state stays managed even when the repo
+        // no longer selects it; applying will remove it.
+        let codex = home.join(".codex/skills");
+        fs::create_dir_all(&codex).unwrap();
+        symlink(source.join("old"), codex.join("old")).unwrap();
+        let mut state = State::default();
+        state.files.insert(
+            codex.join("old"),
+            Entry::Link {
+                to: source.join("old"),
+            },
+        );
+        let entries = scan_harness_entries(&codex, &home, &source, &selected, &state).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].state, HarnessEntryState::Managed);
+
+        let missing = home.join(".missing/skills");
+        assert!(
+            scan_harness_entries(&missing, &home, &source, &selected, &state)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

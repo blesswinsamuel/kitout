@@ -43,6 +43,9 @@ pub struct ResolvedHarness {
     pub id: String,
     /// Skills directory as shown to the user (with `~` for home).
     pub skills_dir: String,
+    /// Absolute skills directory on this machine.
+    #[serde(skip)]
+    pub path: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -175,6 +178,7 @@ fn resolve_agents(
             out.harnesses.push(ResolvedHarness {
                 id: id.clone(),
                 skills_dir: paths::display(&dir, home),
+                path: dir.clone(),
             });
             dirs.push((id.clone(), dir));
         }
