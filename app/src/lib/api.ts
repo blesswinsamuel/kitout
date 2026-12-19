@@ -306,7 +306,7 @@ export function onSignedOut(handler: () => void) {
 
 function readToken(): string | null {
   try {
-    return sessionStorage.getItem(TOKEN_KEY);
+    return localStorage.getItem(TOKEN_KEY);
   } catch {
     return null;
   }
@@ -315,8 +315,8 @@ function readToken(): string | null {
 function storeToken(value: string | null) {
   token = value;
   try {
-    if (value) sessionStorage.setItem(TOKEN_KEY, value);
-    else sessionStorage.removeItem(TOKEN_KEY);
+    if (value) localStorage.setItem(TOKEN_KEY, value);
+    else localStorage.removeItem(TOKEN_KEY);
   } catch {
     // Only in memory then; a reload asks for the password again.
   }

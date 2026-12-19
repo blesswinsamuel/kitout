@@ -110,7 +110,7 @@ function WebCard() {
         </div>
         <div class="text-[11px] text-muted-foreground">
           Without a password, anything that can reach the port sees the UI. The server listens on this
-          machine only; devyard proxies it. Changing these settings signs browsers out.
+          machine only; devyard proxies it. Changing the password signs browsers out.
         </div>
         <Show when={error()}>
           <div class="selectable rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">

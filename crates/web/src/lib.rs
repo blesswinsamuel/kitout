@@ -5,18 +5,20 @@
 //! loopback `Host` (so DNS rebinding fails) with an `X-Loadout-UI: 1` header
 //! (a custom header, so a page on another origin cannot send it without a
 //! CORS preflight this server never grants). With a password set, calls also
-//! need the token `POST /api/login` hands out; it is held in memory, so
-//! sessions end when the server stops.
+//! need the token `POST /api/login` hands out. Sessions are kept in the state
+//! dir, so they survive a server restart.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::io::{Cursor, Read as _};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow};
+use loadout_core::auth::Sessions;
 use loadout_core::{
     ApplyEvent, ApplyReport, Context as LoadoutContext, Engine, Machine, Maintenance,
     MaintenanceOutcome, NixAction, PackageBackend, Resolution,
@@ -33,9 +35,6 @@ mod assets {
 /// The most request body the API reads; every call is small.
 const MAX_BODY: u64 = 1 << 20;
 
-/// Live sessions are capped so a long-running server cannot grow without end.
-const MAX_SESSIONS: usize = 64;
-
 /// What the server needs before it starts.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -44,6 +43,8 @@ pub struct Config {
     /// A hash from [`loadout_core::auth::hash_password`]. Without one the UI
     /// is open to anything that can reach the port.
     pub password: Option<String>,
+    /// Where the signed-in sessions are kept between runs.
+    pub state_dir: PathBuf,
 }
 
 /// A running server. Dropping it stops accepting requests.
@@ -64,9 +65,10 @@ impl Server {
             .ok_or_else(|| anyhow!("web: no TCP address"))?;
         let http = Arc::new(http);
         let stop = Arc::new(AtomicBool::new(false));
+        let sessions = Sessions::load(&config.state_dir, config.password.as_deref());
         let state = Arc::new(State {
             password: config.password,
-            sessions: Mutex::new(HashSet::new()),
+            sessions: Mutex::new(sessions),
         });
         let thread = {
             let http = http.clone();
@@ -103,21 +105,15 @@ impl Drop for Server {
 
 struct State {
     password: Option<String>,
-    /// Tokens handed out by `POST /api/login`.
-    sessions: Mutex<HashSet<String>>,
+    /// Sessions handed out by `POST /api/login`.
+    sessions: Mutex<Sessions>,
 }
 
 impl State {
     fn authorizes(&self, token: Option<&str>) -> bool {
-        if self.password.is_none() {
-            return true;
-        }
-        let Some(token) = token else {
-            return false;
-        };
         self.sessions
             .lock()
-            .map(|sessions| sessions.contains(token))
+            .map(|sessions| sessions.authorizes(token))
             .unwrap_or(false)
     }
 }
@@ -301,11 +297,17 @@ fn login(mut request: Request, state: &State) {
             );
         }
     };
-    if let Ok(mut sessions) = state.sessions.lock() {
-        if sessions.len() >= MAX_SESSIONS {
-            sessions.clear();
-        }
-        sessions.insert(token.clone());
+    let saved = state
+        .sessions
+        .lock()
+        .map_err(|_| anyhow!("web: sessions lock is poisoned"))
+        .and_then(|mut sessions| sessions.insert(&token));
+    if let Err(e) = saved {
+        return respond_json(
+            request,
+            StatusCode(500),
+            &json!({ "error": format!("{e:#}") }),
+        );
     }
     respond_json(request, StatusCode(200), &json!({ "token": token }));
 }
@@ -676,15 +678,31 @@ mod tests {
         out
     }
 
+    fn start_in(state_dir: &std::path::Path, password: Option<String>) -> Server {
+        Server::start(Config {
+            port: 0,
+            password,
+            state_dir: state_dir.to_path_buf(),
+        })
+        .unwrap()
+    }
+
     fn start(password: Option<String>) -> Server {
-        Server::start(Config { port: 0, password }).unwrap()
+        let dir = tempfile::tempdir().unwrap();
+        Server::start(Config {
+            port: 0,
+            password,
+            state_dir: dir.keep().join("state"),
+        })
+        .unwrap()
     }
 
     #[test]
     fn states_without_a_password_are_open() {
+        let dir = tempfile::tempdir().unwrap();
         let state = State {
             password: None,
-            sessions: Mutex::new(HashSet::new()),
+            sessions: Mutex::new(Sessions::load(dir.path(), None)),
         };
         assert!(state.authorizes(None));
         assert!(state.authorizes(Some("anything")));
@@ -692,9 +710,13 @@ mod tests {
 
     #[test]
     fn a_password_needs_a_known_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let hash = "pbkdf2-sha256$1000$00$0f";
+        let mut sessions = Sessions::load(dir.path(), Some(hash));
+        sessions.insert("good").unwrap();
         let state = State {
-            password: Some("pbkdf2-sha256$1000$00$0f".into()),
-            sessions: Mutex::new(HashSet::from(["good".to_string()])),
+            password: Some(hash.into()),
+            sessions: Mutex::new(sessions),
         };
         assert!(!state.authorizes(None));
         assert!(!state.authorizes(Some("bad")));
@@ -782,6 +804,43 @@ mod tests {
             .expect("a token")
             .to_string();
 
+        let authorization = format!("Bearer {token}");
+        let after = request(
+            &server,
+            "GET",
+            "/api/session",
+            "127.0.0.1",
+            &[ui, ("Authorization", &authorization)],
+            None,
+        );
+        assert!(after.contains("\"authenticated\":true"), "{after}");
+    }
+
+    #[test]
+    fn a_session_survives_a_server_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let hash = loadout_core::auth::hash_password("hunter2").unwrap();
+        let ui = ("X-Loadout-UI", "1");
+        let token = {
+            let server = start_in(dir.path(), Some(hash.clone()));
+            let login = request(
+                &server,
+                "POST",
+                "/api/login",
+                "127.0.0.1",
+                &[ui, ("Content-Type", "application/json")],
+                Some(r#"{"password":"hunter2"}"#),
+            );
+            let body = login.split("\r\n\r\n").nth(1).unwrap_or_default();
+            serde_json::from_str::<Value>(body)
+                .expect("the login body is JSON")
+                .get("token")
+                .and_then(Value::as_str)
+                .expect("a token")
+                .to_string()
+        };
+
+        let server = start_in(dir.path(), Some(hash));
         let authorization = format!("Bearer {token}");
         let after = request(
             &server,

@@ -67,6 +67,7 @@ fn the_api_plans_and_applies_the_example_repo() {
     let server = Server::start(Config {
         port: 0,
         password: None,
+        state_dir: home.dir.path().join("state/loadout"),
     })
     .unwrap();
 

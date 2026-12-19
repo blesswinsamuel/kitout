@@ -242,8 +242,8 @@ async fn run_maintenance(
     .await
 }
 
-/// The web UI the app serves while it runs. Browser sessions live in the
-/// server, so stopping and starting it signs everyone out.
+/// The web UI the app serves while it runs. Sessions are kept on disk, so
+/// restarting the server keeps everyone signed in; a new password ends them.
 #[derive(Clone, Default)]
 struct WebState(Arc<Mutex<Option<WebServer>>>);
 
@@ -273,13 +273,14 @@ fn lock(state: &WebState) -> std::sync::MutexGuard<'_, Option<WebServer>> {
 }
 
 /// Brings the server in line with `machine.web`, dropping the old one first so
-/// the port is free and every stale session is gone.
+/// the port is free.
 fn restart_web(state: &WebState, machine: &Machine) -> anyhow::Result<()> {
     *lock(state) = None;
     if machine.web.enabled {
         let server = WebServer::start(loadout_web::Config {
             port: machine.web.port,
             password: machine.web.password.clone(),
+            state_dir: loadout_core::paths::state_dir()?,
         })?;
         *lock(state) = Some(server);
     }

@@ -1,10 +1,14 @@
 //! The web UI's password: a PBKDF2 hash in `machine.yaml`, never the password
-//! itself. Browser sessions use random tokens, held in memory by the server.
+//! itself. Browser sessions use random tokens, of which only a hash is kept,
+//! in `$XDG_STATE_HOME/loadout/web-sessions.json`, so signing in survives a
+//! server restart. Changing the password ends every session.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow};
+use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
 /// Rounds for new hashes. Verification uses the count stored in the hash, so
@@ -33,6 +37,110 @@ pub fn verify_password(password: &str, stored: &str) -> bool {
 /// A fresh session token: 32 random bytes, hex.
 pub fn random_token() -> Result<String> {
     Ok(hex(&random_bytes(32)?))
+}
+
+/// Live sessions are capped so the store cannot grow without end; the oldest
+/// session is dropped first.
+pub const MAX_SESSIONS: usize = 64;
+
+/// The sessions signed in to the web UI, persisted across server restarts.
+#[derive(Debug)]
+pub struct Sessions {
+    path: PathBuf,
+    /// Digest of the password hash the sessions belong to, or `None` when no
+    /// password is set and every request is let through.
+    password: Option<String>,
+    /// Digests of the live session tokens, oldest first.
+    tokens: Vec<String>,
+}
+
+/// What [`Sessions`] writes to disk. Holds no usable token or password.
+#[derive(Deserialize, Serialize)]
+struct Saved {
+    password: String,
+    tokens: Vec<String>,
+}
+
+impl Sessions {
+    pub fn path(state_dir: &Path) -> PathBuf {
+        state_dir.join("web-sessions.json")
+    }
+
+    /// Loads the sessions for `password` (a hash from [`hash_password`]).
+    /// Sessions from another password are forgotten, and a missing or
+    /// unreadable file simply starts empty.
+    pub fn load(state_dir: &Path, password: Option<&str>) -> Sessions {
+        let path = Sessions::path(state_dir);
+        let Some(password) = password else {
+            return Sessions {
+                path,
+                password: None,
+                tokens: Vec::new(),
+            };
+        };
+        let digest = crate::state::sha256(password.as_bytes());
+        let tokens = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok())
+            .filter(|saved| saved.password == digest)
+            .map(|saved| saved.tokens)
+            .unwrap_or_default();
+        Sessions {
+            path,
+            password: Some(digest),
+            tokens,
+        }
+    }
+
+    pub fn authorizes(&self, token: Option<&str>) -> bool {
+        if self.password.is_none() {
+            return true;
+        }
+        let Some(token) = token else {
+            return false;
+        };
+        let digest = crate::state::sha256(token.as_bytes());
+        self.tokens.contains(&digest)
+    }
+
+    /// Starts a session for `token` and saves it. Without a password there is
+    /// nothing to remember.
+    pub fn insert(&mut self, token: &str) -> Result<()> {
+        if self.password.is_none() {
+            return Ok(());
+        }
+        self.tokens.push(crate::state::sha256(token.as_bytes()));
+        if self.tokens.len() > MAX_SESSIONS {
+            let excess = self.tokens.len() - MAX_SESSIONS;
+            self.tokens.drain(..excess);
+        }
+        self.save()
+    }
+
+    fn save(&self) -> Result<()> {
+        let Some(password) = &self.password else {
+            return Ok(());
+        };
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("auth: create {}", dir.display()))?;
+        }
+        let saved = Saved {
+            password: password.clone(),
+            tokens: self.tokens.clone(),
+        };
+        let tmp = self.path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&saved)?)
+            .with_context(|| format!("auth: write {}", tmp.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
+                .with_context(|| format!("auth: chmod {}", tmp.display()))?;
+        }
+        std::fs::rename(&tmp, &self.path)
+            .with_context(|| format!("auth: write {}", self.path.display()))
+    }
 }
 
 /// Bytes from the OS, used for salts and session tokens.
@@ -156,5 +264,57 @@ mod tests {
         let two = random_token().unwrap();
         assert_eq!(one.len(), 64);
         assert_ne!(one, two);
+    }
+
+    #[test]
+    fn sessions_survive_a_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let hash = hash_password("hunter2").unwrap();
+        let mut sessions = Sessions::load(dir.path(), Some(&hash));
+        assert!(!sessions.authorizes(None));
+        sessions.insert("good").unwrap();
+        assert!(sessions.authorizes(Some("good")));
+
+        let reloaded = Sessions::load(dir.path(), Some(&hash));
+        assert!(reloaded.authorizes(Some("good")));
+        assert!(!reloaded.authorizes(Some("bad")));
+    }
+
+    #[test]
+    fn the_session_file_holds_no_usable_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let hash = hash_password("hunter2").unwrap();
+        let mut sessions = Sessions::load(dir.path(), Some(&hash));
+        sessions.insert("good").unwrap();
+        let text = std::fs::read_to_string(Sessions::path(dir.path())).unwrap();
+        assert!(!text.contains("good"), "{text}");
+        assert!(!text.contains("hunter2"), "{text}");
+    }
+
+    #[test]
+    fn a_new_password_ends_old_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = hash_password("hunter2").unwrap();
+        let mut sessions = Sessions::load(dir.path(), Some(&old));
+        sessions.insert("good").unwrap();
+
+        let new = hash_password("hunter2").unwrap();
+        let reloaded = Sessions::load(dir.path(), Some(&new));
+        assert!(!reloaded.authorizes(Some("good")));
+    }
+
+    #[test]
+    fn the_oldest_session_is_dropped_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let hash = hash_password("hunter2").unwrap();
+        let mut sessions = Sessions::load(dir.path(), Some(&hash));
+        for n in 0..MAX_SESSIONS + 2 {
+            sessions.insert(&format!("token-{n}")).unwrap();
+        }
+        let reloaded = Sessions::load(dir.path(), Some(&hash));
+        assert!(!reloaded.authorizes(Some("token-0")));
+        assert!(!reloaded.authorizes(Some("token-1")));
+        assert!(reloaded.authorizes(Some("token-2")));
+        assert!(reloaded.authorizes(Some(&format!("token-{}", MAX_SESSIONS + 1))));
     }
 }
