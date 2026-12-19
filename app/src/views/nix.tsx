@@ -96,8 +96,8 @@ export function NixView() {
 
   const [switchOpen, setSwitchOpen] = createSignal(false);
   const [switchPhase, setSwitchPhase] = createSignal<
-    "previewing" | "preview" | "switching" | "error"
-  >("previewing");
+    "idle" | "previewing" | "preview" | "switching" | "error"
+  >("idle");
   const [switchPlan, setSwitchPlan] = createSignal<NixSwitchPlan | null>(null);
   const [switchError, setSwitchError] = createSignal<string | null>(null);
   const switchLog = useApplyLog();
