@@ -24,8 +24,18 @@ function PackageRow(props: { item: PackageItem }) {
   const pruned = () => props.item.action === "remove";
   return (
     <tr class={cn("hover:bg-accent/40", pruned() && "bg-danger/5 hover:bg-danger/10")}>
-      <td class="selectable px-4 py-1.5 font-mono text-[12px]">
-        {props.item.name}
+      <td class="selectable px-4 py-1.5">
+        <Show
+          when={props.item.displayName}
+          fallback={<span class="font-mono text-[12px]">{props.item.name}</span>}
+        >
+          {(name) => (
+            <>
+              <div class="text-[12px]">{name()}</div>
+              <div class="font-mono text-[11px] text-muted-foreground">{props.item.name}</div>
+            </>
+          )}
+        </Show>
         <Show when={props.item.reason}>
           <div class="text-[11px] text-muted-foreground">{props.item.reason}</div>
         </Show>

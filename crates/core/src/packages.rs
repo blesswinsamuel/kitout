@@ -180,6 +180,9 @@ pub struct PackageItem {
     pub id: String,
     pub kind: PackageKind,
     pub name: String,
+    /// A human name to show instead of the identifier, when the system knows
+    /// one (App Store apps are listed by numeric id).
+    pub display_name: Option<String>,
     /// The requested (mise) or installed version.
     pub version: Option<String>,
     pub profile: Option<String>,
@@ -192,6 +195,7 @@ fn item(kind: PackageKind, name: &str, profile: Option<&str>) -> PackageItem {
         id: format!("{}:{}", kind_name(kind), name),
         kind,
         name: name.to_string(),
+        display_name: None,
         version: None,
         profile: profile.map(str::to_string),
         action: Action::Ok,
@@ -245,13 +249,50 @@ fn brew_removable(ctx: &SystemContext) -> Result<BTreeSet<String>> {
     Ok(requested.intersection(&leaves).cloned().collect())
 }
 
-fn mas_actual(ctx: &SystemContext) -> Result<BTreeSet<String>> {
+/// An installed App Store app, keyed by its numeric id.
+#[derive(Debug, Clone)]
+struct MasApp {
+    name: String,
+    version: Option<String>,
+}
+
+/// `mas list` prints one `497799835 Xcode (15.0)` per line.
+fn parse_mas_line(line: &str) -> Option<(String, MasApp)> {
+    let (id, rest) = line.trim().split_once(char::is_whitespace)?;
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return None;
+    }
+    let (name, version) = match rest
+        .strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once(" ("))
+    {
+        Some((name, version)) => (name, Some(version.to_string())),
+        None => (rest, None),
+    };
+    Some((
+        id.to_string(),
+        MasApp {
+            name: name.to_string(),
+            version,
+        },
+    ))
+}
+
+fn mas_actual(ctx: &SystemContext) -> Result<BTreeMap<String, MasApp>> {
     let out = ctx.exec.output("mas", &["list"])?;
-    Ok(out
-        .lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .map(str::to_string)
-        .collect())
+    Ok(out.lines().filter_map(parse_mas_line).collect())
+}
+
+/// App Store items are ids; add the app's name and installed version.
+fn label_mas(it: &mut PackageItem, apps: Option<&BTreeMap<String, MasApp>>) {
+    if it.kind != PackageKind::Mas {
+        return;
+    }
+    if let Some(app) = apps.and_then(|apps| apps.get(&it.name)) {
+        it.display_name = Some(app.name.clone());
+        it.version = app.version.clone();
+    }
 }
 
 /// Tool → installed versions, from the global mise config only.
@@ -293,10 +334,13 @@ pub fn plan(desired: &Desired, ctx: &SystemContext) -> Result<Vec<PackageItem>> 
         (true, true) => Some(brew_actual(ctx)?),
         _ => None,
     };
-    let mas = match (mas_wanted, ctx.exec.available("mas")) {
+    let mas_apps = match (mas_wanted, ctx.exec.available("mas")) {
         (true, true) => Some(mas_actual(ctx)?),
         _ => None,
     };
+    let mas = mas_apps
+        .as_ref()
+        .map(|apps| apps.keys().cloned().collect::<BTreeSet<_>>());
     let removable = match (desired.prune, &brew) {
         (true, Some(_)) => Some(brew_removable(ctx)?),
         _ => None,
@@ -348,6 +392,7 @@ pub fn plan(desired: &Desired, ctx: &SystemContext) -> Result<Vec<PackageItem>> 
                 Some(have) if !have.contains(&n.name) => it.action = Action::Create,
                 Some(_) => {}
             }
+            label_mas(&mut it, mas_apps.as_ref());
             items.push(it);
         }
         if let Some(candidates) = candidates {
@@ -358,6 +403,7 @@ pub fn plan(desired: &Desired, ctx: &SystemContext) -> Result<Vec<PackageItem>> 
                 let mut it = item(kind, extra, None);
                 it.action = Action::Remove;
                 it.reason = Some("installed but no longer listed".into());
+                label_mas(&mut it, mas_apps.as_ref());
                 items.push(it);
             }
         }
@@ -689,6 +735,37 @@ mod tests {
     }
 
     #[test]
+    fn mas_items_carry_app_name_and_version() {
+        let fake = Fake::new(
+            &["mas"],
+            &[(
+                "mas list",
+                "497799835 Xcode (15.0)\n\
+                 1320661439 Microsoft Remote Desktop (10.9.6)\n\
+                 12345 NoVersion\n",
+            )],
+        );
+        let mut desired = Desired::default();
+        merge(
+            &mut desired,
+            &packages("brew: { mas: [497799835, 1320661439, 999] }"),
+            "p",
+        );
+        let items = plan(&desired, &ctx(&fake)).unwrap();
+        let find = |id: &str| items.iter().find(|i| i.id == id).unwrap();
+        assert_eq!(find("mas:497799835").display_name.as_deref(), Some("Xcode"));
+        assert_eq!(find("mas:497799835").version.as_deref(), Some("15.0"));
+        assert_eq!(
+            find("mas:1320661439").display_name.as_deref(),
+            Some("Microsoft Remote Desktop")
+        );
+        assert_eq!(find("mas:12345").display_name.as_deref(), Some("NoVersion"));
+        assert_eq!(find("mas:12345").version, None);
+        // Declared but not installed: `mas list` has no name to offer.
+        assert_eq!(find("mas:999").display_name, None);
+    }
+
+    #[test]
     fn prune_uninstalls_mas_apps() {
         let fake = Fake::new(
             &["mas"],
@@ -704,9 +781,11 @@ mod tests {
         let removed: Vec<_> = items
             .iter()
             .filter(|i| i.action == Action::Remove)
-            .map(|i| i.name.as_str())
             .collect();
-        assert_eq!(removed, ["12345"]);
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].name, "12345");
+        assert_eq!(removed[0].display_name.as_deref(), Some("Old"));
+        assert_eq!(removed[0].version.as_deref(), Some("1.0"));
 
         let report = apply(&desired, &ctx(&fake)).unwrap();
         assert!(

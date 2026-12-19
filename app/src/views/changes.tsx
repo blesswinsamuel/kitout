@@ -22,6 +22,8 @@ interface Change {
   id: string;
   action: Action;
   title: string;
+  /** The identifier behind a friendly title, when they differ. */
+  identifier: string | null;
   section: "file" | "package" | "macOS";
   kind: string;
   source: string | null;
@@ -41,6 +43,7 @@ function changesOf(plan: Plan | undefined): Change[] {
       id: i.id,
       action: i.action,
       title: i.target,
+      identifier: null,
       section: "file" as const,
       kind: i.mode ?? "file",
       source: i.source,
@@ -54,7 +57,8 @@ function changesOf(plan: Plan | undefined): Change[] {
     ...plan.packages.map((i) => ({
       id: i.id,
       action: i.action,
-      title: i.version ? `${i.name}@${i.version}` : i.name,
+      title: i.displayName ?? (i.version ? `${i.name}@${i.version}` : i.name),
+      identifier: i.displayName ? i.name : null,
       section: "package" as const,
       kind: i.kind,
       source: null,
@@ -69,6 +73,7 @@ function changesOf(plan: Plan | undefined): Change[] {
       id: i.id,
       action: i.action,
       title: i.target,
+      identifier: null,
       section: "macOS" as const,
       kind: i.kind,
       source: null,
@@ -213,6 +218,11 @@ export function ChangesView(props: {
                       </Show>
                       <Show when={i().section === "file" && i().mode === "generated"}>
                         <span>written from packages.mise</span>
+                      </Show>
+                      <Show when={i().identifier}>
+                        <span>
+                          id <span class="font-mono text-foreground">{i().identifier}</span>
+                        </span>
                       </Show>
                       <Show when={i().profile}>
                         <span>

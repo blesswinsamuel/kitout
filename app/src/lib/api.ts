@@ -23,6 +23,7 @@ export interface PackageItem {
   id: string;
   kind: PackageKind;
   name: string;
+  displayName: string | null;
   version: string | null;
   profile: string | null;
   action: Action;
