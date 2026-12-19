@@ -13,6 +13,7 @@ serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng = "0.10"
 minijinja = "2"
+pbkdf2 = "0.12"
 similar = "3"
 sha2 = "0.10"
 

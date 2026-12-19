@@ -29,6 +29,7 @@ and Linux. Keep them green.
 ```
 crates/core/       engine: config, resolve (profiles), template, secrets, files, state, machine, paths
 crates/cli/        `loadout` binary (clap); thin layer over core
+crates/web/        the same UI over HTTP, for a browser; embeds app/dist
 app/               SolidJS + Tailwind v4 frontend (bun, vite)
 app/src-tauri/     Tauri shell; commands call core and run off the main thread
 examples/basic/    example repo; also used for manual testing

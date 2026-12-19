@@ -1,5 +1,6 @@
-//! Machine-local settings: which repo and which host this machine is.
-//! Stored in `$XDG_CONFIG_HOME/loadout/machine.yaml`, never in the repo.
+//! Machine-local settings: which repo and which host this machine is, and
+//! whether its UI is served to a browser. Stored in
+//! `$XDG_CONFIG_HOME/loadout/machine.yaml`, never in the repo.
 
 use std::path::{Path, PathBuf};
 
@@ -8,10 +9,36 @@ use serde::{Deserialize, Serialize};
 
 use crate::paths;
 
+/// The port the web UI listens on unless the user picks another one.
+pub const DEFAULT_WEB_PORT: u16 = 1421;
+
+/// The web UI this machine serves to a browser.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Web {
+    pub enabled: bool,
+    pub port: u16,
+    /// A hash from [`crate::auth::hash_password`]; the password itself is
+    /// never stored.
+    pub password: Option<String>,
+}
+
+impl Default for Web {
+    fn default() -> Self {
+        Web {
+            enabled: false,
+            port: DEFAULT_WEB_PORT,
+            password: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
 pub struct Machine {
     pub repo: Option<PathBuf>,
     pub host: Option<String>,
+    pub web: Web,
 }
 
 impl Machine {
@@ -42,11 +69,65 @@ impl Machine {
                 .with_context(|| format!("machine: create {}", dir.display()))?;
         }
         let text = serde_yaml_ng::to_string(self)?;
-        std::fs::write(path, text).with_context(|| format!("machine: write {}", path.display()))
+        std::fs::write(path, text).with_context(|| format!("machine: write {}", path.display()))?;
+        // It can carry the web UI's password hash: keep it to its owner.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .with_context(|| format!("machine: chmod {}", path.display()))?;
+        }
+        Ok(())
     }
 }
 
 /// This machine's hostname, used to pick a default host in the app.
 pub fn hostname() -> Option<String> {
     hostname::get().ok()?.into_string().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn web_settings_default_off() {
+        let machine: Machine = serde_yaml_ng::from_str("repo: /repo\nhost: laptop\n").unwrap();
+        assert_eq!(machine.web, Web::default());
+        assert!(!machine.web.enabled);
+        assert_eq!(machine.web.port, DEFAULT_WEB_PORT);
+        assert!(machine.web.password.is_none());
+    }
+
+    #[test]
+    fn web_settings_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("machine.yaml");
+        let machine = Machine {
+            repo: Some(PathBuf::from("/repo")),
+            host: Some("laptop".into()),
+            web: Web {
+                enabled: true,
+                port: 7000,
+                password: Some("pbkdf2-sha256$1000$00$0f".into()),
+            },
+        };
+        machine.save_to(&path).unwrap();
+        assert_eq!(Machine::load_from(&path).unwrap(), machine);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn missing_file_is_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            Machine::load_from(&dir.path().join("machine.yaml")).unwrap(),
+            Machine::default()
+        );
+    }
 }

@@ -1,20 +1,58 @@
 import { AlertTriangle } from "lucide-solid";
-import { createResource, createSignal, Match, Show, Switch } from "solid-js";
+import { createResource, createSignal, Match, onMount, Show, Switch } from "solid-js";
 import { EmptyState } from "./components/page";
 import { Sidebar, type View } from "./components/sidebar";
 import { Button } from "./components/ui/button";
-import { api, errorMessage, type ApplyEvent, type PackageBackend, type Resolution } from "./lib/api";
+import {
+  api,
+  errorMessage,
+  onSignedOut,
+  session,
+  type ApplyEvent,
+  type PackageBackend,
+  type Resolution,
+} from "./lib/api";
 import { ChangesView } from "./views/changes";
 import { FilesView } from "./views/files";
+import { LoginView } from "./views/login";
 import { NixView } from "./views/nix";
 import { OverviewView } from "./views/overview";
 import { PackagesView } from "./views/packages";
 import { PlannedView } from "./views/planned";
 import { SettingsView } from "./views/settings";
 
+/**
+ * A browser may need the web UI's password before anything is read; the
+ * desktop app goes straight through.
+ */
+type Gate = "checking" | "sign-in" | "error" | "ready";
+
 export default function App() {
   const [view, setView] = createSignal<View>((location.hash.slice(1) as View) || "overview");
-  const [machine, { refetch: refetchMachine }] = createResource(api.machine);
+  const [gate, setGate] = createSignal<Gate>("checking");
+  const [gateError, setGateError] = createSignal<string | null>(null);
+
+  const check = async () => {
+    setGate("checking");
+    setGateError(null);
+    try {
+      const current = await session();
+      setGate(current.password && !current.authenticated ? "sign-in" : "ready");
+    } catch (e) {
+      setGateError(errorMessage(e));
+      setGate("error");
+    }
+  };
+
+  onMount(() => {
+    onSignedOut(() => setGate("sign-in"));
+    void check();
+  });
+
+  const [machine, { refetch: refetchMachine }] = createResource(
+    () => (gate() === "ready" ? true : undefined),
+    api.machine,
+  );
   const configured = () => !!machine()?.repo && !!machine()?.host;
 
   const [data, { refetch }] = createResource(
@@ -56,57 +94,94 @@ export default function App() {
   };
 
   return (
-    <div class="flex h-full">
-      <Sidebar
-        view={view()}
-        onSelect={setView}
-        host={machine()?.host ?? null}
-        pending={pending()}
-        conflicts={conflicts()}
-      />
-      <main class="min-w-0 flex-1">
-        <Show when={machine()}>
-          <Show
-            when={configured() && view() !== "settings"}
-            fallback={<SettingsView machine={machine()} firstRun={!configured()} onSaved={saved} />}
-          >
+    <Switch>
+      <Match when={gate() === "sign-in"}>
+        <LoginView onSignedIn={() => setGate("ready")} />
+      </Match>
+      <Match when={gate() === "error"}>
+        <EmptyState icon={<AlertTriangle />} title="Could not reach loadout">
+          <div class="selectable space-y-3">
+            <p class="font-mono">{gateError()}</p>
+            <Button variant="outline" onClick={() => void check()}>
+              Try again
+            </Button>
+          </div>
+        </EmptyState>
+      </Match>
+      <Match when={gate() === "checking"}>{null}</Match>
+      <Match when={gate() === "ready"}>
+        <div class="flex h-full">
+          <Sidebar
+            view={view()}
+            onSelect={setView}
+            host={machine()?.host ?? null}
+            pending={pending()}
+            conflicts={conflicts()}
+          />
+          <main class="min-w-0 flex-1">
             <Show
-              when={!data.error}
+              when={machine()}
               fallback={
-                <EmptyState icon={<AlertTriangle />} title="Could not read the repo">
-                  <div class="selectable space-y-3">
-                    <p class="font-mono">{errorMessage(data.error)}</p>
-                    <Button variant="outline" onClick={() => setView("settings")}>
-                      Open settings
-                    </Button>
-                  </div>
-                </EmptyState>
+                <Show when={machine.error}>
+                  <EmptyState icon={<AlertTriangle />} title="Could not read this machine">
+                    <div class="selectable space-y-3">
+                      <p class="font-mono">{errorMessage(machine.error)}</p>
+                      <Button variant="outline" onClick={() => void refetchMachine()}>
+                        Try again
+                      </Button>
+                    </div>
+                  </EmptyState>
+                </Show>
               }
             >
-              <Switch>
-                <Match when={view() === "overview"}>
-                  <OverviewView overview={data()?.overview} plan={data()?.plan} go={setView} />
-                </Match>
-                <Match when={view() === "changes"}>
-                  <ChangesView plan={data()?.plan} loading={data.loading} onRefresh={refetch} onApply={apply} />
-                </Match>
-                <Match when={view() === "files"}>
-                  <FilesView plan={data()?.plan} />
-                </Match>
-                <Match when={view() === "packages"}>
-                  <PackagesView plan={data()?.plan} onReconcile={reconcile} />
-                </Match>
-                <Match when={view() === "nix"}>
-                  <NixView />
-                </Match>
-                <Match when={["agents", "secrets", "updates", "machines"].includes(view())}>
-                  <PlannedView id={view() as "agents" | "secrets" | "updates" | "machines"} />
-                </Match>
-              </Switch>
+              <Show
+                when={configured() && view() !== "settings"}
+                fallback={<SettingsView machine={machine()} firstRun={!configured()} onSaved={saved} />}
+              >
+                <Show
+                  when={!data.error}
+                  fallback={
+                    <EmptyState icon={<AlertTriangle />} title="Could not read the repo">
+                      <div class="selectable space-y-3">
+                        <p class="font-mono">{errorMessage(data.error)}</p>
+                        <Button variant="outline" onClick={() => setView("settings")}>
+                          Open settings
+                        </Button>
+                      </div>
+                    </EmptyState>
+                  }
+                >
+                  <Switch>
+                    <Match when={view() === "overview"}>
+                      <OverviewView overview={data()?.overview} plan={data()?.plan} go={setView} />
+                    </Match>
+                    <Match when={view() === "changes"}>
+                      <ChangesView
+                        plan={data()?.plan}
+                        loading={data.loading}
+                        onRefresh={refetch}
+                        onApply={apply}
+                      />
+                    </Match>
+                    <Match when={view() === "files"}>
+                      <FilesView plan={data()?.plan} />
+                    </Match>
+                    <Match when={view() === "packages"}>
+                      <PackagesView plan={data()?.plan} onReconcile={reconcile} />
+                    </Match>
+                    <Match when={view() === "nix"}>
+                      <NixView />
+                    </Match>
+                    <Match when={["agents", "secrets", "updates", "machines"].includes(view())}>
+                      <PlannedView id={view() as "agents" | "secrets" | "updates" | "machines"} />
+                    </Match>
+                  </Switch>
+                </Show>
+              </Show>
             </Show>
-          </Show>
-        </Show>
-      </main>
-    </div>
+          </main>
+        </div>
+      </Match>
+    </Switch>
   );
 }

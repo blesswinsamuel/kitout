@@ -1,10 +1,14 @@
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
+use anyhow::Context as _;
 use loadout_core::{
     ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Maintenance, MaintenanceInfo,
     MaintenanceOutcome, NixAction, NixStatus, Overview, PackageBackend, Plan, Resolution,
 };
+use loadout_web::Server as WebServer;
 use serde::Serialize;
+use tauri::Manager as _;
 use tauri::ipc::Channel;
 
 type CmdResult<T> = Result<T, String>;
@@ -120,6 +124,7 @@ async fn set_machine(repo: String, host: String) -> CmdResult<()> {
         Machine {
             repo: Some(repo),
             host: Some(host),
+            ..Machine::default()
         }
         .save()
     })
@@ -201,10 +206,135 @@ async fn run_maintenance(
     .await
 }
 
+/// The web UI the app serves while it runs. Browser sessions live in the
+/// server, so stopping and starting it signs everyone out.
+#[derive(Clone, Default)]
+struct WebState(Arc<Mutex<Option<WebServer>>>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WebStatus {
+    enabled: bool,
+    port: u16,
+    has_password: bool,
+    running: bool,
+    url: Option<String>,
+}
+
+fn status_of(state: &WebState, machine: &Machine) -> WebStatus {
+    let server = lock(state);
+    WebStatus {
+        enabled: machine.web.enabled,
+        port: machine.web.port,
+        has_password: machine.web.password.is_some(),
+        running: server.is_some(),
+        url: server.as_ref().map(WebServer::url),
+    }
+}
+
+fn lock(state: &WebState) -> std::sync::MutexGuard<'_, Option<WebServer>> {
+    state.0.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Brings the server in line with `machine.web`, dropping the old one first so
+/// the port is free and every stale session is gone.
+fn restart_web(state: &WebState, machine: &Machine) -> anyhow::Result<()> {
+    *lock(state) = None;
+    if machine.web.enabled {
+        let server = WebServer::start(loadout_web::Config {
+            port: machine.web.port,
+            password: machine.web.password.clone(),
+        })?;
+        *lock(state) = Some(server);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn web_status(state: tauri::State<'_, WebState>) -> CmdResult<WebStatus> {
+    let machine = Machine::load().map_err(err)?;
+    Ok(status_of(&state, &machine))
+}
+
+/// Saves the web settings and starts or stops the server to match. With a
+/// `password`, the old hash is replaced; without one it is left alone.
+#[tauri::command]
+async fn web_save(
+    state: tauri::State<'_, WebState>,
+    enabled: bool,
+    port: u16,
+    password: Option<String>,
+) -> CmdResult<WebStatus> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let mut machine = Machine::load()?;
+        if let Some(password) = password.filter(|p| !p.is_empty()) {
+            machine.web.password = Some(loadout_core::auth::hash_password(&password)?);
+        }
+        machine.web.enabled = enabled;
+        machine.web.port = port;
+        machine.save()?;
+        restart_web(&state, &machine)?;
+        Ok(status_of(&state, &machine))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn web_clear_password(state: tauri::State<'_, WebState>) -> CmdResult<WebStatus> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let mut machine = Machine::load()?;
+        machine.web.password = None;
+        machine.save()?;
+        restart_web(&state, &machine)?;
+        Ok(status_of(&state, &machine))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn web_open(state: tauri::State<'_, WebState>) -> CmdResult<String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let url = lock(&state)
+            .as_ref()
+            .map(WebServer::url)
+            .ok_or_else(|| anyhow::anyhow!("web: the UI is not running; turn it on above"))?;
+        open_url(&url)?;
+        Ok(url)
+    })
+    .await
+}
+
+fn open_url(url: &str) -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    const OPENER: &str = "open";
+    #[cfg(target_os = "windows")]
+    const OPENER: &str = "explorer";
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    const OPENER: &str = "xdg-open";
+    std::process::Command::new(OPENER)
+        .arg(url)
+        .spawn()
+        .with_context(|| format!("web: open {url}"))?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(WebState::default())
+        .setup(|app| {
+            // The web UI comes back on launch when it was left on.
+            let state = app.state::<WebState>().inner().clone();
+            let result = Machine::load().and_then(|machine| restart_web(&state, &machine));
+            if let Err(e) = result {
+                eprintln!("web: {e:#}");
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             machine,
             repo_state,
@@ -218,7 +348,11 @@ pub fn run() {
             nix_status,
             run_nix,
             maintenance,
-            run_maintenance
+            run_maintenance,
+            web_status,
+            web_save,
+            web_clear_password,
+            web_open
         ])
         .run(tauri::generate_context!())
         .expect("error while running loadout");

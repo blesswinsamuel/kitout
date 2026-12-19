@@ -1,7 +1,9 @@
 # Local development for the desktop app.
 #
 # `bun tauri dev` starts Vite on :1420 and opens the app window; the proxy
-# serves it at loadout.localhost.
+# serves it at loadout.localhost. The same URL works in a browser: Vite
+# proxies /api to the app's web UI server, which must be turned on in
+# Settings → Web UI (port 1421).
 #
 # Usage (from repo root):
 #

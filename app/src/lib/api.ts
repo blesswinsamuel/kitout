@@ -1,4 +1,4 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
 export type Action = "ok" | "create" | "update" | "remove" | "conflict" | "blocked";
 export type Resolution = "overwrite" | "adopt" | "skip";
@@ -156,37 +156,201 @@ export interface MaintenanceInfo {
 
 export type MaintenanceOutcome = "done" | "reported";
 
+/** True in the desktop window; false in a browser served by the web UI. */
+export const inTauri = isTauri();
+
+/** What the web UI's server asks for before it shows the app. */
+export interface Session {
+  /** Whether the server has a password. */
+  password: boolean;
+  authenticated: boolean;
+}
+
+export interface WebStatus {
+  enabled: boolean;
+  port: number;
+  hasPassword: boolean;
+  running: boolean;
+  url: string | null;
+}
+
+// --- talking to loadout -----------------------------------------------------
+
+/**
+ * The desktop app answers through Tauri's IPC; a browser answers through the
+ * HTTP API the app serves, which offers the same calls.
+ */
+const TOKEN_KEY = "loadout.ui.token";
+
+let token: string | null = readToken();
+let signedOut: (() => void) | null = null;
+
+/** Called when the server rejects the session, so the app can ask again. */
+export function onSignedOut(handler: () => void) {
+  signedOut = handler;
+}
+
+function readToken(): string | null {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeToken(value: string | null) {
+  token = value;
+  try {
+    if (value) sessionStorage.setItem(TOKEN_KEY, value);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Only in memory then; a reload asks for the password again.
+  }
+}
+
+function headers(): Record<string, string> {
+  const out: Record<string, string> = { "Content-Type": "application/json", "X-Loadout-UI": "1" };
+  if (token) out.Authorization = `Bearer ${token}`;
+  return out;
+}
+
+async function failure(response: Response): Promise<Error> {
+  if (response.status === 401) {
+    storeToken(null);
+    signedOut?.();
+    return new Error("Signed out. Enter the web UI password again.");
+  }
+  const text = await response.text().catch(() => "");
+  try {
+    const body = JSON.parse(text);
+    if (typeof body.error === "string") return new Error(body.error);
+  } catch {
+    // Not JSON, so something in front of the server answered.
+  }
+  if ([500, 502, 503, 504].includes(response.status)) {
+    return new Error("The loadout web UI is not running. Turn it on in Loadout → Settings → Web UI.");
+  }
+  return new Error(text || `loadout: request failed (${response.status})`);
+}
+
+async function post(name: string, args: unknown): Promise<Response> {
+  try {
+    return await fetch(`/api/${name}`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify(args ?? {}),
+    });
+  } catch {
+    throw new Error("Could not reach the loadout web UI. Is it turned on in Settings?");
+  }
+}
+
+async function request<T>(name: string, args?: unknown): Promise<T> {
+  const response = await post(name, args);
+  if (!response.ok) throw await failure(response);
+  return (await response.json()) as T;
+}
+
+/**
+ * Reads the server-sent events an apply streams: one frame per event, then
+ * one carrying the result or the error.
+ */
+async function stream<T>(
+  name: string,
+  args: unknown,
+  onEvent: (event: ApplyEvent) => void,
+): Promise<T> {
+  const response = await post(name, args);
+  if (!response.ok) throw await failure(response);
+  const body = response.body;
+  if (!body) throw new Error("loadout: the browser returned no response body");
+
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    pending += decoder.decode(value, { stream: true });
+    for (let cut = pending.indexOf("\n\n"); cut >= 0; cut = pending.indexOf("\n\n")) {
+      const data = pending
+        .slice(0, cut)
+        .split("\n")
+        .filter((line) => line.startsWith("data: "))
+        .map((line) => line.slice(6))
+        .join("\n");
+      pending = pending.slice(cut + 2);
+      if (!data) continue;
+      const message = JSON.parse(data) as { event?: ApplyEvent; result?: T; error?: string };
+      if (message.error) throw new Error(message.error);
+      if (message.event) onEvent(message.event);
+      if ("result" in message) return message.result as T;
+    }
+  }
+  throw new Error("loadout: the response ended before the result");
+}
+
+function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return inTauri ? invoke<T>(command, args) : request<T>(command, args);
+}
+
+function callStream<T>(
+  command: string,
+  args: Record<string, unknown>,
+  onEvent: (event: ApplyEvent) => void,
+): Promise<T> {
+  if (!inTauri) return stream<T>(command, args, onEvent);
+  const channel = new Channel<ApplyEvent>();
+  channel.onmessage = onEvent;
+  return invoke<T>(command, { ...args, onEvent: channel });
+}
+
+// --- the calls both shells make ---------------------------------------------
+
 export const api = {
-  machine: () => invoke<MachineInfo>("machine"),
-  repoState: (path: string) => invoke<RepoState>("repo_state", { path }),
-  cloneRepo: (url: string, dest: string) => invoke<string>("clone_repo", { url, dest }),
-  listHosts: (repo: string) => invoke<HostSummary[]>("list_hosts", { repo }),
-  setMachine: (repo: string, host: string) => invoke<void>("set_machine", { repo, host }),
-  overview: () => invoke<Overview>("overview"),
-  plan: () => invoke<Plan>("plan"),
-  apply: (resolutions: Record<string, Resolution>, onEvent: (event: ApplyEvent) => void) => {
-    const channel = new Channel<ApplyEvent>();
-    channel.onmessage = onEvent;
-    return invoke<ApplyReport>("apply", { resolutions, onEvent: channel });
-  },
-  applyPackages: (backend: PackageBackend, onEvent: (event: ApplyEvent) => void) => {
-    const channel = new Channel<ApplyEvent>();
-    channel.onmessage = onEvent;
-    return invoke<ApplyReport>("apply_packages", { backend, onEvent: channel });
-  },
-  nixStatus: () => invoke<NixStatus>("nix_status"),
-  runNix: (action: NixAction, onEvent: (event: ApplyEvent) => void) => {
-    const channel = new Channel<ApplyEvent>();
-    channel.onmessage = onEvent;
-    return invoke<void>("run_nix", { action, onEvent: channel });
-  },
-  maintenance: (backend: PackageBackend) =>
-    invoke<MaintenanceInfo[]>("maintenance", { backend }),
-  runMaintenance: (action: Maintenance, onEvent: (event: ApplyEvent) => void) => {
-    const channel = new Channel<ApplyEvent>();
-    channel.onmessage = onEvent;
-    return invoke<MaintenanceOutcome>("run_maintenance", { action, onEvent: channel });
-  },
+  machine: () => call<MachineInfo>("machine"),
+  repoState: (path: string) => call<RepoState>("repo_state", { path }),
+  cloneRepo: (url: string, dest: string) => call<string>("clone_repo", { url, dest }),
+  listHosts: (repo: string) => call<HostSummary[]>("list_hosts", { repo }),
+  setMachine: (repo: string, host: string) => call<void>("set_machine", { repo, host }),
+  overview: () => call<Overview>("overview"),
+  plan: () => call<Plan>("plan"),
+  apply: (resolutions: Record<string, Resolution>, onEvent: (event: ApplyEvent) => void) =>
+    callStream<ApplyReport>("apply", { resolutions }, onEvent),
+  applyPackages: (backend: PackageBackend, onEvent: (event: ApplyEvent) => void) =>
+    callStream<ApplyReport>("apply_packages", { backend }, onEvent),
+  nixStatus: () => call<NixStatus>("nix_status"),
+  runNix: (action: NixAction, onEvent: (event: ApplyEvent) => void) =>
+    callStream<void>("run_nix", { action }, onEvent),
+  maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
+  runMaintenance: (action: Maintenance, onEvent: (event: ApplyEvent) => void) =>
+    callStream<MaintenanceOutcome>("run_maintenance", { action }, onEvent),
+};
+
+// --- the web UI -------------------------------------------------------------
+
+/** The desktop app is always in; a browser may need the password first. */
+export async function session(): Promise<Session> {
+  if (inTauri) return { password: false, authenticated: true };
+  return request<Session>("session");
+}
+
+export async function signIn(password: string): Promise<void> {
+  const body = await request<{ token: string }>("login", { password });
+  storeToken(body.token);
+}
+
+export function signOut() {
+  storeToken(null);
+}
+
+/** The web UI is a desktop-app setting; a browser cannot turn it off. */
+export const web = {
+  status: () => invoke<WebStatus>("web_status"),
+  save: (enabled: boolean, port: number, password: string | null) =>
+    invoke<WebStatus>("web_save", { enabled, port, password }),
+  clearPassword: () => invoke<WebStatus>("web_clear_password"),
+  open: () => invoke<string>("web_open"),
 };
 
 export function errorMessage(e: unknown): string {

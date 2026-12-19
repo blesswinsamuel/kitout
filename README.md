@@ -92,6 +92,22 @@ Download the app (`.dmg`, AppImage, `.deb`) or the CLI (`.tar.gz`) from
 The macOS app is not notarized yet. After moving it to Applications, run
 `xattr -dr com.apple.quarantine /Applications/Loadout.app` once.
 
+## Web UI
+
+The app can serve its UI to a browser, so it is usable over a proxy or SSH
+tunnel. Turn it on in Settings → Web UI, choose a port (1421 by default) and
+optionally a password.
+
+The server runs while the app is open and listens on `127.0.0.1` only. Every
+API call needs a custom header that a page on another origin cannot send
+without a CORS preflight, which the server never answers. With a password
+set, browsers sign in once and keep a session for as long as the server runs;
+without one, anything that can reach the port sees the UI.
+
+In development, Vite proxies `/api` to the app's server, so the dev server
+URL works in a browser too — `bun tauri dev`, then open
+`http://localhost:1420`.
+
 ## CLI
 
 ```sh
@@ -122,7 +138,8 @@ cargo run -p loadout-cli -- --help
 ```
 
 Layout: `crates/core` (engine), `crates/cli` (`loadout` binary),
-`app/` (SolidJS + Tailwind frontend) and `app/src-tauri` (desktop shell).
+`crates/web` (the UI over HTTP, for a browser), `app/` (SolidJS + Tailwind
+frontend) and `app/src-tauri` (desktop shell).
 See [AGENTS.md](AGENTS.md) for conventions.
 
 ## License

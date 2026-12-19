@@ -1,14 +1,139 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { FolderOpen, GitBranch } from "lucide-solid";
-import { createSignal, For, Show } from "solid-js";
+import { ExternalLink, FolderOpen, GitBranch } from "lucide-solid";
+import { createEffect, createResource, createSignal, For, Show } from "solid-js";
 import { PageHeader } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardHeader } from "../components/ui/card";
-import { api, errorMessage, type HostSummary, type MachineInfo } from "../lib/api";
+import {
+  api,
+  errorMessage,
+  inTauri,
+  signOut,
+  web,
+  type HostSummary,
+  type MachineInfo,
+} from "../lib/api";
 import { cn } from "../lib/cn";
 
 /** Offered on a machine that has not been pointed at a repo yet. */
 const DEFAULT_REPO = "~/dotfiles";
+
+/**
+ * Serving the UI to a browser: the app hosts the server while it runs, and the
+ * Vite dev server proxies `/api` to this port, which is how devyard reaches it.
+ */
+function WebCard() {
+  const [status, { mutate }] = createResource(web.status);
+  const [enabled, setEnabled] = createSignal(false);
+  const [port, setPort] = createSignal("1421");
+  const [password, setPassword] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+
+  // The saved settings arrive after the first render.
+  createEffect(() => {
+    const current = status();
+    if (!current) return;
+    setEnabled(current.enabled);
+    setPort(String(current.port));
+  });
+
+  const apply = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = () => {
+    const number = Number(port());
+    if (!Number.isInteger(number) || number < 1 || number > 65535) {
+      setError("The port must be between 1 and 65535.");
+      return;
+    }
+    void apply(async () => {
+      mutate(await web.save(enabled(), number, password().trim() || null));
+      setPassword("");
+    });
+  };
+
+  const removePassword = () => void apply(async () => mutate(await web.clearPassword()));
+
+  const openInBrowser = () =>
+    void apply(async () => {
+      await web.open();
+    });
+
+  return (
+    <Card>
+      <CardHeader
+        title="Web UI"
+        description="Serve this UI to a browser on this machine, and through devyard."
+      />
+      <div class="space-y-3 p-4">
+        <label class="flex items-center justify-between gap-4 text-[13px]">
+          Serve in a browser
+          <input
+            type="checkbox"
+            checked={enabled()}
+            onChange={(e) => setEnabled(e.currentTarget.checked)}
+            class="size-3.5 accent-primary"
+          />
+        </label>
+        <label class="flex items-center justify-between gap-4 text-[13px]">
+          Port
+          <input
+            value={port()}
+            onInput={(e) => setPort(e.currentTarget.value)}
+            class="h-7 w-20 rounded-md border bg-background px-2 text-right font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40"
+          />
+        </label>
+        <div class="flex gap-2">
+          <input
+            type="password"
+            value={password()}
+            onInput={(e) => setPassword(e.currentTarget.value)}
+            placeholder={status()?.hasPassword ? "A password is set" : "No password"}
+            autocomplete="new-password"
+            class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40"
+          />
+          <Show when={status()?.hasPassword}>
+            <Button variant="outline" onClick={removePassword} disabled={busy()}>
+              Remove
+            </Button>
+          </Show>
+        </div>
+        <div class="text-[11px] text-muted-foreground">
+          Without a password, anything that can reach the port sees the UI. The server listens on this
+          machine only; devyard proxies it. Changing these settings signs browsers out.
+        </div>
+        <Show when={error()}>
+          <div class="selectable rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+            {error()}
+          </div>
+        </Show>
+        <div class="flex items-center justify-between gap-2">
+          <span class="truncate font-mono text-[11px] text-muted-foreground">
+            {status()?.running ? status()?.url : "not running"}
+          </span>
+          <div class="flex gap-2">
+            <Button variant="outline" onClick={openInBrowser} disabled={!status()?.running || busy()}>
+              <ExternalLink /> Open
+            </Button>
+            <Button onClick={save} disabled={busy()}>
+              {busy() ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 /** Machine setup: which repo and which host. Also the first-run screen. */
 export function SettingsView(props: { machine: MachineInfo | undefined; firstRun: boolean; onSaved: () => void }) {
@@ -48,6 +173,8 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
   if (repo()) void loadHosts(repo());
 
   const pick = async () => {
+    // The dialog is the desktop app's; a browser types the path instead.
+    if (!inTauri) return;
     const dir = await open({ directory: true, title: "Choose the repo that contains loadout.yaml" });
     if (typeof dir === "string") {
       setRepo(dir);
@@ -113,8 +240,7 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
               />
               <Button variant="outline" onClick={pick}>
                 <FolderOpen /> Choose…
-              </Button>
-            </div>
+              </Button>            </div>
             <Show when={missing()}>
               <div class="space-y-2 border-t p-4">
                 <div class="text-xs text-muted-foreground">
@@ -161,6 +287,10 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
             </div>
           </Card>
 
+          <Show when={inTauri && !props.firstRun}>
+            <WebCard />
+          </Show>
+
           <Show when={error()}>
             <div class="selectable rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">{error()}</div>
           </Show>
@@ -172,9 +302,21 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
             </Button>
           </div>
 
-          <Show when={!props.firstRun}>
-            <div class="pt-4 text-center text-[11px] text-muted-foreground">loadout {props.machine?.version}</div>
-          </Show>
+          <div class="flex items-center justify-center gap-3 pt-4 text-[11px] text-muted-foreground">
+            <span>loadout {props.machine?.version}</span>
+            <Show when={!inTauri}>
+              <button
+                type="button"
+                class="underline-offset-2 hover:text-foreground hover:underline"
+                onClick={() => {
+                  signOut();
+                  location.reload();
+                }}
+              >
+                Sign out
+              </button>
+            </Show>
+          </div>
         </div>
       </div>
     </div>
