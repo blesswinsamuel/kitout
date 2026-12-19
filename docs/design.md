@@ -69,7 +69,14 @@ what mise cannot: formulae, casks and App Store apps. Both are declared, not
 bundled — loadout runs `brew list` / `mas list` and compares, so there is no
 `Brewfile` to generate or keep in sync. `packages.prune: true` removes
 installed packages that the profiles do not list; the default is to leave
-them alone. Nix stays outside loadout; the two run side by side.
+them alone. Prune only touches what the user asked for: formulae are taken
+from `brew list --installed-on-request`, intersected with `brew leaves`, so
+dependencies another formula needs are never removed. Tools loadout runs
+itself (`mise`, `mas`, `dockutil`, `utiluti`, `op`, `git`) are never pruned.
+Mise tools are compared through `mise registry`, so a short name
+(`oh-my-pi`) and its backend id (`github:can1357/oh-my-pi`) are one tool
+rather than a create followed by a remove.
+Nix stays outside loadout; the two run side by side.
 
 ### System (macOS)
 
