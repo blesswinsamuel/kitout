@@ -13,8 +13,13 @@ export default defineConfig({
   plugins: [solid(), tailwindcss()],
   clearScreen: false,
   server: {
+    // Bind IPv4 loopback explicitly: devyard proxies to 127.0.0.1, while Vite's
+    // default "localhost" binds [::1] only and would leave the devyard URL 502.
+    host: "127.0.0.1",
     port: 1420,
     strictPort: true,
+    // devyard serves this dev server under its own domain and forwards Host.
+    allowedHosts: [".dev.bless.win"],
     proxy: {
       "/api": { target: `http://127.0.0.1:${WEB_UI_PORT}`, changeOrigin: true },
     },
