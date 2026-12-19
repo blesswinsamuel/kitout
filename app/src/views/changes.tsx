@@ -277,6 +277,9 @@ export function ChangesView(props: {
                       <Show when={i().section === "file" && i().mode === "generated"}>
                         <span>written from packages.mise</span>
                       </Show>
+                      <Show when={i().section === "file" && i().mode === "merge"}>
+                        <span>keys merged into an existing config</span>
+                      </Show>
                       <Show when={i().identifier}>
                         <span>
                           id <span class="font-mono text-foreground">{i().identifier}</span>

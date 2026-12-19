@@ -19,6 +19,25 @@ use anyhow::{Context as _, Result, anyhow, bail};
 
 use crate::paths;
 
+/// Whether `reference` has the shape of a supported secret ref. Only checks
+/// the form; [`Secrets::resolve`] is what looks the value up.
+pub fn is_valid_reference(reference: &str) -> bool {
+    let Some((scheme, rest)) = reference.split_once("://") else {
+        return false;
+    };
+    match scheme {
+        "env" => !rest.is_empty() && !rest.chars().any(char::is_whitespace),
+        "dotenv" => rest
+            .split_once('#')
+            .is_some_and(|(file, key)| !file.is_empty() && !key.is_empty()),
+        "keychain" => rest
+            .split_once('/')
+            .is_some_and(|(service, account)| !service.is_empty() && !account.is_empty()),
+        "op" => !rest.is_empty(),
+        _ => false,
+    }
+}
+
 pub struct Secrets {
     home: PathBuf,
     repo: PathBuf,

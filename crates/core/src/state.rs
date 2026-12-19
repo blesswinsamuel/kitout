@@ -17,8 +17,20 @@ pub struct State {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Entry {
-    Link { to: PathBuf },
-    Content { sha256: String },
+    Link {
+        to: PathBuf,
+    },
+    Content {
+        sha256: String,
+    },
+    /// Keys loadout last merged into a shared config file. `keys` maps the
+    /// JSON-encoded key path to the sha256 of the value written; values
+    /// (including secrets) are never stored.
+    Merged {
+        format: crate::merge::MergeFormat,
+        keys: BTreeMap<String, String>,
+        created: bool,
+    },
 }
 
 impl State {

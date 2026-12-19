@@ -10,11 +10,20 @@ import {
   type Agents,
   type Harness,
   type HarnessEntryState,
+  type Provider,
+  type ProviderApi,
   type Skills,
 } from "../lib/api";
 import { cn } from "../lib/cn";
 
 const DEFAULT_SOURCE = "agents/skills";
+
+const PROVIDER_APIS: { value: ProviderApi; label: string }[] = [
+  { value: "anthropic", label: "Anthropic" },
+  { value: "openai", label: "OpenAI Chat Completions" },
+  { value: "openai-responses", label: "OpenAI Responses" },
+  { value: "google", label: "Google Gemini" },
+];
 
 const entryMeta: Record<
   HarnessEntryState,
@@ -32,12 +41,32 @@ function clone(agents: Agents | undefined): Agents {
 /** Trims and drops empty fields so the YAML stays small. */
 function cleanAgents(agents: Agents): Agents {
   const out: Agents = {};
+  const providers: Record<string, Provider> = {};
+  for (const [id, settings] of Object.entries(agents.providers ?? {})) {
+    const name = id.trim();
+    if (!name) continue;
+    const provider: Provider = { api: settings.api, baseUrl: settings.baseUrl.trim() };
+    const display = settings.name?.trim();
+    if (display) provider.name = display;
+    const apiKey = settings.apiKey?.trim();
+    if (apiKey) provider.apiKey = apiKey;
+    providers[name] = provider;
+  }
+  if (Object.keys(providers).length > 0) out.providers = providers;
   const harnesses: Record<string, Harness> = {};
   for (const [id, settings] of Object.entries(agents.harnesses ?? {})) {
     const name = id.trim();
     if (!name) continue;
+    const harness: Harness = {};
     const dir = settings.skillsDir?.trim();
-    harnesses[name] = dir ? { skillsDir: dir } : {};
+    if (dir) harness.skillsDir = dir;
+    const provider = settings.provider?.trim();
+    if (provider) {
+      harness.provider = provider;
+      const model = settings.model?.trim();
+      if (model) harness.model = model;
+    }
+    harnesses[name] = harness;
   }
   if (Object.keys(harnesses).length > 0) out.harnesses = harnesses;
   const skills: Skills = {};
@@ -55,6 +84,7 @@ function hasAgents(agents: Agents | undefined): boolean {
   if (!agents) return false;
   return (
     Object.keys(agents.harnesses ?? {}).length > 0 ||
+    Object.keys(agents.providers ?? {}).length > 0 ||
     !!agents.skills?.source ||
     (agents.skills?.include?.length ?? 0) > 0 ||
     (agents.skills?.exclude?.length ?? 0) > 0
@@ -70,6 +100,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
   const [notice, setNotice] = createSignal<string | null>(null);
   const [newHarness, setNewHarness] = createSignal("");
   const [newDir, setNewDir] = createSignal("");
+  const [newProvider, setNewProvider] = createSignal("");
 
   const profiles = () => info()?.profiles ?? [];
   const activeProfile = () => profiles().find((p) => p.profile === profile()) ?? undefined;
@@ -77,6 +108,15 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
   const isKnown = (id: string) => known().some((h) => h.id === id);
   const harnessEntries = () => Object.entries(draft().harnesses ?? {});
   const customHarnesses = () => harnessEntries().filter(([id]) => !isKnown(id));
+  const providerEntries = () => Object.entries(draft().providers ?? {});
+  const providerOptions = (current?: string) => {
+    const ids = new Set<string>([
+      ...Object.keys(info()?.providers ?? {}),
+      ...Object.keys(draft().providers ?? {}),
+    ]);
+    if (current) ids.add(current);
+    return [...ids].sort();
+  };
 
   createEffect(() => {
     const data = info();
@@ -105,13 +145,27 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
       return { ...d, harnesses };
     });
 
-  const setSkillsDir = (id: string, value: string) =>
+  const setHarness = (id: string, patch: Partial<Harness>) =>
     setDraft((d) => {
       const harnesses = { ...(d.harnesses ?? {}) };
-      const dir = value.trim();
-      harnesses[id] = dir ? { skillsDir: value } : {};
+      const next: Harness = { ...(harnesses[id] ?? {}), ...patch };
+      if (!next.skillsDir?.trim()) delete next.skillsDir;
+      if (!next.provider?.trim()) {
+        delete next.provider;
+        delete next.model;
+      } else if (!next.model?.trim()) {
+        delete next.model;
+      }
+      harnesses[id] = next;
       return { ...d, harnesses };
     });
+
+  const setSkillsDir = (id: string, value: string) => setHarness(id, { skillsDir: value });
+
+  const setHarnessProvider = (id: string, value: string) =>
+    setHarness(id, { provider: value || undefined, model: value ? draft().harnesses?.[id]?.model : undefined });
+
+  const setHarnessModel = (id: string, value: string) => setHarness(id, { model: value });
 
   const removeHarness = (id: string) => toggleHarness(id, false);
 
@@ -127,6 +181,44 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
     setNewDir("");
     setNotice(null);
   };
+
+  const setProvider = (id: string, patch: Partial<Provider>) =>
+    setDraft((d) => {
+      const providers = { ...(d.providers ?? {}) };
+      const current = providers[id] ?? { api: "anthropic" as ProviderApi, baseUrl: "" };
+      providers[id] = { ...current, ...patch };
+      return { ...d, providers };
+    });
+
+  const addProvider = () => {
+    const id = newProvider().trim();
+    if (!id || draft().providers?.[id]) return;
+    setDraft((d) => ({
+      ...d,
+      providers: {
+        ...(d.providers ?? {}),
+        [id]: { api: "anthropic", baseUrl: "" },
+      },
+    }));
+    setNewProvider("");
+    setNotice(null);
+  };
+
+  const removeProvider = (id: string) =>
+    setDraft((d) => {
+      const providers = { ...(d.providers ?? {}) };
+      delete providers[id];
+      const harnesses = { ...(d.harnesses ?? {}) };
+      for (const [hid, settings] of Object.entries(harnesses)) {
+        if (settings.provider === id) {
+          const next = { ...settings };
+          delete next.provider;
+          delete next.model;
+          harnesses[hid] = next;
+        }
+      }
+      return { ...d, providers, harnesses };
+    });
 
   const source = () => draft().skills?.source ?? "";
   const setSource = (value: string) =>
@@ -293,37 +385,164 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                   Editing profile{" "}
                   <span class="font-mono text-foreground">{activeProfile()!.profile}</span> in{" "}
                   <span class="font-mono">loadout.yaml</span>. Applying links the selected skills into
-                  each enabled harness.
+                  each enabled harness and merges provider settings into their config files.
                 </div>
 
                 <Card>
                   <CardHeader
+                    title="Providers"
+                    description="Model endpoints harnesses can use. API keys are secret refs, resolved only at apply time."
+                  />
+                  <div class="divide-y">
+                    <For each={providerEntries()}>
+                      {([id, provider]) => (
+                        <div class="space-y-1.5 px-4 py-2">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="w-36 shrink-0 truncate font-mono text-[12px]">{id}</span>
+                            <input
+                              value={provider.name ?? ""}
+                              onInput={(e) => setProvider(id, { name: e.currentTarget.value })}
+                              placeholder="Display name (optional)"
+                              aria-label={`${id} display name`}
+                              class="h-7 min-w-32 flex-1 rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+                            />
+                            <select
+                              value={provider.api}
+                              onChange={(e) =>
+                                setProvider(id, { api: e.currentTarget.value as ProviderApi })
+                              }
+                              aria-label={`${id} API`}
+                              class="h-7 rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+                            >
+                              <For each={PROVIDER_APIS}>
+                                {(api) => <option value={api.value}>{api.label}</option>}
+                              </For>
+                            </select>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              aria-label={`Remove provider ${id}`}
+                              onClick={() => removeProvider(id)}
+                            >
+                              <Trash2 />
+                            </Button>
+                          </div>
+                          <div class="flex flex-wrap gap-2">
+                            <input
+                              value={provider.baseUrl}
+                              onInput={(e) => setProvider(id, { baseUrl: e.currentTarget.value })}
+                              placeholder="https://api.example.com/v1"
+                              aria-label={`${id} base URL`}
+                              class="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+                            />
+                            <input
+                              value={provider.apiKey ?? ""}
+                              onInput={(e) => setProvider(id, { apiKey: e.currentTarget.value })}
+                              placeholder="API key ref, e.g. env://MY_API_KEY"
+                              aria-label={`${id} API key reference`}
+                              class="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </For>
+                    <div class="flex flex-wrap items-center gap-2 px-4 py-2">
+                      <input
+                        value={newProvider()}
+                        onInput={(e) => setNewProvider(e.currentTarget.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") addProvider();
+                        }}
+                        placeholder="provider-id"
+                        aria-label="New provider id"
+                        class="h-7 w-44 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={addProvider}
+                        disabled={!newProvider().trim() || !!draft().providers?.[newProvider().trim()]}
+                      >
+                        <Plus /> Add provider
+                      </Button>
+                    </div>
+                  </div>
+                  <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
+                    Use <span class="font-mono">env://NAME</span>,{" "}
+                    <span class="font-mono">dotenv://~/.env#NAME</span>,{" "}
+                    <span class="font-mono">keychain://service/account</span> or{" "}
+                    <span class="font-mono">op://vault/item/field</span> for the API key. Literal keys
+                    are rejected; files that receive a resolved key are written with mode 0600 and
+                    their diffs are hidden.
+                  </div>
+                </Card>
+
+                <Card>
+                  <CardHeader
                     title="Harnesses"
-                    description="Agent tools that read skills. Enable one to link the skills into its directory."
+                    description="Agent tools that read skills. Enable one to link the skills into its directory and configure its provider."
                   />
                   <div class="divide-y">
                     <For each={known()}>
                       {(h) => {
                         const settings = () => draft().harnesses?.[h.id];
                         return (
-                          <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2">
-                            <label class="flex w-44 shrink-0 items-center gap-2 text-[13px]">
+                          <div class="px-4 py-2">
+                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                              <label class="flex w-48 shrink-0 items-center gap-2 text-[13px]">
+                                <input
+                                  type="checkbox"
+                                  checked={enabled(h.id)}
+                                  onChange={(e) => toggleHarness(h.id, e.currentTarget.checked)}
+                                  class="size-3.5 accent-primary"
+                                />
+                                <span class="min-w-0">
+                                  <span class="block truncate">{h.label}</span>
+                                  <span class="block truncate font-mono text-[11px] text-muted-foreground">
+                                    {h.id}
+                                  </span>
+                                </span>
+                              </label>
                               <input
-                                type="checkbox"
-                                checked={enabled(h.id)}
-                                onChange={(e) => toggleHarness(h.id, e.currentTarget.checked)}
-                                class="size-3.5 accent-primary"
+                                value={settings()?.skillsDir ?? ""}
+                                onInput={(e) => setSkillsDir(h.id, e.currentTarget.value)}
+                                disabled={!enabled(h.id)}
+                                placeholder={h.defaultSkillsDir}
+                                aria-label={`${h.id} skills directory`}
+                                class="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50 max-sm:h-9 max-sm:text-base"
                               />
-                              <span class="font-mono text-[12px]">{h.id}</span>
-                            </label>
-                            <input
-                              value={settings()?.skillsDir ?? ""}
-                              onInput={(e) => setSkillsDir(h.id, e.currentTarget.value)}
-                              disabled={!enabled(h.id)}
-                              placeholder={h.defaultSkillsDir}
-                              aria-label={`${h.id} skills directory`}
-                              class="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50 max-sm:h-9 max-sm:text-base"
-                            />
+                            </div>
+                            <Show when={enabled(h.id) && h.providerConfig}>
+                              <div class="mt-1.5 flex flex-wrap items-center gap-2 pl-5">
+                                <select
+                                  value={settings()?.provider ?? ""}
+                                  onChange={(e) => setHarnessProvider(h.id, e.currentTarget.value)}
+                                  aria-label={`${h.id} provider`}
+                                  class="h-7 min-w-36 rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+                                >
+                                  <option value="">No provider</option>
+                                  <For each={providerOptions(settings()?.provider)}>
+                                    {(id) => <option value={id}>{id}</option>}
+                                  </For>
+                                </select>
+                                <input
+                                  value={settings()?.model ?? ""}
+                                  onInput={(e) => setHarnessModel(h.id, e.currentTarget.value)}
+                                  disabled={!settings()?.provider}
+                                  placeholder="model (optional)"
+                                  aria-label={`${h.id} model`}
+                                  class="h-7 min-w-36 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50 max-sm:h-9 max-sm:text-base"
+                                />
+                                <span class="truncate text-[11px] text-muted-foreground">
+                                  → <span class="font-mono">{h.providerConfig}</span>
+                                </span>
+                              </div>
+                            </Show>
+                            <Show when={enabled(h.id) && !h.providerConfig}>
+                              <div class="mt-1 pl-5 text-[11px] text-muted-foreground">
+                                Skills only — loadout does not write provider config for this harness.
+                              </div>
+                            </Show>
                           </div>
                         );
                       }}
@@ -331,7 +550,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                     <For each={customHarnesses()}>
                       {([id, settings]) => (
                         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2">
-                          <div class="flex w-44 shrink-0 items-center gap-2 text-[13px]">
+                          <div class="flex w-48 shrink-0 items-center gap-2 text-[13px]">
                             <input
                               type="checkbox"
                               checked={enabled(id)}
@@ -484,11 +703,22 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                       <For each={data().activeHarnesses}>
                         {(h) => (
                           <div class="px-4 py-2">
-                            <div class="flex items-center gap-3 text-[12px]">
-                              <span class="w-44 shrink-0 font-mono">{h.id}</span>
+                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+                              <span class="min-w-0 w-48 shrink-0">
+                                <span class="block truncate">{h.label}</span>
+                                <span class="block truncate font-mono text-[11px] text-muted-foreground">
+                                  {h.id}
+                                </span>
+                              </span>
                               <span class="selectable min-w-0 flex-1 truncate font-mono text-muted-foreground">
                                 {h.skillsDir}
                               </span>
+                              <Show when={h.provider}>
+                                <Badge tone="neutral">
+                                  {h.provider}
+                                  {h.model ? ` · ${h.model}` : ""}
+                                </Badge>
+                              </Show>
                             </div>
                             <Show
                               when={h.entries.length > 0}

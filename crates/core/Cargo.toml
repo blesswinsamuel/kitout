@@ -17,6 +17,8 @@ pbkdf2 = "0.12"
 similar = "3"
 sha2 = "0.10"
 yaml-edit = "0.3.6"
+jsonc-parser = { version = "0.34.2", features = ["cst", "serde_json"] }
+toml_edit = "0.25.21"
 
 [dev-dependencies]
 tempfile = "3"

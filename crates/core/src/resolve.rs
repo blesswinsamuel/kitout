@@ -8,8 +8,10 @@ use serde::Serialize;
 
 use crate::agents;
 use crate::config::{Agents, Config, Macos, Mode, Vars};
+use crate::merge::MergeSpec;
 use crate::packages;
 use crate::paths;
+use crate::providers;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,8 +43,12 @@ pub struct ResolvedAgents {
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedHarness {
     pub id: String,
+    pub label: String,
     /// Skills directory as shown to the user (with `~` for home).
     pub skills_dir: String,
+    /// Provider id configured for this harness, if any.
+    pub provider: Option<String>,
+    pub model: Option<String>,
     /// Absolute skills directory on this machine.
     #[serde(skip)]
     pub path: PathBuf,
@@ -60,6 +66,9 @@ pub struct ResolvedFile {
     pub mode: Mode,
     /// Content written for `Mode::Generated`.
     pub generated: Option<String>,
+    /// Key-level edits for `Mode::Merge`.
+    #[serde(skip)]
+    pub merge: Option<MergeSpec>,
     /// The profile that defined this file (the last one, if several did).
     pub profile: String,
 }
@@ -111,6 +120,7 @@ pub fn resolve(
                     source: Some(spec.source),
                     mode: spec.mode,
                     generated: None,
+                    merge: None,
                     profile: name.clone(),
                 },
             );
@@ -136,13 +146,20 @@ pub fn resolve(
                 source_path: None,
                 mode: Mode::Generated,
                 generated: Some(generated),
+                merge: None,
                 profile: mise.profile.clone(),
             },
         );
     }
 
-    let resolved_agents =
-        resolve_agents(&agents, agents_profile.as_deref(), repo, home, &mut files)?;
+    let resolved_agents = resolve_agents(
+        &agents,
+        agents_profile.as_deref(),
+        repo,
+        home,
+        config_home,
+        &mut files,
+    )?;
 
     Ok(Resolved {
         host: host.to_string(),
@@ -160,8 +177,10 @@ fn resolve_agents(
     profile: Option<&str>,
     repo: &Path,
     home: &Path,
+    config_home: &Path,
     files: &mut BTreeMap<PathBuf, ResolvedFile>,
 ) -> Result<ResolvedAgents> {
+    let attrs = profile.unwrap_or_default().to_string();
     let skills = agents.skills.as_ref();
     let source = agents::skills_source(skills.unwrap_or(&crate::config::Skills::default()));
     let source = source.trim_end_matches('/').to_string();
@@ -171,73 +190,123 @@ fn resolve_agents(
         harnesses: Vec::new(),
         blocked: None,
     };
+    let mut blocked: Vec<String> = Vec::new();
 
     let mut dirs: Vec<(String, PathBuf)> = Vec::new();
     for (id, settings) in &agents.harnesses {
         if let Some(dir) = agents::expand_skills_dir(id, settings, home) {
             out.harnesses.push(ResolvedHarness {
                 id: id.clone(),
+                label: agents::harness_spec(id)
+                    .map(|spec| spec.label)
+                    .unwrap_or(id.as_str())
+                    .to_string(),
                 skills_dir: paths::display(&dir, home),
+                provider: settings.provider.clone(),
+                model: settings.model.clone(),
                 path: dir.clone(),
             });
             dirs.push((id.clone(), dir));
         }
     }
 
-    let Some(skills) = skills else {
-        return Ok(out);
-    };
-    if dirs.is_empty() {
-        return Ok(out);
+    // Provider configs are independent of skills: a harness can configure a
+    // provider without skills being enabled.
+    let mut planned: BTreeMap<PathBuf, String> = BTreeMap::new();
+    for (id, settings) in &agents.harnesses {
+        let Some(provider_id) = settings.provider.as_deref() else {
+            continue;
+        };
+        match providers::plan(
+            id,
+            settings,
+            provider_id,
+            &agents.providers,
+            home,
+            config_home,
+        ) {
+            Ok(planned_files) => {
+                for planned_file in planned_files {
+                    let target = planned_file.path;
+                    if files.contains_key(&target) {
+                        bail!(
+                            "profile {attrs:?}: agents writes {}, which is also in files",
+                            paths::display(&target, home)
+                        );
+                    }
+                    if let Some(other) = planned.get(&target) {
+                        bail!(
+                            "agents: harnesses {other} and {id} both write {}",
+                            paths::display(&target, home)
+                        );
+                    }
+                    planned.insert(target.clone(), id.clone());
+                    files.insert(
+                        target.clone(),
+                        ResolvedFile {
+                            path: target,
+                            source: None,
+                            source_path: None,
+                            mode: Mode::Merge,
+                            generated: None,
+                            merge: Some(planned_file.spec),
+                            profile: attrs.clone(),
+                        },
+                    );
+                }
+            }
+            Err(reason) => blocked.push(reason),
+        }
     }
 
-    let source_dir = repo.join(&source);
-    let Some(available) =
-        agents::scan_skills(&source_dir).map_err(|e| anyhow!("profile {profile:?}: {e:#}"))?
-    else {
-        out.blocked = Some(format!("agents: skills source {source} does not exist"));
-        return Ok(out);
-    };
-    let selected = match agents::select_skills(&available, skills, &source) {
-        Ok(selected) => selected,
-        Err(reason) => {
-            out.blocked = Some(reason);
-            return Ok(out);
+    if let Some(skills) = skills
+        && !dirs.is_empty()
+    {
+        let source_dir = repo.join(&source);
+        match agents::scan_skills(&source_dir).map_err(|e| anyhow!("profile {profile:?}: {e:#}"))? {
+            None => blocked.push(format!("agents: skills source {source} does not exist")),
+            Some(available) => match agents::select_skills(&available, skills, &source) {
+                Err(reason) => blocked.push(reason),
+                Ok(selected) => {
+                    out.skills = selected.clone();
+                    let mut written: BTreeMap<PathBuf, String> = BTreeMap::new();
+                    for (harness, dir) in &dirs {
+                        for name in &selected {
+                            let target = dir.join(name);
+                            if files.contains_key(&target) {
+                                bail!(
+                                    "profile {attrs:?}: agents writes {}, which is also in files",
+                                    paths::display(&target, home)
+                                );
+                            }
+                            if let Some(other) = written.get(&target) {
+                                bail!(
+                                    "agents: harnesses {other} and {harness} both write {}",
+                                    paths::display(&target, home)
+                                );
+                            }
+                            written.insert(target.clone(), harness.clone());
+                            let rel = format!("{source}/{name}");
+                            files.insert(
+                                target.clone(),
+                                ResolvedFile {
+                                    path: target,
+                                    source_path: Some(repo.join(&rel)),
+                                    source: Some(rel),
+                                    mode: Mode::Link,
+                                    generated: None,
+                                    merge: None,
+                                    profile: attrs.clone(),
+                                },
+                            );
+                        }
+                    }
+                }
+            },
         }
-    };
-    out.skills = selected.clone();
-
-    let mut written: BTreeMap<PathBuf, String> = BTreeMap::new();
-    let attrs = profile.unwrap_or_default().to_string();
-    for (harness, dir) in &dirs {
-        for name in &selected {
-            let target = dir.join(name);
-            if files.contains_key(&target) {
-                bail!(
-                    "profile {attrs:?}: agents writes {}, which is also in files",
-                    paths::display(&target, home)
-                );
-            }
-            if let Some(other) = written.get(&target) {
-                bail!(
-                    "agents: harnesses {other} and {harness} both write {}",
-                    paths::display(&target, home)
-                );
-            }
-            written.insert(target.clone(), harness.clone());
-            let rel = format!("{source}/{name}");
-            files.insert(
-                target.clone(),
-                ResolvedFile {
-                    path: target,
-                    source_path: Some(repo.join(&rel)),
-                    source: Some(rel),
-                    mode: Mode::Link,
-                    generated: None,
-                    profile: attrs.clone(),
-                },
-            );
-        }
+    }
+    if !blocked.is_empty() {
+        out.blocked = Some(blocked.join("; "));
     }
     Ok(out)
 }

@@ -8,9 +8,11 @@ pub mod files;
 pub mod machine;
 pub mod macos;
 pub mod maintenance;
+pub mod merge;
 pub mod nix;
 pub mod packages;
 pub mod paths;
+pub mod providers;
 pub mod repo;
 pub mod resolve;
 pub mod runner;
@@ -266,7 +268,7 @@ impl Engine {
             .hosts
             .get(&self.ctx.host)
             .ok_or_else(|| anyhow!("unknown host {:?}", self.ctx.host))?;
-        let profiles = host
+        let profiles: Vec<_> = host
             .profiles
             .iter()
             .filter_map(|name| {
@@ -279,6 +281,10 @@ impl Engine {
                     })
             })
             .collect();
+        let mut merged = config::Agents::default();
+        for profile in &profiles {
+            agents::merge(&mut merged, &profile.agents);
+        }
         let source_dir = self.ctx.repo.join(&resolved.agents.source);
         let skills = agents::scan_skills(&source_dir)?.unwrap_or_default();
         let state = state::State::load(&self.ctx.state_dir)?;
@@ -293,7 +299,10 @@ impl Engine {
             )?;
             active_harnesses.push(agents::ActiveHarness {
                 id: harness.id.clone(),
+                label: harness.label.clone(),
                 skills_dir: harness.skills_dir.clone(),
+                provider: harness.provider.clone(),
+                model: harness.model.clone(),
                 entries,
             });
         }
@@ -302,13 +311,21 @@ impl Engine {
             profiles,
             known_harnesses: agents::KNOWN_HARNESSES
                 .iter()
-                .map(|(id, dir)| agents::KnownHarness {
-                    id: id.to_string(),
-                    default_skills_dir: dir.to_string(),
+                .map(|spec| agents::KnownHarness {
+                    id: spec.id.to_string(),
+                    label: spec.label.to_string(),
+                    default_skills_dir: spec.default_skills_dir.to_string(),
+                    provider_config: spec.provider_config.map(str::to_string),
+                    provider_apis: spec
+                        .provider_apis
+                        .iter()
+                        .map(|api| api.as_str().to_string())
+                        .collect(),
                 })
                 .collect(),
             source: resolved.agents.source.clone(),
             skills,
+            providers: merged.providers,
             active_harnesses,
             blocked: resolved.agents.blocked.clone(),
         })

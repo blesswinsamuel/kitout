@@ -1897,6 +1897,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "jsonc-parser"
+version = "0.34.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37d02357f104f0cb7ef2b2d8c18b814af0350311618e8741ffb201d834fcc3f7"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "jsonptr"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2018,6 +2027,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "hostname",
+ "jsonc-parser",
  "minijinja",
  "pbkdf2",
  "serde",
@@ -2026,6 +2036,7 @@ dependencies = [
  "sha2 0.10.9",
  "similar",
  "tempfile",
+ "toml_edit",
  "yaml-edit",
 ]
 
@@ -3904,6 +3915,7 @@ dependencies = [
  "indexmap 2.14.2",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

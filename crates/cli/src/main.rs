@@ -393,6 +393,11 @@ fn print_agents(info: &loadout_core::agents::AgentsInfo) {
         println!("harnesses:");
         for harness in &info.active_harnesses {
             println!("  {:<16} {}", harness.id, harness.skills_dir);
+            if harness.provider.is_some() || harness.model.is_some() {
+                let provider = harness.provider.as_deref().unwrap_or("-");
+                let model = harness.model.as_deref().unwrap_or("-");
+                println!("    provider: {provider}  model: {model}");
+            }
             for entry in &harness.entries {
                 let state = match entry.state {
                     loadout_core::agents::HarnessEntryState::Managed => "managed",
@@ -401,6 +406,25 @@ fn print_agents(info: &loadout_core::agents::AgentsInfo) {
                 };
                 println!("    {state:<9} {:<30} {}", entry.name, entry.kind);
             }
+        }
+    }
+    if info.providers.is_empty() {
+        println!("providers: none");
+    } else {
+        println!("providers:");
+        for (id, provider) in &info.providers {
+            let name = provider.name.as_deref().unwrap_or(id);
+            let key = if provider.api_key.is_some() {
+                " (api key)"
+            } else {
+                ""
+            };
+            println!(
+                "  {:<16} {:<18} {} {name}{key}",
+                id,
+                provider.api.as_str(),
+                provider.base_url
+            );
         }
     }
     println!("source: {}", info.source);

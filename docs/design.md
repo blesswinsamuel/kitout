@@ -113,6 +113,49 @@ neither compared nor cleared; dock settings and default apps compare per key. On
 Every command these layers run goes through one `Executor` trait, so tests
 replay canned output instead of touching the machine.
 
+### Agents
+
+`profiles.*.agents` covers skills and provider configuration, editable in the
+app's AI agents page (which writes back to `loadout.yaml`).
+
+**Harnesses.** A built-in registry knows the skills directory and provider
+config of the common harnesses (Claude Code, Codex, OpenCode, Pi, Hermes,
+OpenClaw, Antigravity, Gemini CLI, Cursor, VS Code/Copilot, Zed, Cline, Qwen
+Code, Windsurf), and any other harness can be added with an explicit
+`skillsDir`. With `agents.skills`, each selected skill directory in the repo
+is symlinked into every enabled harness's directory. Entries already in a
+harness directory that loadout did not create are shown as unmanaged and
+left alone; an entry where the repo wants a skill is a conflict.
+
+**Providers.** `agents.providers` defines named endpoints (`api`, `baseUrl`,
+optional `name` and `apiKey`), merged by id across the host's profiles. A
+harness picks one with `harnesses.<id>.provider` and an optional `model`.
+Adapters write the harness's own config:
+
+| Harness     | File                               | Format |
+| ----------- | ---------------------------------- | ------ |
+| claude-code | `~/.claude/settings.json`          | JSONC  |
+| codex       | `~/.codex/config.toml`             | TOML   |
+| opencode    | `~/.config/opencode/opencode.json(c)` | JSONC |
+| pi          | `~/.pi/agent/models.json` (+ `settings.json` for the default model) | JSONC |
+| hermes      | `~/.hermes/config.yaml`            | YAML   |
+| openclaw    | `~/.openclaw/openclaw.json`        | JSONC  |
+
+These files are shared with the user, so they are merged by key, not written
+whole: loadout parses the file, edits only its own keys (keeping comments,
+ordering and unrelated keys), and records a hash per managed key path in the
+state file — never the values. A key already set on disk that loadout does not
+manage is a conflict, as is a managed key the user edited after apply;
+overwrite backs up the file and re-merges. Removing a harness's provider or
+key prunes the managed keys; a file loadout created is deleted once nothing
+loadout-managed remains there.
+
+`apiKey` must be a secret ref (`env://`, `dotenv://`, `keychain://`,
+`op://`) — literal keys are rejected at validation. Values resolve at plan
+time only; a file that receives a resolved key is written with mode 0600 and
+its diff is hidden. State keeps canonical value hashes, so a missing or
+rotated secret still compares correctly without storing it.
+
 ## New machine
 
 A fresh machine has none of the things loadout normally relies on: no git
@@ -251,9 +294,9 @@ Machine-local state never goes in the repo:
 
 Implemented today: `version`, `hosts` (and `hosts.*.nix.host`), `profiles.*.vars`,
 `profiles.*.files`, `profiles.*.packages` (brew and mise),
-`profiles.*.macos` (dock, default apps) and `profiles.*.agents` (harnesses
-and skills). The rest of the agents sketch is the target shape. See
-[examples/basic](../examples/basic/loadout.yaml).
+`profiles.*.macos` (dock, default apps) and `profiles.*.agents` (harnesses,
+skills and providers). `models`, `mcp` and `telemetry` are still the target
+shape. See [examples/basic](../examples/basic/loadout.yaml).
 
 ```yaml
 version: 1
@@ -283,18 +326,26 @@ profiles:
         "uti:public.html": /Applications/Visual Studio Code.app
         "scheme:https": /Applications/Safari.app
     agents:
+      providers:
+        anthropic:
+          api: anthropic                       # anthropic | openai | openai-responses | google
+          baseUrl: https://api.anthropic.com
+          apiKey: keychain://loadout/anthropic # a secret ref, never a literal key
+        openrouter:
+          name: OpenRouter
+          api: openai
+          baseUrl: https://openrouter.ai/api/v1
+          apiKey: op://Personal/openrouter/key
       harnesses:
-        claude-code: {}
+        claude-code: { provider: anthropic, model: claude-opus-5-5 }
         codex: { skillsDir: ~/.codex/skills }   # overrides the built-in default
-        opencode: {}
+        opencode: { provider: openrouter, model: anthropic/claude-sonnet-5-5 }
         pi: {}
         custom: { skillsDir: ~/.custom/skills } # unknown harnesses need a directory
       skills:
         source: agents/skills                  # repo-relative; the default
         include: [grilling]                    # empty = every skill
         exclude: [rex]
-      providers:
-        anthropic: { key: keychain://loadout/anthropic }
       models: { main: anthropic/claude-opus-5-5, fast: anthropic/claude-haiku-5-5 }
       mcp:
         github: { command: github-mcp-server, args: [stdio], env: { GITHUB_TOKEN: op://Personal/github/token } }
@@ -303,8 +354,9 @@ profiles:
     secrets: { default: op }
     agents:
       providers:
-        openrouter: { key: op://Work/openrouter/key }
-      models: { main: openrouter/... }
+        openrouter: { name: OpenRouter, api: openai, baseUrl: https://openrouter.ai/api/v1, apiKey: op://Work/openrouter/key }
+      harnesses:
+        claude-code: { provider: openrouter }
 ```
 
 ## Backends, drift and updates

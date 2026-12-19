@@ -2,7 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
 export type Action = "ok" | "create" | "update" | "remove" | "conflict" | "blocked";
 export type Resolution = "overwrite" | "adopt" | "skip";
-export type Mode = "link" | "copy" | "template" | "generated";
+export type Mode = "link" | "copy" | "template" | "generated" | "merge";
 export type Outcome = "applied" | "unchanged" | "skipped" | "failed";
 
 export interface PlanItem {
@@ -68,9 +68,24 @@ export type ApplyEvent =
   | { type: "step"; index: number; text: string; command: boolean }
   | { type: "output"; stderr: boolean; text: string };
 
+export type ProviderApi = "openai" | "openai-responses" | "anthropic" | "google";
+
+export interface Provider {
+  /** Display name; defaults to the provider id. */
+  name?: string;
+  api: ProviderApi;
+  baseUrl: string;
+  /** Secret ref (`env://`, `dotenv://`, `keychain://`, `op://`), never a literal key. */
+  apiKey?: string;
+}
+
 export interface Harness {
   /** Where the harness reads skills from; empty for the built-in default. */
   skillsDir?: string;
+  /** Id of a provider in `agents.providers` to configure for this harness. */
+  provider?: string;
+  /** Model name written to the harness config; needs `provider`. */
+  model?: string;
 }
 
 export interface Skills {
@@ -82,6 +97,7 @@ export interface Skills {
 
 export interface Agents {
   harnesses?: Record<string, Harness>;
+  providers?: Record<string, Provider>;
   skills?: Skills;
 }
 
@@ -97,7 +113,11 @@ export interface ProfileAgents {
 
 export interface KnownHarness {
   id: string;
+  label: string;
   defaultSkillsDir: string;
+  /** Config file provider settings are merged into; null when unsupported. */
+  providerConfig: string | null;
+  providerApis: ProviderApi[];
 }
 
 export type HarnessEntryState = "managed" | "conflict" | "unmanaged";
@@ -111,7 +131,10 @@ export interface HarnessEntry {
 
 export interface ActiveHarness {
   id: string;
+  label: string;
   skillsDir: string;
+  provider: string | null;
+  model: string | null;
   entries: HarnessEntry[];
 }
 
@@ -121,6 +144,7 @@ export interface AgentsInfo {
   knownHarnesses: KnownHarness[];
   source: string;
   skills: SkillInfo[];
+  providers: Record<string, Provider>;
   activeHarnesses: ActiveHarness[];
   blocked: string | null;
 }

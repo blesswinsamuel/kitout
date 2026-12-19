@@ -1,5 +1,6 @@
 //! The agents layer: harness skill directories and the skills in the repo.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -7,26 +8,143 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Agents, CONFIG_FILE, Config, Skills, validate_profile};
+use crate::config::{Agents, CONFIG_FILE, Config, Provider, ProviderApi, Skills, validate_profile};
 use crate::paths;
 use crate::state::{Entry, State, sha256};
 
-/// Built-in harnesses and the directory each reads skills from.
-pub const KNOWN_HARNESSES: [(&str, &str); 4] = [
-    ("claude-code", "~/.claude/skills"),
-    ("codex", "~/.codex/skills"),
-    ("opencode", "~/.config/opencode/skills"),
-    ("pi", "~/.pi/agent/skills"),
+/// A harness loadout knows about: where it reads skills and whether its
+/// provider config can be managed.
+#[derive(Debug, Clone, Copy)]
+pub struct HarnessSpec {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// Where the harness reads skills from when `skillsDir` is not set.
+    pub default_skills_dir: &'static str,
+    /// The config file loadout merges provider settings into, if supported.
+    pub provider_config: Option<&'static str>,
+    /// API dialects the harness accepts; empty when provider config is not
+    /// supported.
+    pub provider_apis: &'static [ProviderApi],
+}
+
+use ProviderApi::{Anthropic, Google, OpenAi, OpenAiResponses};
+
+const OPENCODE_APIS: &[ProviderApi] = &[OpenAi, OpenAiResponses, Anthropic, Google];
+const CLAUDE_APIS: &[ProviderApi] = &[Anthropic];
+const CODEX_APIS: &[ProviderApi] = &[OpenAi, OpenAiResponses];
+const HERMES_APIS: &[ProviderApi] = &[OpenAi, OpenAiResponses, Anthropic];
+
+/// Built-in harnesses with their skills directory and provider config.
+pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
+    HarnessSpec {
+        id: "claude-code",
+        label: "Claude Code",
+        default_skills_dir: "~/.claude/skills",
+        provider_config: Some("~/.claude/settings.json"),
+        provider_apis: CLAUDE_APIS,
+    },
+    HarnessSpec {
+        id: "codex",
+        label: "Codex",
+        default_skills_dir: "~/.codex/skills",
+        provider_config: Some("~/.codex/config.toml"),
+        provider_apis: CODEX_APIS,
+    },
+    HarnessSpec {
+        id: "opencode",
+        label: "OpenCode",
+        default_skills_dir: "~/.config/opencode/skills",
+        provider_config: Some("~/.config/opencode/opencode.json"),
+        provider_apis: OPENCODE_APIS,
+    },
+    HarnessSpec {
+        id: "pi",
+        label: "Pi",
+        default_skills_dir: "~/.pi/agent/skills",
+        provider_config: Some("~/.pi/agent/models.json"),
+        provider_apis: OPENCODE_APIS,
+    },
+    HarnessSpec {
+        id: "hermes",
+        label: "Hermes",
+        default_skills_dir: "~/.hermes/skills",
+        provider_config: Some("~/.hermes/config.yaml"),
+        provider_apis: HERMES_APIS,
+    },
+    HarnessSpec {
+        id: "openclaw",
+        label: "OpenClaw",
+        default_skills_dir: "~/.openclaw/skills",
+        provider_config: Some("~/.openclaw/openclaw.json"),
+        provider_apis: OPENCODE_APIS,
+    },
+    HarnessSpec {
+        id: "antigravity",
+        label: "Antigravity",
+        default_skills_dir: "~/.gemini/config/skills",
+        provider_config: None,
+        provider_apis: &[],
+    },
+    HarnessSpec {
+        id: "gemini-cli",
+        label: "Gemini CLI",
+        default_skills_dir: "~/.gemini/skills",
+        provider_config: None,
+        provider_apis: &[],
+    },
+    HarnessSpec {
+        id: "cursor",
+        label: "Cursor",
+        default_skills_dir: "~/.cursor/skills",
+        provider_config: None,
+        provider_apis: &[],
+    },
+    HarnessSpec {
+        id: "vscode",
+        label: "VS Code / Copilot",
+        default_skills_dir: "~/.copilot/skills",
+        provider_config: None,
+        provider_apis: &[],
+    },
+    HarnessSpec {
+        id: "zed",
+        label: "Zed",
+        default_skills_dir: "~/.agents/skills",
+        provider_config: None,
+        provider_apis: &[],
+    },
+    HarnessSpec {
+        id: "cline",
+        label: "Cline",
+        default_skills_dir: "~/.cline/skills",
+        provider_config: None,
+        provider_apis: &[],
+    },
+    HarnessSpec {
+        id: "qwen",
+        label: "Qwen Code",
+        default_skills_dir: "~/.qwen/skills",
+        provider_config: None,
+        provider_apis: &[],
+    },
+    HarnessSpec {
+        id: "windsurf",
+        label: "Windsurf",
+        default_skills_dir: "~/.codeium/windsurf/skills",
+        provider_config: None,
+        provider_apis: &[],
+    },
 ];
 
 /// Where skills live in the repo when `agents.skills.source` is not set.
 pub const DEFAULT_SKILLS_SOURCE: &str = "agents/skills";
 
+pub fn harness_spec(harness: &str) -> Option<&'static HarnessSpec> {
+    KNOWN_HARNESSES.iter().find(|spec| spec.id == harness)
+}
+
 pub fn default_skills_dir(harness: &str) -> Option<&'static str> {
-    KNOWN_HARNESSES
-        .iter()
-        .find(|(id, _)| *id == harness)
-        .map(|(_, dir)| *dir)
+    harness_spec(harness).map(|spec| spec.default_skills_dir)
 }
 
 pub fn harness_skills_dir(harness: &str, settings: &crate::config::Harness) -> Option<String> {
@@ -46,10 +164,19 @@ pub fn skills_source(skills: &Skills) -> String {
 /// Merges one profile's agents config into the accumulated one. Later
 /// profiles win for scalar fields; include/exclude lists accumulate.
 pub fn merge(into: &mut Agents, from: &Agents) {
+    for (id, provider) in &from.providers {
+        into.providers.insert(id.clone(), provider.clone());
+    }
     for (id, settings) in &from.harnesses {
         let entry = into.harnesses.entry(id.clone()).or_default();
         if settings.skills_dir.is_some() {
             entry.skills_dir = settings.skills_dir.clone();
+        }
+        if settings.provider.is_some() {
+            entry.provider = settings.provider.clone();
+        }
+        if settings.model.is_some() {
+            entry.model = settings.model.clone();
         }
     }
     if let Some(skills) = &from.skills {
@@ -207,9 +334,11 @@ pub struct AgentsInfo {
     pub source: String,
     /// Every skill directory found in `source`.
     pub skills: Vec<SkillInfo>,
+    /// Providers merged across the host's profiles.
+    pub providers: BTreeMap<String, Provider>,
     /// Harnesses enabled across the host's profiles and where they read skills.
     pub active_harnesses: Vec<ActiveHarness>,
-    /// Why skills cannot be planned, when something is wrong.
+    /// Why skills or provider config cannot be planned, when something is wrong.
     pub blocked: Option<String>,
 }
 
@@ -224,14 +353,23 @@ pub struct ProfileAgents {
 #[serde(rename_all = "camelCase")]
 pub struct KnownHarness {
     pub id: String,
+    pub label: String,
     pub default_skills_dir: String,
+    /// Config file provider settings are merged into; `None` when loadout
+    /// cannot configure this harness's provider.
+    pub provider_config: Option<String>,
+    pub provider_apis: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActiveHarness {
     pub id: String,
+    pub label: String,
     pub skills_dir: String,
+    /// Provider id configured for this harness, if any.
+    pub provider: Option<String>,
+    pub model: Option<String>,
     /// What is in the skills directory, marked managed or not.
     pub entries: Vec<HarnessEntry>,
 }
@@ -301,7 +439,7 @@ pub fn scan_harness_entries(
                     fs::read(&path).with_context(|| format!("agents: read {}", path.display()))?;
                 sha256(&bytes) == *hash
             }
-            Some(Entry::Content { .. }) | None => false,
+            Some(Entry::Content { .. }) | Some(Entry::Merged { .. }) | None => false,
         };
         let state = if is_desired_link || managed_match {
             HarnessEntryState::Managed
@@ -394,6 +532,17 @@ mod tests {
                     "claude-code".to_string(),
                     Harness {
                         skills_dir: Some("~/one".into()),
+                        ..Harness::default()
+                    },
+                )]
+                .into(),
+                providers: [(
+                    "acme".to_string(),
+                    Provider {
+                        name: None,
+                        api: ProviderApi::OpenAi,
+                        base_url: "https://a.test".into(),
+                        api_key: Some("env://A".into()),
                     },
                 )]
                 .into(),
@@ -408,9 +557,26 @@ mod tests {
             &mut into,
             &Agents {
                 harnesses: [
-                    ("claude-code".to_string(), Harness::default()),
+                    (
+                        "claude-code".to_string(),
+                        Harness {
+                            provider: Some("acme".into()),
+                            model: Some("m".into()),
+                            ..Harness::default()
+                        },
+                    ),
                     ("codex".to_string(), Harness::default()),
                 ]
+                .into(),
+                providers: [(
+                    "acme".to_string(),
+                    Provider {
+                        name: Some("Acme".into()),
+                        api: ProviderApi::Anthropic,
+                        base_url: "https://b.test".into(),
+                        api_key: None,
+                    },
+                )]
                 .into(),
                 skills: Some(Skills {
                     source: Some("b".into()),
@@ -423,7 +589,14 @@ mod tests {
             into.harnesses["claude-code"].skills_dir.as_deref(),
             Some("~/one")
         );
+        assert_eq!(
+            into.harnesses["claude-code"].provider.as_deref(),
+            Some("acme")
+        );
+        assert_eq!(into.harnesses["claude-code"].model.as_deref(), Some("m"));
         assert!(into.harnesses.contains_key("codex"));
+        assert_eq!(into.providers["acme"].base_url, "https://b.test");
+        assert_eq!(into.providers["acme"].api, ProviderApi::Anthropic);
         let skills = into.skills.unwrap();
         assert_eq!(skills.source.as_deref(), Some("b"));
         assert_eq!(skills.include, ["x", "y"]);
@@ -442,9 +615,21 @@ mod tests {
                     "opencode".to_string(),
                     Harness {
                         skills_dir: Some("~/custom/skills".into()),
+                        provider: Some("acme".into()),
+                        model: Some("m".into()),
                     },
                 ),
             ]
+            .into(),
+            providers: [(
+                "acme".to_string(),
+                Provider {
+                    name: Some("Acme".into()),
+                    api: ProviderApi::OpenAi,
+                    base_url: "https://a.test/v1".into(),
+                    api_key: Some("env://ACME_KEY".into()),
+                },
+            )]
             .into(),
             skills: Some(Skills {
                 source: Some("home/agents/skills".into()),
@@ -468,6 +653,13 @@ mod tests {
             Some("home/agents/skills")
         );
         assert_eq!(p.skills.as_ref().unwrap().include, ["grilling"]);
+        assert_eq!(p.harnesses["opencode"].provider.as_deref(), Some("acme"));
+        assert_eq!(p.harnesses["opencode"].model.as_deref(), Some("m"));
+        assert_eq!(p.providers["acme"].base_url, "https://a.test/v1");
+        assert_eq!(
+            p.providers["acme"].api_key.as_deref(),
+            Some("env://ACME_KEY")
+        );
 
         save_agents(tmp.path(), "p", &Agents::default()).unwrap();
         let saved = fs::read_to_string(tmp.path().join(CONFIG_FILE)).unwrap();

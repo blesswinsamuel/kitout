@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Mode;
 use crate::events::ApplyEvent;
+use crate::merge::{self, MergeEdit, MergeFormat, MergeSpec};
 use crate::paths;
 use crate::resolve::{Resolved, ResolvedFile};
 use crate::secrets::Secrets;
@@ -141,7 +142,19 @@ pub struct FilesContext<'a> {
 
 enum Desired {
     Link(PathBuf),
-    Content { bytes: Vec<u8>, private: bool },
+    Content {
+        bytes: Vec<u8>,
+        private: bool,
+    },
+    /// A shared config file with loadout's keys merged in. `keys` maps the
+    /// JSON-encoded key path to the sha256 of the value written.
+    Merge {
+        bytes: Vec<u8>,
+        private: bool,
+        format: MergeFormat,
+        keys: BTreeMap<String, String>,
+        created: bool,
+    },
 }
 
 enum Disk {
@@ -194,6 +207,8 @@ struct Computed {
     item: PlanItem,
     desired: Option<Desired>,
     file: Option<ResolvedFile>,
+    /// Drop the state entry after applying (pruning a file removed from config).
+    forget: bool,
 }
 
 fn desired_for(
@@ -241,7 +256,145 @@ fn desired_for(
                 private: false,
             })
             .ok_or_else(|| "nothing to generate".to_string()),
+        Mode::Merge => Err("merge files are planned separately".into()),
     }
+}
+
+/// Plans the key-level merge of `spec` into a shared config file.
+fn merge_plan(
+    spec: &MergeSpec,
+    entry: Option<&Entry>,
+    disk: &Disk,
+    target: &str,
+    ctx: &FilesContext,
+) -> std::result::Result<(Action, Option<String>, Option<String>, Desired), String> {
+    let mut resolved_ops: Vec<(&[String], serde_json::Value)> = Vec::new();
+    let mut desired_keys = BTreeMap::new();
+    let mut private = false;
+    for op in &spec.ops {
+        let value = match &op.value {
+            merge::MergeValue::Literal(v) => v.clone(),
+            merge::MergeValue::Secret(reference) => {
+                let secret = ctx
+                    .secrets
+                    .resolve(reference)
+                    .map_err(|e| format!("{e:#}"))?;
+                private = true;
+                serde_json::Value::String(secret)
+            }
+        };
+        desired_keys.insert(merge::path_key(&op.path), merge::value_hash(&value));
+        resolved_ops.push((op.path.as_slice(), value));
+    }
+
+    let (prev_keys, prev_created) = match entry {
+        Some(Entry::Merged {
+            format,
+            keys,
+            created,
+        }) if *format == spec.format => (keys.clone(), *created),
+        _ => (BTreeMap::new(), false),
+    };
+
+    let (base_text, forced, is_new_file) = match disk {
+        Disk::Missing => (String::new(), None, true),
+        Disk::File(bytes) => {
+            let text = std::str::from_utf8(bytes)
+                .map_err(|_| format!("{target} is not valid UTF-8"))?
+                .to_string();
+            (text, None, false)
+        }
+        other => (
+            String::new(),
+            Some(format!(
+                "already exists and is not a regular file ({})",
+                other.describe()
+            )),
+            false,
+        ),
+    };
+    let created = is_new_file || prev_created;
+
+    let doc = merge::parse_doc(&base_text, spec.format)
+        .map_err(|e| format!("existing file cannot be merged: {e}"))?;
+
+    let mut edits: Vec<MergeEdit> = Vec::new();
+    let mut conflicts: Vec<String> = Vec::new();
+    for (path, value) in &resolved_ops {
+        let key = merge::path_key(path);
+        let cur = merge::get_path(&doc, path);
+        if let Some(cur) = &cur
+            && let Some(want) = desired_keys.get(&key)
+            && merge::value_hash(cur) == *want
+        {
+            continue;
+        }
+        if let Some(cur) = &cur {
+            let cur_hash = merge::value_hash(cur);
+            if prev_keys.get(&key) != Some(&cur_hash) {
+                let name = merge::display_path(path);
+                if prev_keys.contains_key(&key) {
+                    conflicts.push(format!("{name} changed since last apply"));
+                } else {
+                    conflicts.push(format!("{name} is already set and not managed by loadout"));
+                }
+            }
+        }
+        edits.push(MergeEdit::Set {
+            path: path.to_vec(),
+            value: value.clone(),
+        });
+    }
+    for (key, old_hash) in &prev_keys {
+        if desired_keys.contains_key(key) {
+            continue;
+        }
+        let path = merge::decode_path(key);
+        let Some(cur) = merge::get_path(&doc, &path) else {
+            continue;
+        };
+        if merge::value_hash(&cur) != *old_hash {
+            conflicts.push(format!(
+                "{} changed since last apply",
+                merge::display_path(&path)
+            ));
+        }
+        edits.push(MergeEdit::Remove { path });
+    }
+
+    let new_text = if edits.is_empty() {
+        base_text.clone()
+    } else {
+        merge::apply_edits(&base_text, spec.format, &edits)
+            .map_err(|e| format!("cannot merge into {target}: {e}"))?
+    };
+
+    let (action, reason) = if let Some(forced) = forced {
+        let mut parts = vec![forced];
+        parts.extend(conflicts);
+        (Action::Conflict, Some(parts.join("; ")))
+    } else if !conflicts.is_empty() {
+        (Action::Conflict, Some(conflicts.join("; ")))
+    } else if is_new_file {
+        (Action::Create, None)
+    } else if edits.is_empty() {
+        (Action::Ok, None)
+    } else {
+        (Action::Update, None)
+    };
+    let diff = if private {
+        None
+    } else {
+        diff(base_text.as_bytes(), new_text.as_bytes(), target)
+    };
+    let desired = Desired::Merge {
+        bytes: new_text.into_bytes(),
+        private,
+        format: spec.format,
+        keys: desired_keys,
+        created,
+    };
+    Ok((action, reason, diff, desired))
 }
 
 pub(crate) fn diff(old: &[u8], new: &[u8], target: &str) -> Option<String> {
@@ -281,6 +434,34 @@ fn compute(resolved: &Resolved, state: &State, ctx: &FilesContext) -> Result<Vec
             diff: None,
             can_adopt: false,
         };
+        if let Some(spec) = &f.merge {
+            let disk = Disk::read(&f.path)?;
+            let entry = state.files.get(&f.path);
+            match merge_plan(spec, entry, &disk, &target, ctx) {
+                Ok((action, reason, diff, desired)) => {
+                    item.action = action;
+                    item.reason = reason;
+                    item.diff = diff;
+                    out.push(Computed {
+                        item,
+                        desired: Some(desired),
+                        file: Some(f.clone()),
+                        forget: false,
+                    });
+                }
+                Err(reason) => {
+                    item.action = Action::Blocked;
+                    item.reason = Some(reason);
+                    out.push(Computed {
+                        item,
+                        desired: None,
+                        file: Some(f.clone()),
+                        forget: false,
+                    });
+                }
+            }
+            continue;
+        }
         let desired = match desired_for(f, resolved, ctx) {
             Ok(d) => d,
             Err(reason) => {
@@ -290,6 +471,7 @@ fn compute(resolved: &Resolved, state: &State, ctx: &FilesContext) -> Result<Vec
                     item,
                     desired: None,
                     file: Some(f.clone()),
+                    forget: false,
                 });
                 continue;
             }
@@ -339,6 +521,7 @@ fn compute(resolved: &Resolved, state: &State, ctx: &FilesContext) -> Result<Vec
             item,
             desired: Some(desired),
             file: Some(f.clone()),
+            forget: false,
         });
     }
 
@@ -357,6 +540,7 @@ fn compute(resolved: &Resolved, state: &State, ctx: &FilesContext) -> Result<Vec
             },
             desired: None,
             file: None,
+            forget: false,
         });
     }
 
@@ -364,33 +548,167 @@ fn compute(resolved: &Resolved, state: &State, ctx: &FilesContext) -> Result<Vec
         if seen.contains(path) {
             continue;
         }
-        let disk = Disk::read(path)?;
-        let (action, reason) = if matches!(disk, Disk::Missing) || disk.matches(entry) {
-            (Action::Remove, Some("removed from config".to_string()))
-        } else {
-            (
-                Action::Conflict,
-                Some(format!(
-                    "removed from config, but changed on disk ({})",
-                    disk.describe()
-                )),
-            )
-        };
-        out.push(Computed {
-            item: PlanItem {
-                id: path.display().to_string(),
-                target: paths::display(path, ctx.home),
-                source: None,
-                mode: None,
-                profile: None,
-                action,
-                reason,
-                diff: None,
-                can_adopt: false,
-            },
-            desired: None,
-            file: None,
-        });
+        let target = paths::display(path, ctx.home);
+        match entry {
+            Entry::Merged {
+                format,
+                keys,
+                created,
+            } => {
+                let disk = Disk::read(path)?;
+                let mut item = PlanItem {
+                    id: path.display().to_string(),
+                    target: target.clone(),
+                    source: None,
+                    mode: Some(Mode::Merge),
+                    profile: None,
+                    action: Action::Ok,
+                    reason: None,
+                    diff: None,
+                    can_adopt: false,
+                };
+                let mut desired = None;
+                let forget = true;
+                match disk {
+                    Disk::Missing => {
+                        item.action = Action::Remove;
+                        item.reason = Some("removed from config".into());
+                    }
+                    Disk::File(bytes) => {
+                        let parsed = std::str::from_utf8(&bytes)
+                            .map_err(|_| "not valid UTF-8".to_string())
+                            .and_then(|text| {
+                                merge::parse_doc(text, *format).map(|doc| (text.to_string(), doc))
+                            });
+                        match parsed {
+                            Err(e) => {
+                                item.action = Action::Blocked;
+                                item.reason = Some(format!(
+                                    "removed from config, but the existing file cannot be parsed: {e}"
+                                ));
+                            }
+                            Ok((text, doc)) => {
+                                let mut edits = Vec::new();
+                                let mut conflicts = Vec::new();
+                                for (key, old_hash) in keys {
+                                    let key_path = merge::decode_path(key);
+                                    let Some(cur) = merge::get_path(&doc, &key_path) else {
+                                        continue;
+                                    };
+                                    if merge::value_hash(&cur) != *old_hash {
+                                        conflicts.push(format!(
+                                            "{} changed since last apply",
+                                            merge::display_path(&key_path)
+                                        ));
+                                    }
+                                    edits.push(MergeEdit::Remove { path: key_path });
+                                }
+                                let pruned = if edits.is_empty() {
+                                    Ok(text.clone())
+                                } else {
+                                    merge::apply_edits(&text, *format, &edits)
+                                };
+                                match pruned {
+                                    Err(e) => {
+                                        item.action = Action::Blocked;
+                                        item.reason = Some(format!(
+                                            "removed from config, but the file cannot be updated: {e}"
+                                        ));
+                                    }
+                                    Ok(pruned) => {
+                                        let empty = merge::is_empty(&pruned, *format);
+                                        let delete = *created && empty;
+                                        item.diff = if delete {
+                                            None
+                                        } else {
+                                            diff(&bytes, pruned.as_bytes(), &target)
+                                        };
+                                        if !conflicts.is_empty() {
+                                            item.action = Action::Conflict;
+                                            item.reason = Some(format!(
+                                                "removed from config, but {}",
+                                                conflicts.join("; ")
+                                            ));
+                                            if !delete {
+                                                desired = Some(Desired::Merge {
+                                                    bytes: pruned.into_bytes(),
+                                                    private: false,
+                                                    format: *format,
+                                                    keys: BTreeMap::new(),
+                                                    created: *created,
+                                                });
+                                            }
+                                        } else if delete {
+                                            item.action = Action::Remove;
+                                            item.reason = Some("removed from config".into());
+                                        } else {
+                                            item.action = Action::Update;
+                                            item.reason = Some(if edits.is_empty() {
+                                                "removed from config".into()
+                                            } else {
+                                                "removed from config (pruned managed keys)".into()
+                                            });
+                                            if !edits.is_empty() {
+                                                desired = Some(Desired::Merge {
+                                                    bytes: pruned.into_bytes(),
+                                                    private: false,
+                                                    format: *format,
+                                                    keys: BTreeMap::new(),
+                                                    created: *created,
+                                                });
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    other => {
+                        item.action = Action::Conflict;
+                        item.reason = Some(format!(
+                            "removed from config, but changed on disk ({})",
+                            other.describe()
+                        ));
+                    }
+                }
+                out.push(Computed {
+                    item,
+                    desired,
+                    file: None,
+                    forget,
+                });
+            }
+            Entry::Link { .. } | Entry::Content { .. } => {
+                let disk = Disk::read(path)?;
+                let (action, reason) = if matches!(disk, Disk::Missing) || disk.matches(entry) {
+                    (Action::Remove, Some("removed from config".to_string()))
+                } else {
+                    (
+                        Action::Conflict,
+                        Some(format!(
+                            "removed from config, but changed on disk ({})",
+                            disk.describe()
+                        )),
+                    )
+                };
+                out.push(Computed {
+                    item: PlanItem {
+                        id: path.display().to_string(),
+                        target: target.clone(),
+                        source: None,
+                        mode: None,
+                        profile: None,
+                        action,
+                        reason,
+                        diff: None,
+                        can_adopt: false,
+                    },
+                    desired: None,
+                    file: None,
+                    forget: false,
+                });
+            }
+        }
     }
     out.sort_by(|a, b| a.item.target.cmp(&b.item.target));
     Ok(out)
@@ -424,6 +742,7 @@ fn describe(c: &Computed, resolution: Option<Resolution>) -> String {
                 Some(Mode::Copy) => "copy",
                 Some(Mode::Template) => "render",
                 Some(Mode::Generated) => "write",
+                Some(Mode::Merge) => "merge",
                 None => "write",
             };
             format!("{verb} {target}")
@@ -500,9 +819,13 @@ pub fn apply(
                 }
                 Action::Blocked => Ok(Outcome::Skipped),
                 Action::Create | Action::Update => {
-                    let d = c.desired.as_ref().expect("desired");
-                    write(&path, d, c.file.as_ref().expect("file"))?;
-                    record(&mut state, &path, d);
+                    if let Some(d) = &c.desired {
+                        write(&path, d, c.file.as_ref())?;
+                        record(&mut state, &path, d);
+                    }
+                    if c.forget {
+                        state.files.remove(&path);
+                    }
                     Ok(Outcome::Applied)
                 }
                 Action::Remove => {
@@ -516,10 +839,16 @@ pub fn apply(
                         backup(&path, &backup_root)?;
                         match (&c.desired, &c.file) {
                             (Some(d), Some(f)) => {
-                                write(&path, d, f)?;
+                                write(&path, d, Some(f))?;
                                 record(&mut state, &path, d);
+                                if c.forget {
+                                    state.files.remove(&path);
+                                }
                             }
                             _ => {
+                                if c.forget && item.mode == Some(Mode::Merge) {
+                                    remove(&path)?;
+                                }
                                 state.files.remove(&path);
                             }
                         }
@@ -545,7 +874,7 @@ pub fn apply(
                                 private: false,
                             },
                         };
-                        write(&path, &d, f)?;
+                        write(&path, &d, Some(f))?;
                         record(&mut state, &path, &d);
                         Ok(Outcome::Applied)
                     }
@@ -587,11 +916,28 @@ fn record(state: &mut State, path: &Path, d: &Desired) {
         Desired::Content { bytes, .. } => Entry::Content {
             sha256: sha256(bytes),
         },
+        Desired::Merge {
+            format,
+            keys,
+            created,
+            ..
+        } => Entry::Merged {
+            format: *format,
+            keys: keys.clone(),
+            created: *created,
+        },
     };
     state.files.insert(path.to_path_buf(), entry);
 }
 
-fn write(path: &Path, d: &Desired, f: &ResolvedFile) -> Result<()> {
+fn existing_mode(path: &Path) -> Option<u32> {
+    fs::symlink_metadata(path)
+        .ok()
+        .filter(|m| m.file_type().is_file())
+        .map(|m| m.permissions().mode() & 0o777)
+}
+
+fn write(path: &Path, d: &Desired, f: Option<&ResolvedFile>) -> Result<()> {
     let dir = path
         .parent()
         .ok_or_else(|| anyhow!("{} has no parent", path.display()))?;
@@ -605,17 +951,19 @@ fn write(path: &Path, d: &Desired, f: &ResolvedFile) -> Result<()> {
         Desired::Link(to) => {
             symlink(to, &tmp).with_context(|| format!("symlink {}", tmp.display()))?;
         }
-        Desired::Content { bytes, private } => {
+        Desired::Content { bytes, private } | Desired::Merge { bytes, private, .. } => {
             let mode = if *private {
                 0o600
-            } else if f.mode == Mode::Copy {
-                f.source_path
-                    .as_deref()
-                    .and_then(|p| fs::metadata(p).ok())
-                    .map(|m| m.permissions().mode() & 0o777)
-                    .unwrap_or(0o644)
             } else {
-                0o644
+                match f {
+                    Some(f) if f.mode == Mode::Copy => f
+                        .source_path
+                        .as_deref()
+                        .and_then(|p| fs::metadata(p).ok())
+                        .map(|m| m.permissions().mode() & 0o777)
+                        .unwrap_or(0o644),
+                    _ => existing_mode(path).unwrap_or(0o644),
+                }
             };
             let mut file = fs::OpenOptions::new()
                 .write(true)
@@ -970,5 +1318,229 @@ mod tests {
         assert_eq!(e.action(".config/mise/config.toml"), Action::Remove);
         e.apply(&[]);
         assert!(!target.exists());
+    }
+
+    fn provider_cfg(provider: &str, harness: &str) -> String {
+        format!(
+            "version: 1\nhosts: {{ h: {{ profiles: [p] }} }}\nprofiles:\n  p:\n    agents:\n      providers:\n        p:\n{provider}      harnesses:\n        claude-code:\n{harness}"
+        )
+    }
+
+    const BASE_URL: &str = "          baseUrl: https://api.example.com\n";
+    const HARNESS: &str = "          provider: p\n          model: claude-x\n";
+
+    fn claude_settings_path(e: &Env) -> PathBuf {
+        e.home.join(".claude/settings.json")
+    }
+
+    #[test]
+    fn provider_config_merges_keys_into_existing_settings_and_updates() {
+        let e = Env::new(
+            &provider_cfg(&format!("          api: anthropic\n{BASE_URL}"), HARNESS),
+            &[],
+        );
+        let settings = claude_settings_path(&e);
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        fs::write(&settings, "{\n  // mine\n  \"theme\": \"dark\"\n}\n").unwrap();
+
+        let plan = e.plan();
+        let item = plan
+            .items
+            .iter()
+            .find(|i| i.target == "~/.claude/settings.json")
+            .expect("merge item");
+        assert_eq!(item.action, Action::Update, "{:?}", item);
+        assert_eq!(item.mode, Some(Mode::Merge));
+        assert!(item.diff.as_ref().unwrap().contains("api.example.com"));
+        e.apply(&[]);
+
+        let text = fs::read_to_string(&settings).unwrap();
+        assert!(text.contains("// mine"), "{text}");
+        assert!(text.contains("\"theme\": \"dark\""), "{text}");
+        assert!(text.contains("ANTHROPIC_BASE_URL"), "{text}");
+        assert!(text.contains("\"model\": \"claude-x\""), "{text}");
+        assert_eq!(e.action(".claude/settings.json"), Action::Ok);
+
+        // Changing the provider updates only the managed keys.
+        fs::write(
+            e.repo.join("loadout.yaml"),
+            provider_cfg(
+                "          api: anthropic\n          baseUrl: https://new.example.com\n",
+                HARNESS,
+            ),
+        )
+        .unwrap();
+        assert_eq!(e.action(".claude/settings.json"), Action::Update);
+        e.apply(&[]);
+        let text = fs::read_to_string(&settings).unwrap();
+        assert!(text.contains("https://new.example.com"), "{text}");
+        assert!(text.contains("// mine"), "{text}");
+
+        // A hand edit of a managed key is a conflict.
+        let hand = text.replace("https://new.example.com", "https://hand.example.com");
+        fs::write(&settings, hand).unwrap();
+        let plan = e.plan();
+        let item = plan
+            .items
+            .iter()
+            .find(|i| i.target == "~/.claude/settings.json")
+            .unwrap();
+        assert_eq!(item.action, Action::Conflict);
+        assert!(
+            item.reason
+                .as_ref()
+                .unwrap()
+                .contains("changed since last apply")
+        );
+        e.apply(&[(".claude/settings.json", Resolution::Overwrite)]);
+        assert!(
+            fs::read_to_string(&settings)
+                .unwrap()
+                .contains("https://new.example.com")
+        );
+        assert_eq!(e.action(".claude/settings.json"), Action::Ok);
+    }
+
+    #[test]
+    fn provider_config_conflicts_on_unmanaged_keys_and_preserves_them() {
+        let e = Env::new(
+            &provider_cfg(&format!("          api: anthropic\n{BASE_URL}"), HARNESS),
+            &[],
+        );
+        let settings = claude_settings_path(&e);
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        fs::write(
+            &settings,
+            "{\n  \"model\": \"user-model\",\n  \"theme\": \"dark\"\n}\n",
+        )
+        .unwrap();
+        let plan = e.plan();
+        let item = plan
+            .items
+            .iter()
+            .find(|i| i.target == "~/.claude/settings.json")
+            .unwrap();
+        assert_eq!(item.action, Action::Conflict);
+        assert!(
+            item.reason.as_ref().unwrap().contains("model"),
+            "{:?}",
+            item.reason
+        );
+        assert!(!item.can_adopt);
+
+        // Skipped, nothing written.
+        e.apply(&[]);
+        assert!(
+            fs::read_to_string(&settings)
+                .unwrap()
+                .contains("user-model")
+        );
+
+        e.apply(&[(".claude/settings.json", Resolution::Overwrite)]);
+        let text = fs::read_to_string(&settings).unwrap();
+        assert!(text.contains("\"model\": \"claude-x\""), "{text}");
+        assert!(text.contains("\"theme\": \"dark\""), "{text}");
+        assert_eq!(e.action(".claude/settings.json"), Action::Ok);
+    }
+
+    #[test]
+    fn provider_config_creates_file_private_with_secret_and_state_has_no_secret() {
+        let e = Env::new(
+            &provider_cfg(
+                "          api: anthropic\n          baseUrl: https://api.example.com\n          apiKey: \"dotenv://~/.env#TOKEN\"\n",
+                "          provider: p\n",
+            ),
+            &[],
+        );
+        fs::write(e.home.join(".env"), "TOKEN=sekret\n").unwrap();
+        let plan = e.plan();
+        let item = plan
+            .items
+            .iter()
+            .find(|i| i.target == "~/.claude/settings.json")
+            .unwrap();
+        assert_eq!(item.action, Action::Create);
+        assert!(item.diff.is_none(), "private file hides diff");
+        e.apply(&[]);
+
+        let settings = claude_settings_path(&e);
+        let text = fs::read_to_string(&settings).unwrap();
+        assert!(text.contains("sekret"), "{text}");
+        assert_eq!(
+            fs::metadata(&settings).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let state = fs::read_to_string(e.state.join("state.json")).unwrap();
+        assert!(
+            !state.contains("sekret"),
+            "state must not hold secret values"
+        );
+        assert_eq!(e.action(".claude/settings.json"), Action::Ok);
+
+        // A missing secret blocks and leaves the file untouched.
+        fs::remove_file(e.home.join(".env")).unwrap();
+        fs::write(
+            e.repo.join("loadout.yaml"),
+            provider_cfg(
+                "          api: anthropic\n          baseUrl: https://api.example.com\n          apiKey: \"dotenv://~/.env#TOKEN\"\n",
+                "          provider: p\n          model: claude-x\n",
+            ),
+        )
+        .unwrap();
+        assert_eq!(e.action(".claude/settings.json"), Action::Blocked);
+        assert!(fs::read_to_string(&settings).unwrap().contains("sekret"));
+    }
+
+    #[test]
+    fn dropping_provider_prunes_managed_keys_and_deletes_created_files() {
+        // Created file: removed entirely once no managed keys remain.
+        let e = Env::new(
+            &provider_cfg(&format!("          api: anthropic\n{BASE_URL}"), HARNESS),
+            &[],
+        );
+        e.apply(&[]);
+        assert!(claude_settings_path(&e).exists());
+        fs::write(
+            e.repo.join("loadout.yaml"),
+            "version: 1\nhosts: { h: { profiles: [p] } }\nprofiles: { p: {} }",
+        )
+        .unwrap();
+        assert_eq!(e.action(".claude/settings.json"), Action::Remove);
+        e.apply(&[]);
+        assert!(!claude_settings_path(&e).exists());
+
+        // User file: only loadout's keys are pruned; the file stays.
+        let e = Env::new(
+            &provider_cfg(&format!("          api: anthropic\n{BASE_URL}"), HARNESS),
+            &[],
+        );
+        let settings = claude_settings_path(&e);
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        fs::write(&settings, "{\n  \"theme\": \"dark\"\n}\n").unwrap();
+        e.apply(&[]);
+        fs::write(
+            e.repo.join("loadout.yaml"),
+            "version: 1\nhosts: { h: { profiles: [p] } }\nprofiles: { p: {} }",
+        )
+        .unwrap();
+        let plan = e.plan();
+        let item = plan
+            .items
+            .iter()
+            .find(|i| i.target == "~/.claude/settings.json")
+            .unwrap();
+        assert_eq!(item.action, Action::Update, "{:?}", item);
+        assert!(item.reason.as_ref().unwrap().contains("pruned"));
+        e.apply(&[]);
+        let text = fs::read_to_string(&settings).unwrap();
+        assert!(text.contains("\"theme\": \"dark\""), "{text}");
+        assert!(!text.contains("ANTHROPIC_BASE_URL"), "{text}");
+        assert!(
+            e.plan()
+                .items
+                .iter()
+                .all(|i| i.target != "~/.claude/settings.json")
+        );
+        assert!(settings.exists());
     }
 }

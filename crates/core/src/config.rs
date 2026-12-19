@@ -64,13 +64,16 @@ pub struct Agents {
     /// built-in directory; any other name needs an explicit `skillsDir`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub harnesses: BTreeMap<String, Harness>,
+    /// Provider id → endpoint. Harnesses pick one with `provider`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub providers: BTreeMap<String, Provider>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills: Option<Skills>,
 }
 
 impl Agents {
     pub fn is_empty(&self) -> bool {
-        self.harnesses.is_empty() && self.skills.is_none()
+        self.harnesses.is_empty() && self.providers.is_empty() && self.skills.is_none()
     }
 }
 
@@ -80,6 +83,58 @@ pub struct Harness {
     /// Where this harness reads skills from; overrides the adapter's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills_dir: Option<String>,
+    /// Id of an entry in `agents.providers` to configure for this harness.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// Model name written to the harness config; needs `provider`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/// Wire protocol a provider speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub enum ProviderApi {
+    #[serde(rename = "openai")]
+    OpenAi,
+    #[serde(rename = "openai-responses")]
+    OpenAiResponses,
+    #[serde(rename = "anthropic")]
+    Anthropic,
+    #[serde(rename = "google")]
+    Google,
+}
+
+impl ProviderApi {
+    pub const ALL: [ProviderApi; 4] = [
+        ProviderApi::OpenAi,
+        ProviderApi::OpenAiResponses,
+        ProviderApi::Anthropic,
+        ProviderApi::Google,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProviderApi::OpenAi => "openai",
+            ProviderApi::OpenAiResponses => "openai-responses",
+            ProviderApi::Anthropic => "anthropic",
+            ProviderApi::Google => "google",
+        }
+    }
+}
+
+/// An endpoint harnesses can be pointed at. `apiKey` is a secret reference;
+/// literal keys are never stored in the repo.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Provider {
+    /// Display name; defaults to the map key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub api: ProviderApi,
+    pub base_url: String,
+    /// Secret ref (`env://`, `dotenv://`, `keychain://`, `op://`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -224,6 +279,8 @@ pub enum Mode {
     Template,
     /// Written from config, not from a source file. Implied by `packages.mise`.
     Generated,
+    /// Merge keys into a shared config file. Implied by `agents.providers`.
+    Merge,
 }
 
 impl Mise {
@@ -297,8 +354,14 @@ impl Config {
 
 pub(crate) fn validate_profile(name: &str, profile: &Profile) -> Result<()> {
     for (target, entry) in &profile.files {
-        if entry.spec().mode == Mode::Generated {
-            bail!("profile {name:?}: {target}: mode generated is implied by packages.mise");
+        match entry.spec().mode {
+            Mode::Generated => {
+                bail!("profile {name:?}: {target}: mode generated is implied by packages.mise")
+            }
+            Mode::Merge => {
+                bail!("profile {name:?}: {target}: mode merge is written by agents.providers")
+            }
+            _ => {}
         }
     }
 
@@ -340,6 +403,31 @@ pub(crate) fn validate_profile(name: &str, profile: &Profile) -> Result<()> {
 }
 
 fn validate_agents(profile: &str, agents: &Agents) -> Result<()> {
+    for (id, provider) in &agents.providers {
+        if id.trim().is_empty() || id.chars().any(char::is_whitespace) || id.contains('/') {
+            bail!("profile {profile:?}: agents.providers has an invalid id {id:?}");
+        }
+        if let Some(name) = &provider.name
+            && name.trim().is_empty()
+        {
+            bail!("profile {profile:?}: agents.providers.{id}: name must not be empty");
+        }
+        let url = &provider.base_url;
+        if !(url.starts_with("http://") || url.starts_with("https://"))
+            || url.chars().any(char::is_whitespace)
+        {
+            bail!(
+                "profile {profile:?}: agents.providers.{id}: baseUrl {url:?} must be an http(s) URL"
+            );
+        }
+        if let Some(key) = &provider.api_key
+            && !crate::secrets::is_valid_reference(key)
+        {
+            bail!(
+                "profile {profile:?}: agents.providers.{id}: apiKey {key:?} must be a secret reference (env://, dotenv://, keychain://, op://); literal keys are not stored in the repo"
+            );
+        }
+    }
     for (harness, settings) in &agents.harnesses {
         if harness.trim().is_empty() {
             bail!("profile {profile:?}: agents.harnesses has an empty harness name");
@@ -360,7 +448,7 @@ fn validate_agents(profile: &str, agents: &Agents) -> Result<()> {
             None if crate::agents::default_skills_dir(harness).is_none() => {
                 let known: Vec<_> = crate::agents::KNOWN_HARNESSES
                     .iter()
-                    .map(|(id, _)| *id)
+                    .map(|spec| spec.id)
                     .collect();
                 bail!(
                     "profile {profile:?}: agents.harnesses.{harness}: unknown harness (known: {}); set skillsDir",
@@ -368,6 +456,21 @@ fn validate_agents(profile: &str, agents: &Agents) -> Result<()> {
                 );
             }
             None => {}
+        }
+        if let Some(provider) = &settings.provider
+            && (provider.trim().is_empty() || provider.chars().any(char::is_whitespace))
+        {
+            bail!(
+                "profile {profile:?}: agents.harnesses.{harness}: provider must be a provider id"
+            );
+        }
+        if let Some(model) = &settings.model {
+            if model.trim().is_empty() {
+                bail!("profile {profile:?}: agents.harnesses.{harness}: model must not be empty");
+            }
+            if settings.provider.is_none() {
+                bail!("profile {profile:?}: agents.harnesses.{harness}: model needs provider");
+            }
         }
     }
     if let Some(skills) = &agents.skills {
