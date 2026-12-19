@@ -42,42 +42,31 @@ pub struct SystemContext<'a> {
 #[derive(Debug, Default)]
 pub struct Command;
 
-/// Sudo can only prompt for a password on a terminal, and the app is a GUI
-/// process without one: `mas uninstall` would fail with "a terminal is
-/// required to read the password". With no terminal sudo falls back to
-/// `SUDO_ASKPASS`, so this helper shows the macOS password dialog and prints
-/// what was typed. That output goes to sudo; loadout never sees the password.
+/// Sudo only prompts for a password on a terminal, and only when `-A` is
+/// passed does it accept `SUDO_ASKPASS`. `mas uninstall` runs `/usr/bin/sudo`
+/// without `-A` (it moves the app to the Trash), so from the app — which has
+/// no terminal — it fails outright. [`Command::run_pty`] covers that case.
+/// These are the messages sudo uses when it has nowhere to prompt.
 #[cfg(target_os = "macos")]
-fn askpass() -> Option<&'static Path> {
-    use std::sync::OnceLock;
-
-    const SCRIPT: &str = r#"#!/bin/sh
-exec osascript -e 'text returned of (display dialog "loadout needs your administrator password to continue." default answer "" with hidden answer buttons {"Cancel", "OK"} default button "OK" with title "loadout")'
-"#;
-
-    static HELPER: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
-    HELPER
-        .get_or_init(|| {
-            let path = std::env::temp_dir().join("loadout-askpass.sh");
-            std::fs::write(&path, SCRIPT).ok()?;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).ok()?;
-            Some(path)
-        })
-        .as_deref()
+fn needs_a_terminal(err: &anyhow::Error) -> bool {
+    let text = err.to_string();
+    [
+        "a terminal is required to read the password",
+        "no tty present and no askpass program specified",
+        "must have a tty to run sudo",
+    ]
+    .iter()
+    .any(|hint| text.contains(hint))
 }
 
-#[cfg(not(target_os = "macos"))]
-fn askpass() -> Option<&'static Path> {
-    None
-}
+/// How many times sudo asks before giving up.
+#[cfg(target_os = "macos")]
+const PASSWORD_TRIES: usize = 3;
 
 impl Command {
     fn process(program: &str, args: &[&str]) -> Process {
         let mut process = Process::new(program);
         process.args(args);
-        if let Some(helper) = askpass() {
-            process.env("SUDO_ASKPASS", helper);
-        }
         process
     }
 
@@ -124,6 +113,17 @@ impl Executor for Command {
     }
 
     fn run(&self, program: &str, args: &[&str], on_line: &mut dyn FnMut(Line<'_>)) -> Result<()> {
+        let result = Command::run_direct(program, args, on_line);
+        match result {
+            #[cfg(target_os = "macos")]
+            Err(err) if needs_a_terminal(&err) => Command::run_pty(program, args, on_line),
+            other => other,
+        }
+    }
+}
+
+impl Command {
+    fn run_direct(program: &str, args: &[&str], on_line: &mut dyn FnMut(Line<'_>)) -> Result<()> {
         let mut child = Command::process(program, args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -176,6 +176,144 @@ impl Executor for Command {
         }
         Ok(())
     }
+
+    /// Runs the command again on a pseudo-terminal so sudo can ask for a
+    /// password, and answers each prompt with the macOS password dialog.
+    ///
+    /// `/usr/bin/script` allocates the pty and passes the exit status through.
+    /// The password goes straight from the dialog into the terminal and is
+    /// never logged, kept, or handed to the caller.
+    #[cfg(target_os = "macos")]
+    fn run_pty(program: &str, args: &[&str], on_line: &mut dyn FnMut(Line<'_>)) -> Result<()> {
+        use std::io::Write as _;
+
+        let mut child = Process::new("/usr/bin/script")
+            .args(["-q", "/dev/null"])
+            .arg(program)
+            .args(args)
+            .env("TERM", "dumb")
+            .env("NO_COLOR", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("runner: {program} {} on a terminal", args.join(" ")))?;
+
+        let mut stdin = child.stdin.take().expect("stdin is piped");
+        let stdout = child.stdout.take().expect("stdout is piped");
+        let stderr = child.stderr.take().expect("stderr is piped");
+
+        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        let err_tx = tx.clone();
+        thread::spawn(move || Command::forward(stdout, tx));
+        thread::spawn(move || Command::forward(stderr, err_tx));
+
+        let mut pending = String::new();
+        let mut tail: VecDeque<String> = VecDeque::new();
+        let mut asked = 0;
+        for chunk in rx {
+            pending.push_str(&String::from_utf8_lossy(&chunk).replace('\r', ""));
+            while let Some(cut) = pending.find('\n') {
+                let line: String = pending.drain(..=cut).collect();
+                let line = line.trim_end_matches(['\n', '\u{8}']);
+                if !line.is_empty() && line != "^D" {
+                    Command::keep(&mut tail, line);
+                    on_line(Line {
+                        stderr: false,
+                        text: line,
+                    });
+                }
+            }
+            // Sudo writes "Password:" without a newline and then blocks, so
+            // the prompt has to be spotted in the partial line.
+            if !is_password_prompt(&pending) {
+                continue;
+            }
+            let prompt = pending.trim_end();
+            on_line(Line {
+                stderr: false,
+                text: prompt,
+            });
+            pending.clear();
+
+            if asked == PASSWORD_TRIES {
+                drop(stdin);
+                break;
+            }
+            asked += 1;
+            match request_password() {
+                Some(password) => {
+                    if writeln!(stdin, "{password}").is_err() || stdin.flush().is_err() {
+                        break;
+                    }
+                }
+                None => {
+                    // Cancelled: close the terminal so sudo gives up instead
+                    // of waiting for a password that will never come.
+                    drop(stdin);
+                    let _ = child.kill();
+                    break;
+                }
+            }
+        }
+
+        let status = child
+            .wait()
+            .with_context(|| format!("runner: {program} {} on a terminal", args.join(" ")))?;
+        if !status.success() {
+            let stderr = tail.into_iter().collect::<Vec<_>>().join("\n");
+            return Err(Command::failure(program, args, &stderr));
+        }
+        Ok(())
+    }
+
+    /// Moves `pipe` into `tx` as raw chunks: a pty has no line boundaries to
+    /// lean on, and the password prompt has no trailing newline.
+    #[cfg(target_os = "macos")]
+    fn forward<R: std::io::Read>(mut pipe: R, tx: mpsc::Sender<Vec<u8>>) {
+        let mut buffer = [0u8; 4096];
+        loop {
+            match pipe.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => {
+                    if tx.send(buffer[..read].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn keep(tail: &mut VecDeque<String>, line: &str) {
+        if tail.len() == STDERR_TAIL {
+            tail.pop_front();
+        }
+        tail.push_back(line.to_string());
+    }
+}
+
+/// Sudo has finished printing its prompt and is waiting for the password.
+#[cfg(target_os = "macos")]
+fn is_password_prompt(text: &str) -> bool {
+    let text = text.trim_end().to_ascii_lowercase();
+    text.ends_with(':') && text.contains("password")
+}
+
+/// Asks for the password in the macOS dialog and returns what was typed.
+/// `None` means the user cancelled.
+#[cfg(target_os = "macos")]
+fn request_password() -> Option<String> {
+    const ASK: &str = r#"text returned of (display dialog "loadout needs your administrator password to let sudo finish." default answer "" with hidden answer buttons {"Cancel", "OK"} default button "OK" with title "loadout")"#;
+    let out = Process::new("osascript").args(["-e", ASK]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(
+        String::from_utf8_lossy(&out.stdout)
+            .trim_end_matches('\n')
+            .to_string(),
+    )
 }
 
 fn is_executable(path: &std::path::Path) -> bool {
@@ -273,13 +411,27 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn commands_can_ask_for_a_password_without_a_terminal() {
-        let out = Command
-            .output("sh", &["-c", r#"printf %s "$SUDO_ASKPASS""#])
-            .unwrap();
-        let helper = Path::new(&out);
-        assert!(helper.is_file(), "no askpass helper: {out:?}");
-        assert!(is_executable(helper), "{out}");
+    fn the_password_prompt_is_recognised() {
+        assert!(is_password_prompt("Password:"));
+        assert!(is_password_prompt("[sudo] password for me: "));
+        assert!(!is_password_prompt("Password: wrong"));
+        assert!(!is_password_prompt("installing packages"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failure_for_want_of_a_terminal_is_retried_on_a_pty() {
+        let mut lines = 0;
+        let result = Command.run(
+            "sh",
+            &[
+                "-c",
+                "echo 'sudo: a terminal is required to read the password' 1>&2; exit 1",
+            ],
+            &mut |_| lines += 1,
+        );
+        assert!(result.is_err());
+        assert!(lines >= 2, "no retry: {lines} lines");
     }
 
     #[test]
