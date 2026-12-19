@@ -114,6 +114,47 @@ fn wanted_entries(dock: &Dock, home: &Path) -> Vec<Entry> {
         .collect()
 }
 
+fn hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn decode_escape(bytes: &[u8]) -> Option<u8> {
+    match bytes {
+        [b'%', high, low, ..] => Some(hex_digit(*high)? * 16 + hex_digit(*low)?),
+        _ => None,
+    }
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some(byte) = decode_escape(&bytes[i..]) {
+            out.push(byte);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `dockutil --list` prints file URLs percent-encoded; a path with a space
+/// must compare and render the way the config writes it.
+fn decode_file_url(url: &str) -> String {
+    match url.strip_prefix("file://") {
+        Some(path) => format!("file://{}", percent_decode(path)),
+        None => url.to_string(),
+    }
+}
+
 fn actual_entries(ctx: &SystemContext) -> Result<Vec<Entry>> {
     let out = ctx.exec.output("dockutil", &["--list"])?;
     Ok(out
@@ -122,7 +163,7 @@ fn actual_entries(ctx: &SystemContext) -> Result<Vec<Entry>> {
         .map(|line| {
             let mut fields = line.split('\t');
             let _label = fields.next();
-            let url = fields.next().unwrap_or_default();
+            let url = decode_file_url(fields.next().unwrap_or_default());
             let section = fields.next().unwrap_or_default();
             (
                 url.trim_end_matches('/').to_string(),
@@ -606,6 +647,36 @@ mod tests {
                 "killall Dock",
             ]
         );
+    }
+
+    #[test]
+    fn percent_encoded_urls_compare_equal_to_plain_paths() {
+        if !is_macos() {
+            return;
+        }
+        let m = macos("dock:\n  entries:\n    - path: /Applications/Home Assistant.app\n");
+        let fake = Fake::new(
+            &["dockutil"],
+            &[(
+                "dockutil --list",
+                "Home Assistant\tfile:///Applications/Home%20Assistant.app/\tpersistentApps\t\tio.robbie.HomeAssistant\n",
+            )],
+        );
+        let items = plan(&m, &ctx(&fake)).unwrap();
+        assert_eq!(items[0].action, Action::Ok);
+        assert!(items[0].diff.is_none());
+    }
+
+    #[test]
+    fn percent_decoding_round_trips_literal_percent_signs_and_utf8() {
+        assert_eq!(percent_decode("a%20b"), "a b");
+        assert_eq!(percent_decode("100%25.app"), "100%.app");
+        assert_eq!(percent_decode("%2520"), "%20");
+        assert_eq!(percent_decode("Caf%C3%A9.app"), "Café.app");
+        assert_eq!(percent_decode("100%.app"), "100%.app");
+        assert_eq!(percent_decode("bad%2"), "bad%2");
+        assert_eq!(percent_decode("bad%zz"), "bad%zz");
+        assert_eq!(decode_file_url("https://x/%20"), "https://x/%20");
     }
 
     #[test]
