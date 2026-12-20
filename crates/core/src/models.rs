@@ -36,7 +36,7 @@ pub struct CatalogProvider {
     /// Endpoint from models.dev, or the SDK's default for the major providers.
     pub base_url: Option<String>,
     /// Environment variables models.dev says hold the key; the first is the
-    /// suggested `env://` reference.
+    /// suggested `dotenv://~/.env#NAME` reference.
     pub env: Vec<String>,
     pub doc: Option<String>,
     /// Sorted by model id.

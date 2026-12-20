@@ -3,7 +3,6 @@
 //!
 //! | Ref                          | Backend                               |
 //! | ---------------------------- | ------------------------------------- |
-//! | `env://NAME`                 | process environment                   |
 //! | `dotenv://path#NAME`         | an env file (path may start with `~/`) |
 //! | `keychain://service/account` | macOS Keychain / Linux Secret Service |
 //! | `op://vault/item/field`      | 1Password CLI (`op read`)             |
@@ -26,7 +25,6 @@ pub fn is_valid_reference(reference: &str) -> bool {
         return false;
     };
     match scheme {
-        "env" => !rest.is_empty() && !rest.chars().any(char::is_whitespace),
         "dotenv" => rest
             .split_once('#')
             .is_some_and(|(file, key)| !file.is_empty() && !key.is_empty()),
@@ -72,7 +70,6 @@ impl Secrets {
             .split_once("://")
             .ok_or_else(|| anyhow!("not a secret ref (expected scheme://...)"))?;
         match scheme {
-            "env" => std::env::var(rest).map_err(|_| anyhow!("environment variable not set")),
             "dotenv" => {
                 let (file, key) = rest
                     .split_once('#')
