@@ -26,6 +26,9 @@ export function OptionSelect(props: {
       onChange={(o) => {
         if (o) props.onChange(o.value);
       }}
+      itemComponent={(itemProps) => (
+        <SelectItem item={itemProps.item}>{itemProps.item.rawValue.label}</SelectItem>
+      )}
       placeholder={props.placeholder}
       disabled={props.disabled}
     >
