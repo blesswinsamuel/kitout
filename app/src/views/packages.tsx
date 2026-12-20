@@ -272,7 +272,7 @@ export function PackagesView(props: {
         <Tabs
           value={backend() ?? ""}
           onChange={(id) => setBackend(id as PackageBackend)}
-          class="gap-0"
+          class="min-h-0 flex-1 gap-0"
         >
           <TabsList class="mx-4 mt-3 self-start">
             <For each={activeBackends()}>
@@ -309,7 +309,7 @@ export function PackagesView(props: {
             <Tabs
               value={kind() ?? ""}
               onChange={(id) => setKind(id as PackageKind)}
-              class="mt-2"
+              class="mt-2 shrink-0"
             >
               <TabsList variant="line" class="px-4">
                 <For each={subTabs()}>
@@ -326,7 +326,7 @@ export function PackagesView(props: {
               </TabsList>
             </Tabs>
           </Show>
-          <div class="flex-1 overflow-auto">
+          <div class="min-h-0 flex-1 overflow-auto">
             <Table>
               <TableHeader class="sticky top-0 z-10 bg-background/95 backdrop-blur">
                 <TableRow>
