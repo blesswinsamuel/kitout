@@ -408,14 +408,17 @@ reports on it and can bump its pin.
 | mise           | `mise ls` vs config         | `mise outdated` / bump config + lock    | `mise install`           |
 | agents         | harness file drift          | harness versions, models.dev snapshot, git skills | yes            |
 | brew           | `brew tap/list` vs config   | `brew outdated` / bump config           | `brew install` / `uninstall` |
-| mas            | `mas list` vs config        | n/a                                     | `mas install`            |
+| mas            | `mas list` vs config        | `mas outdated`                          | `mas install`            |
 | macos          | `dockutil --list`, `defaults read`, `utiluti` | n/a                      | `dockutil`, `defaults write`, `utiluti` |
 | nix | version, system generation, profile generations and packages, flake inputs | n/a | housekeeping: `nix store gc`, `nix-env --delete-generations old`; switch: build flake, preview closure diff, `darwin-rebuild` / `nixos-rebuild switch` |
 
 Each backend surfaces what is outdated in its own page: the Packages page
-shows newer versions for brew and mise items and runs their upgrades with the
-other maintenance actions, and the Nix page refreshes flake inputs. Lock
-bumps for the agents layer belong with that layer (`kitout lock update`).
+shows newer versions for brew, mas and mise items, and upgrades a single item
+through its backend's own command (`brew upgrade`, `mas upgrade`,
+`mise upgrade`) or, for a mise pin that excludes the new version, bumps the
+tool's version in `kitout.yaml` for the next apply. The Nix page refreshes
+flake inputs. Lock bumps for the agents layer belong with that layer
+(`kitout lock update`).
 
 ## Repo sync
 
@@ -581,6 +584,7 @@ kitout nix update             refresh the repo's flake.lock (`nix flake update`)
 kitout nix plan               build the flake's system and show the closure diff
 kitout nix switch [--yes]     switch to it (previews first; refuses if the repo changed)
 kitout maintain <action>      brew-update, brew-upgrade, brew-doctor, brew-cleanup, mise-update, mise-prune, mise-cache-clear, mas-upgrade
+kitout upgrade <item>...      upgrade outdated items by plan id (formula:jq, mise:node, …); mise pins bump kitout.yaml
 kitout adopt <path|harness>   pull existing on-disk config into the repo
 kitout lock update [models|skills|packages]
 kitout secret [get|set|check]

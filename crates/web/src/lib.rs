@@ -234,6 +234,9 @@ fn api(request: Request, path: &str, state: &State) {
         "maintenance" => with_body::<BackendArgs, _>(request, |args| {
             Ok(json!(engine()?.maintenance(args.backend)))
         }),
+        "set_mise_pin" => with_body::<SetMisePinArgs, _>(request, |args| {
+            engine()?.set_mise_pin(&args.tool, &args.version)
+        }),
         "jobs_start" => with_body::<JobStartArgs, _>(request, |args| {
             let ctx = KitoutContext::discover(None, None)?;
             state.jobs.start(ctx, args.request)
@@ -385,6 +388,12 @@ struct MachineArgs {
 #[derive(Deserialize)]
 struct BackendArgs {
     backend: PackageBackend,
+}
+
+#[derive(Deserialize)]
+struct SetMisePinArgs {
+    tool: String,
+    version: String,
 }
 
 #[derive(Deserialize)]

@@ -9,11 +9,13 @@
 //! removed.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Mise, Packages};
+use crate::config::{CONFIG_FILE, Config, Mise, Packages};
 use crate::events::ApplyEvent;
 use crate::files::{Action, ApplyResult, Outcome};
 use crate::runner::SystemContext;
@@ -43,9 +45,12 @@ pub struct Named {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MiseDesired {
     /// The profile that last declared mise.
     pub profile: String,
+    /// The profile that last declared each tool.
+    pub tool_profiles: BTreeMap<String, String>,
     pub config: Mise,
 }
 
@@ -67,9 +72,15 @@ pub fn merge(into: &mut Desired, packages: &Packages, profile: &str) {
     if let Some(mise) = &packages.mise {
         let target = into.mise.get_or_insert_with(|| MiseDesired {
             profile: profile.to_string(),
+            tool_profiles: BTreeMap::new(),
             config: Mise::default(),
         });
         target.profile = profile.to_string();
+        for tool in mise.tools.keys() {
+            target
+                .tool_profiles
+                .insert(tool.clone(), profile.to_string());
+        }
         target.config.tools.extend(mise.tools.clone());
         target.config.settings.extend(mise.settings.clone());
         target.config.env.extend(mise.env.clone());
@@ -186,7 +197,7 @@ fn toml_value(value: &serde_yaml_ng::Value) -> Result<String> {
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PackageKind {
     Tap,
@@ -224,6 +235,27 @@ impl PackageBackend {
     }
 }
 
+/// How an outdated item can be upgraded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Upgrade {
+    /// Run a backend command that upgrades the item in place.
+    Run { command: String },
+    /// Move the tool's pin in `kitout.yaml` to this version; install it with
+    /// the next apply.
+    Pin { version: String },
+}
+
+/// What a pin bump changed in `kitout.yaml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinBump {
+    pub tool: String,
+    pub profile: String,
+    pub from: String,
+    pub to: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackageItem {
@@ -240,6 +272,8 @@ pub struct PackageItem {
     pub profile: Option<String>,
     pub action: Action,
     pub reason: Option<String>,
+    /// How to upgrade it, when it is installed and a newer version exists.
+    pub upgrade: Option<Upgrade>,
 }
 
 fn item(kind: PackageKind, name: &str, profile: Option<&str>) -> PackageItem {
@@ -253,6 +287,7 @@ fn item(kind: PackageKind, name: &str, profile: Option<&str>) -> PackageItem {
         profile: profile.map(str::to_string),
         action: Action::Ok,
         reason: None,
+        upgrade: None,
     }
 }
 
@@ -335,6 +370,31 @@ fn parse_mas_line(line: &str) -> Option<(String, MasApp)> {
 fn mas_actual(ctx: &SystemContext) -> Result<BTreeMap<String, MasApp>> {
     let out = ctx.exec.output("mas", &["list"])?;
     Ok(out.lines().filter_map(parse_mas_line).collect())
+}
+
+/// `mas outdated --json` prints one JSON object per outdated app, with its id
+/// and the version available in the store. Older `mas` builds lack the flag;
+/// failures leave the info unknown rather than failing the plan.
+fn mas_outdated(ctx: &SystemContext) -> BTreeMap<String, String> {
+    let Ok(out) = ctx.exec.output("mas", &["outdated", "--json"]) else {
+        return BTreeMap::new();
+    };
+    let mut map = BTreeMap::new();
+    for line in out.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let Ok(entry) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let id = match entry.get("adamID") {
+            Some(serde_json::Value::String(s)) => Some(s.clone()),
+            Some(serde_json::Value::Number(n)) => Some(n.to_string()),
+            _ => None,
+        };
+        let latest = entry.get("newVersion").and_then(|v| v.as_str());
+        if let (Some(id), Some(latest)) = (id, latest) {
+            map.insert(id, latest.to_string());
+        }
+    }
+    map
 }
 
 /// App Store items are ids; add the app's name and installed version.
@@ -421,9 +481,9 @@ fn brew_outdated(ctx: &SystemContext) -> BTreeMap<String, Outdated> {
     map
 }
 
-/// `mise outdated --json`: tool → newest version available upstream.
+/// `mise outdated --json --bump`: tool → newest version available upstream.
 fn mise_outdated(ctx: &SystemContext) -> BTreeMap<String, String> {
-    let Ok(out) = ctx.exec.output("mise", &["outdated", "--json"]) else {
+    let Ok(out) = ctx.exec.output("mise", &["outdated", "--json", "--bump"]) else {
         return BTreeMap::new();
     };
     let Ok(json) = serde_json::from_str::<serde_json::Value>(&out) else {
@@ -475,6 +535,10 @@ fn plan_with(
 
     let outdated_brew = match (check_outdated, &brew) {
         (true, Some(_)) => brew_outdated(ctx),
+        _ => BTreeMap::new(),
+    };
+    let outdated_mas = match (check_outdated, &mas_apps) {
+        (true, Some(_)) => mas_outdated(ctx),
         _ => BTreeMap::new(),
     };
     let missing = "not found on PATH";
@@ -530,6 +594,16 @@ fn plan_with(
                 it.latest = Some(old.latest.clone());
             }
             label_mas(&mut it, mas_apps.as_ref());
+            if kind == PackageKind::Mas
+                && let Some(latest) = outdated_mas.get(&n.name)
+            {
+                it.latest = Some(latest.clone());
+            }
+            if it.action == Action::Ok && it.latest.is_some() {
+                it.upgrade = Some(Upgrade::Run {
+                    command: upgrade_command(kind, &n.name)?,
+                });
+            }
             items.push(it);
         }
         if let Some(candidates) = candidates {
@@ -565,7 +639,12 @@ fn plan_with(
         for tool in mise.config.tools.keys() {
             let requirement = mise.config.requirement(tool)?;
             let versions = installed.get(tool);
-            let mut it = item(PackageKind::Mise, tool, Some(&mise.profile));
+            let profile = mise
+                .tool_profiles
+                .get(tool)
+                .map(String::as_str)
+                .unwrap_or(&mise.profile);
+            let mut it = item(PackageKind::Mise, tool, Some(profile));
             it.version = Some(requirement.clone());
             match satisfy(&requirement, versions) {
                 Some(have) => it.version = Some(have),
@@ -583,6 +662,19 @@ fn plan_with(
                 && it.version.as_deref() != Some(latest.as_str())
             {
                 it.latest = Some(latest.clone());
+            }
+            if it.action == Action::Ok
+                && let Some(latest) = &it.latest
+            {
+                it.upgrade = Some(if allows(&requirement, latest) {
+                    Upgrade::Run {
+                        command: upgrade_command(PackageKind::Mise, tool)?,
+                    }
+                } else {
+                    Upgrade::Pin {
+                        version: latest.clone(),
+                    }
+                });
             }
             items.push(it);
         }
@@ -615,6 +707,145 @@ fn satisfy(requirement: &str, versions: Option<&Vec<String>>) -> Option<String> 
         .iter()
         .find(|v| v.as_str() == requirement || v.starts_with(&format!("{requirement}.")))
         .cloned()
+}
+
+/// Whether `requirement` admits `version` without being edited: aliases like
+/// `latest` do, and so do pins that equal it or name a prefix (`20` admits
+/// `20.11.1`). A version outside the pin's range needs a repo edit.
+fn allows(requirement: &str, version: &str) -> bool {
+    if !requirement.starts_with(|c: char| c.is_ascii_digit()) {
+        return true;
+    }
+    version == requirement || version.starts_with(&format!("{requirement}."))
+}
+
+fn upgrade_args(kind: PackageKind, name: &str) -> Result<(&'static str, Vec<&str>)> {
+    match kind {
+        PackageKind::Tap => bail!("packages: taps cannot be upgraded"),
+        PackageKind::Formula => Ok(("brew", vec!["upgrade", name])),
+        PackageKind::Cask => Ok(("brew", vec!["upgrade", "--cask", name])),
+        PackageKind::Mas => Ok(("mas", vec!["upgrade", name])),
+        PackageKind::Mise => Ok(("mise", vec!["upgrade", name])),
+    }
+}
+
+/// The command that upgrades one item in place; for display in the UI.
+pub fn upgrade_command(kind: PackageKind, name: &str) -> Result<String> {
+    let (program, args) = upgrade_args(kind, name)?;
+    Ok(format!("{program} {}", args.join(" ")))
+}
+
+/// Runs one item's backend upgrade command, streaming its output.
+pub fn upgrade(
+    kind: PackageKind,
+    name: &str,
+    ctx: &SystemContext,
+    on_event: &mut dyn FnMut(ApplyEvent),
+) -> Result<()> {
+    let backend = match kind {
+        PackageKind::Tap => bail!("packages: taps cannot be upgraded"),
+        PackageKind::Formula | PackageKind::Cask => PackageBackend::Brew,
+        PackageKind::Mas => PackageBackend::Mas,
+        PackageKind::Mise => PackageBackend::Mise,
+    };
+    let (program, args) = upgrade_args(kind, name)?;
+    if !ctx.exec.available(program) {
+        bail!("packages: {program} is not on PATH");
+    }
+    on_event(ApplyEvent::Stage {
+        label: stage_label(Some(backend)).to_string(),
+        total: 1,
+    });
+    on_event(ApplyEvent::Step {
+        index: 1,
+        text: format!("{program} {}", args.join(" ")),
+        command: true,
+    });
+    ctx.exec.run(program, &args, &mut |line| {
+        on_event(ApplyEvent::Output {
+            stderr: line.stderr,
+            text: line.text.to_string(),
+        });
+    })
+}
+
+/// Sets one tool's version requirement in `profile`'s `packages.mise.tools` in
+/// `kitout.yaml`, keeping comments and formatting everywhere else.
+pub fn set_mise_requirement(
+    repo: &Path,
+    profile: &str,
+    tool: &str,
+    version: &str,
+) -> Result<PinBump> {
+    let version = version.trim();
+    if version.is_empty() || version.chars().any(char::is_whitespace) {
+        bail!("packages: invalid mise version {version:?}");
+    }
+    let path = repo.join(CONFIG_FILE);
+    let text =
+        fs::read_to_string(&path).with_context(|| format!("config: read {}", path.display()))?;
+    let config =
+        Config::parse(&text).with_context(|| format!("config: parse {}", path.display()))?;
+    let from = config
+        .profiles
+        .get(profile)
+        .ok_or_else(|| anyhow!("packages: profile {profile:?} is not defined"))?
+        .packages
+        .mise
+        .as_ref()
+        .ok_or_else(|| anyhow!("packages: profile {profile:?} declares no mise tools"))?
+        .requirement(tool)?;
+
+    let doc: yaml_edit::YamlFile = text
+        .parse()
+        .map_err(|e| anyhow!("config: parse {}: {e}", path.display()))?;
+    let profile_map = doc
+        .document()
+        .and_then(|d| d.as_mapping())
+        .and_then(|root| root.get_mapping("profiles"))
+        .and_then(|profiles| profiles.get_mapping(profile))
+        .ok_or_else(|| {
+            anyhow!(
+                "config: {} has no profiles.{profile} mapping",
+                path.display()
+            )
+        })?;
+    let tools = profile_map
+        .get_mapping("packages")
+        .and_then(|packages| packages.get_mapping("mise"))
+        .and_then(|mise| mise.get_mapping("tools"))
+        .ok_or_else(|| {
+            anyhow!(
+                "config: {profile:?} has no packages.mise.tools mapping in {}",
+                path.display()
+            )
+        })?;
+    let value = yaml_edit::YamlValue::scalar(version);
+    match tools.get_mapping(tool) {
+        Some(entry) => entry.set("version", value),
+        None if tools.get(tool).is_some() => tools.set(tool, value),
+        None => bail!("packages: profile {profile:?} does not declare mise tool {tool:?}"),
+    }
+    let updated = doc.to_string();
+    let parsed = Config::parse(&updated).context("config: edited kitout.yaml does not parse")?;
+    let now = parsed
+        .profiles
+        .get(profile)
+        .and_then(|p| p.packages.mise.as_ref())
+        .ok_or_else(|| anyhow!("config: edited kitout.yaml lost profile {profile:?}"))?
+        .requirement(tool)?;
+    if now != version {
+        bail!("config: edited kitout.yaml set {tool} to {now:?}, expected {version:?}");
+    }
+    let tmp = path.with_extension("yaml.kitout-tmp");
+    fs::write(&tmp, updated).with_context(|| format!("config: write {}", tmp.display()))?;
+    fs::rename(&tmp, &path).with_context(|| format!("config: write {}", path.display()))?;
+    Ok(PinBump {
+        tool: tool.to_string(),
+        profile: profile.to_string(),
+        from,
+        to: version.to_string(),
+    })
 }
 
 fn command_name(it: &PackageItem) -> String {
@@ -783,6 +1014,11 @@ mod tests {
             &packages("brew: { formulae: [rg, fd] }\nmise: { tools: { bun: latest } }"),
             "work",
         );
+        merge(
+            &mut desired,
+            &packages("mise: { tools: { node: '20' } }"),
+            "extra",
+        );
         let names: Vec<_> = desired
             .brew
             .formulae
@@ -792,7 +1028,10 @@ mod tests {
         assert_eq!(names, ["jq", "rg", "fd"]);
         assert_eq!(desired.brew.formulae[0].profile, "base");
         assert_eq!(desired.brew.casks.len(), 1);
-        assert_eq!(desired.mise.unwrap().profile, "work");
+        let mise = desired.mise.unwrap();
+        assert_eq!(mise.profile, "extra");
+        assert_eq!(mise.tool_profiles["bun"], "work");
+        assert_eq!(mise.tool_profiles["node"], "extra");
     }
 
     #[test]
@@ -1144,7 +1383,7 @@ mod tests {
                     r#"{"bun":[{"version":"1.1.0","installed":true}],"air":[{"version":"1.67.4","installed":true}]}"#,
                 ),
                 (
-                    "mise outdated --json",
+                    "mise outdated --json --bump",
                     r#"{
                         "bun": {"current": "1.1.0", "latest": "1.2.0"},
                         "air": {"current": "1.67.4", "latest": "1.67.4"}
@@ -1209,5 +1448,253 @@ mod tests {
         assert_eq!(total, 2);
         assert_eq!(steps, [1, 2]);
         assert_eq!(commands, ["brew install jq rg", "mise install bun@latest"]);
+    }
+
+    #[test]
+    fn mas_items_report_newer_versions_with_upgrade_command() {
+        let fake = Fake::new(
+            &["mas"],
+            &[
+                (
+                    "mas list",
+                    "497799835 Xcode (15.0)\n1320661439 Microsoft Remote Desktop (10.9.6)\n",
+                ),
+                (
+                    "mas outdated --json",
+                    "{\"adamID\":497799835,\"name\":\"Xcode\",\"version\":\"15.0\",\"newVersion\":\"15.4\"}\n\
+                     {\"adamID\":\"1320661439\",\"name\":\"Microsoft Remote Desktop\",\"version\":\"10.9.6\",\"newVersion\":\"10.9.7\"}\n",
+                ),
+            ],
+        );
+        let mut desired = Desired::default();
+        merge(
+            &mut desired,
+            &packages("brew: { mas: [497799835, 1320661439, 999] }"),
+            "p",
+        );
+        let items = plan(&desired, &ctx(&fake)).unwrap();
+        let find = |id: &str| items.iter().find(|i| i.id == id).unwrap();
+        assert_eq!(find("mas:497799835").latest.as_deref(), Some("15.4"));
+        assert_eq!(
+            find("mas:497799835").upgrade,
+            Some(Upgrade::Run {
+                command: "mas upgrade 497799835".into()
+            })
+        );
+        assert_eq!(find("mas:1320661439").latest.as_deref(), Some("10.9.7"));
+        assert_eq!(find("mas:999").latest, None);
+        assert_eq!(find("mas:999").upgrade, None);
+    }
+
+    #[test]
+    fn upgrade_hints_follow_the_backend_and_mise_pin() {
+        let fake = Fake::new(
+            &["brew", "mise"],
+            &[
+                ("brew tap", ""),
+                ("brew list --formula", "jq\nrg\n"),
+                ("brew list --cask", "zen\n"),
+                (
+                    "brew outdated --json=v2",
+                    r#"{
+                        "formulae": [{"name": "jq", "installed_versions": ["1.7"], "current_version": "1.7.1"}],
+                        "casks": [{"name": "zen", "installed_versions": ["1.0"], "current_version": "1.1"}]
+                    }"#,
+                ),
+                (
+                    "mise ls --json --installed --global",
+                    r#"{
+                        "bun": [{"version": "1.1.0", "installed": true}],
+                        "node": [{"version": "20.1.0", "installed": true}],
+                        "go": [{"version": "1.22.1", "installed": true}]
+                    }"#,
+                ),
+                (
+                    "mise outdated --json --bump",
+                    r#"{
+                        "bun": {"current": "1.1.0", "latest": "1.2.0"},
+                        "node": {"current": "20.1.0", "latest": "24.1.0"},
+                        "go": {"current": "1.22.1", "latest": "1.22.9"}
+                    }"#,
+                ),
+            ],
+        );
+        let mut desired = Desired::default();
+        merge(
+            &mut desired,
+            &packages(
+                "brew: { formulae: [jq, rg], casks: [zen] }\n\
+                 mise: { tools: { bun: latest, node: '20', go: '1.22' } }",
+            ),
+            "p",
+        );
+        let items = plan(&desired, &ctx(&fake)).unwrap();
+        let find = |id: &str| items.iter().find(|i| i.id == id).unwrap();
+        assert_eq!(
+            find("formula:jq").upgrade,
+            Some(Upgrade::Run {
+                command: "brew upgrade jq".into()
+            })
+        );
+        assert_eq!(find("formula:rg").upgrade, None);
+        assert_eq!(
+            find("cask:zen").upgrade,
+            Some(Upgrade::Run {
+                command: "brew upgrade --cask zen".into()
+            })
+        );
+        assert_eq!(
+            find("mise:bun").upgrade,
+            Some(Upgrade::Run {
+                command: "mise upgrade bun".into()
+            })
+        );
+        assert_eq!(
+            find("mise:go").upgrade,
+            Some(Upgrade::Run {
+                command: "mise upgrade go".into()
+            })
+        );
+        assert_eq!(
+            find("mise:node").upgrade,
+            Some(Upgrade::Pin {
+                version: "24.1.0".into()
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(find("mise:node").upgrade.as_ref().unwrap()).unwrap(),
+            serde_json::json!({ "kind": "pin", "version": "24.1.0" })
+        );
+        assert_eq!(
+            serde_json::to_value(find("formula:jq").upgrade.as_ref().unwrap()).unwrap(),
+            serde_json::json!({ "kind": "run", "command": "brew upgrade jq" })
+        );
+    }
+
+    #[test]
+    fn upgrade_runs_the_backends_own_command() {
+        let fake = Fake::new(&["brew", "mas", "mise"], &[]).with_lines(
+            "brew",
+            &["upgrade", "jq"],
+            &["upgraded"],
+        );
+        let mut events = Vec::new();
+        packages_upgrade(&fake, PackageKind::Formula, "jq", &mut events);
+        packages_upgrade(&fake, PackageKind::Cask, "zen", &mut events);
+        packages_upgrade(&fake, PackageKind::Mas, "497799835", &mut events);
+        packages_upgrade(&fake, PackageKind::Mise, "node", &mut events);
+        assert_eq!(
+            fake.calls(),
+            [
+                "brew upgrade jq",
+                "brew upgrade --cask zen",
+                "mas upgrade 497799835",
+                "mise upgrade node"
+            ]
+        );
+        assert!(matches!(
+            &events[0],
+            ApplyEvent::Stage { label, total: 1 } if label == "Homebrew"
+        ));
+        assert!(matches!(
+            &events[1],
+            ApplyEvent::Step { index: 1, text, command: true } if text == "brew upgrade jq"
+        ));
+        assert!(matches!(
+            &events[2],
+            ApplyEvent::Output { stderr: false, text } if text == "upgraded"
+        ));
+
+        let fake = Fake::new(&[], &[]);
+        let err = upgrade(PackageKind::Formula, "jq", &ctx(&fake), &mut |_| {}).unwrap_err();
+        assert!(format!("{err:#}").contains("not on PATH"));
+        assert!(upgrade(PackageKind::Tap, "homebrew/cask", &ctx(&fake), &mut |_| {}).is_err());
+    }
+
+    fn packages_upgrade(fake: &Fake, kind: PackageKind, name: &str, events: &mut Vec<ApplyEvent>) {
+        upgrade(kind, name, &ctx(fake), &mut |e| events.push(e)).unwrap();
+    }
+
+    #[test]
+    fn set_mise_requirement_keeps_comments_and_other_keys() {
+        let tmp = tempfile::tempdir().unwrap();
+        let text = "# top\n\
+                    version: 1\n\
+                    hosts: { h: { profiles: [base, work] } }\n\
+                    profiles:\n\
+                    \x20 base:\n\
+                    \x20   packages:\n\
+                    \x20     mise:\n\
+                    \x20       # tools comment\n\
+                    \x20       tools:\n\
+                    \x20         bun: latest # keep me\n\
+                    \x20         opencode: { version: latest, allow_builds: [\"@opencode/cli\"] }\n\
+                    \x20 work:\n\
+                    \x20   packages:\n\
+                    \x20     mise:\n\
+                    \x20       tools:\n\
+                    \x20         node: \"20\"\n";
+        fs::write(tmp.path().join(CONFIG_FILE), text).unwrap();
+
+        let bump = set_mise_requirement(tmp.path(), "work", "node", "24.1.0").unwrap();
+        assert_eq!(
+            bump,
+            PinBump {
+                tool: "node".into(),
+                profile: "work".into(),
+                from: "20".into(),
+                to: "24.1.0".into(),
+            }
+        );
+        let saved = fs::read_to_string(tmp.path().join(CONFIG_FILE)).unwrap();
+        assert!(saved.contains("# top"), "{saved}");
+        assert!(saved.contains("# tools comment"), "{saved}");
+        assert!(saved.contains("# keep me"), "{saved}");
+        let config = Config::load(tmp.path()).unwrap();
+        assert_eq!(
+            config.profiles["work"]
+                .packages
+                .mise
+                .as_ref()
+                .unwrap()
+                .requirement("node")
+                .unwrap(),
+            "24.1.0"
+        );
+
+        set_mise_requirement(tmp.path(), "base", "opencode", "1.2.3").unwrap();
+        let saved = fs::read_to_string(tmp.path().join(CONFIG_FILE)).unwrap();
+        assert!(saved.contains("allow_builds"), "{saved}");
+        assert!(saved.contains("bun: latest"), "{saved}");
+        let config = Config::load(tmp.path()).unwrap();
+        let tools = &config.profiles["base"]
+            .packages
+            .mise
+            .as_ref()
+            .unwrap()
+            .tools;
+        assert_eq!(
+            config.profiles["base"]
+                .packages
+                .mise
+                .as_ref()
+                .unwrap()
+                .requirement("opencode")
+                .unwrap(),
+            "1.2.3"
+        );
+        assert_eq!(
+            tools["opencode"]["allow_builds"][0].as_str(),
+            Some("@opencode/cli")
+        );
+
+        assert!(set_mise_requirement(tmp.path(), "work", "python", "3.12").is_err());
+        assert!(set_mise_requirement(tmp.path(), "work", "node", " ").is_err());
+        assert!(set_mise_requirement(tmp.path(), "work", "node", "1 2").is_err());
+        // Failed edits leave the file as it was.
+        assert_eq!(
+            fs::read_to_string(tmp.path().join(CONFIG_FILE)).unwrap(),
+            saved
+        );
     }
 }

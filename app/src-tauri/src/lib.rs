@@ -221,6 +221,12 @@ async fn maintenance(backend: PackageBackend) -> CmdResult<Vec<MaintenanceInfo>>
     blocking(move || engine().map(|engine| engine.maintenance(backend))).await
 }
 
+/// Moves a mise tool's pin in kitout.yaml to a new version.
+#[tauri::command]
+async fn set_mise_pin(tool: String, version: String) -> CmdResult<kitout_core::packages::PinBump> {
+    blocking(move || engine()?.set_mise_pin(&tool, &version)).await
+}
+
 /// The web UI the app serves while it runs, and the job store both shells
 /// share. Sessions are kept on disk, so restarting the server keeps everyone
 /// signed in; a new password ends them.
@@ -382,6 +388,7 @@ pub fn run() {
             skills_update,
             models,
             maintenance,
+            set_mise_pin,
             web_status,
             web_save,
             web_clear_password,

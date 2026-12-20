@@ -32,7 +32,7 @@ use crate::events::ApplyEvent;
 use crate::files::Resolution;
 use crate::maintenance::Maintenance;
 use crate::nix::NixAction;
-use crate::packages::PackageBackend;
+use crate::packages::{PackageBackend, PackageKind};
 
 /// How many finished jobs stay in the registry and on disk.
 const KEEP_JOBS: usize = 20;
@@ -52,6 +52,7 @@ pub enum JobKind {
     NixPlanSwitch,
     NixSwitch,
     Maintenance,
+    UpgradePackage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +105,10 @@ pub enum JobRequest {
     Maintenance {
         action: Maintenance,
     },
+    UpgradePackage {
+        kind: PackageKind,
+        name: String,
+    },
 }
 
 impl JobRequest {
@@ -115,6 +120,7 @@ impl JobRequest {
             JobRequest::NixPlanSwitch => JobKind::NixPlanSwitch,
             JobRequest::NixSwitch { .. } => JobKind::NixSwitch,
             JobRequest::Maintenance { .. } => JobKind::Maintenance,
+            JobRequest::UpgradePackage { .. } => JobKind::UpgradePackage,
         }
     }
 
@@ -129,6 +135,7 @@ impl JobRequest {
             JobRequest::Maintenance { action } => {
                 format!("{} {}", action.backend().label(), action.label())
             }
+            JobRequest::UpgradePackage { name, .. } => format!("Upgrade {name}"),
         }
     }
 
@@ -522,6 +529,10 @@ impl Engine {
             }
             JobRequest::Maintenance { action } => {
                 serde_json::to_value(self.run_maintenance(action, on_event)?)?
+            }
+            JobRequest::UpgradePackage { kind, name } => {
+                self.upgrade(kind, &name, on_event)?;
+                Value::Null
             }
         })
     }

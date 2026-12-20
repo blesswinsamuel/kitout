@@ -197,6 +197,29 @@ impl Engine {
         })
     }
 
+    /// Runs one package's own upgrade command, streaming its output.
+    pub fn upgrade(
+        &self,
+        kind: packages::PackageKind,
+        name: &str,
+        on_event: &mut dyn FnMut(ApplyEvent),
+    ) -> Result<()> {
+        packages::upgrade(kind, name, &self.system_ctx(), on_event)
+    }
+
+    /// Sets a mise tool's pin in the profile that declares it in
+    /// `kitout.yaml`, returning what changed.
+    pub fn set_mise_pin(&self, tool: &str, version: &str) -> Result<packages::PinBump> {
+        let resolved = self.resolve()?;
+        let profile = resolved
+            .packages
+            .mise
+            .as_ref()
+            .and_then(|mise| mise.tool_profiles.get(tool))
+            .ok_or_else(|| anyhow!("packages: {tool:?} is not a mise tool of this host"))?;
+        packages::set_mise_requirement(&self.ctx.repo, profile, tool, version)
+    }
+
     /// What nix has on this machine: version, system generation, the user
     /// profile's packages and generations, and the repo's locked flake inputs.
     /// Read-only.

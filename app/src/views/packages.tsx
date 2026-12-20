@@ -3,9 +3,17 @@ import { createEffect, createMemo, createResource, createSignal, For, Show } fro
 import { ActionBadge } from "../components/action";
 import { ApplyErrorBanner } from "../components/apply-log";
 import { EmptyState, PageHeader } from "../components/page";
-import { RunCommandDialog } from "../components/run-command-dialog";
+import { CommandBlock, RunCommandDialog } from "../components/run-command-dialog";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import {
@@ -37,9 +45,25 @@ const kindLabels: Record<PackageKind, string> = {
   mise: "Tools",
 };
 
-function PackageRow(props: { item: PackageItem }) {
+const labelOf = (item: PackageItem) => item.displayName ?? item.name;
+
+function PackageRow(props: {
+  item: PackageItem;
+  disabled: boolean;
+  onUpgrade: (item: PackageItem) => void;
+  onPin: (item: PackageItem) => void;
+}) {
   const pruned = () => props.item.action === "remove";
   const outdated = () => props.item.action === "ok" && props.item.latest !== null;
+  const upgrade = () => props.item.upgrade;
+  const running = () => {
+    const job = jobs.current();
+    return (
+      job?.status === "running" &&
+      job.kind === "upgradePackage" &&
+      job.label === `Upgrade ${props.item.name}`
+    );
+  };
   const version = () =>
     props.item.latest && props.item.version
       ? `${props.item.version} → ${props.item.latest}`
@@ -69,12 +93,40 @@ function PackageRow(props: { item: PackageItem }) {
       <TableCell class="text-muted-foreground max-md:hidden">{version()}</TableCell>
       <TableCell class="max-md:hidden">{props.item.profile}</TableCell>
       <TableCell>
-        <Show
-          when={outdated()}
-          fallback={<ActionBadge action={props.item.action} />}
-        >
-          <Badge variant="warning-light">Outdated</Badge>
-        </Show>
+        <div class="flex items-center justify-end gap-1.5">
+          <Show
+            when={outdated()}
+            fallback={<ActionBadge action={props.item.action} />}
+          >
+            <Badge variant="warning-light">Outdated</Badge>
+          </Show>
+          <Show when={upgrade()}>
+            {(hint) => (
+              <Show
+                when={hint().kind === "run"}
+                fallback={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={props.disabled}
+                    onClick={() => props.onPin(props.item)}
+                  >
+                    Update pin
+                  </Button>
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={props.disabled}
+                  onClick={() => props.onUpgrade(props.item)}
+                >
+                  {running() ? "Upgrading…" : "Upgrade"}
+                </Button>
+              </Show>
+            )}
+          </Show>
+        </div>
       </TableCell>
     </TableRow>
   );
@@ -150,6 +202,50 @@ export function PackagesView(props: {
     } catch (e) {
       setError(errorMessage(e));
     }
+  };
+
+  const [pendingUpgrade, setPendingUpgrade] = createSignal<PackageItem | null>(null);
+  const [pendingPin, setPendingPin] = createSignal<PackageItem | null>(null);
+  const [pinning, setPinning] = createSignal(false);
+
+  const runUpgrade = async (item: PackageItem) => {
+    setPendingUpgrade(null);
+    setError(null);
+    try {
+      await jobs.start({ type: "upgradePackage", kind: item.kind, name: item.name });
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
+  const updatePin = async (item: PackageItem) => {
+    const upgrade = item.upgrade;
+    if (!upgrade || upgrade.kind !== "pin") return;
+    setPinning(true);
+    setError(null);
+    try {
+      await api.setMisePin(item.name, upgrade.version);
+      setPendingPin(null);
+      props.onRefresh();
+    } catch (e) {
+      setPendingPin(null);
+      setError(errorMessage(e));
+    } finally {
+      setPinning(false);
+    }
+  };
+
+  const upgradeDescription = () => {
+    const item = pendingUpgrade();
+    if (!item) return undefined;
+    return `${labelOf(item)}: ${item.version ?? "installed"} → ${item.latest ?? "latest"}`;
+  };
+
+  const pinChange = () => {
+    const item = pendingPin();
+    const upgrade = item?.upgrade;
+    if (!item || upgrade?.kind !== "pin") return "";
+    return `packages.mise.tools.${item.name} = "${upgrade.version}"`;
   };
 
   const subTabs = createMemo(() =>
@@ -270,18 +366,36 @@ export function PackagesView(props: {
                   <TableHead>Name</TableHead>
                   <TableHead class="max-md:hidden">Version</TableHead>
                   <TableHead class="max-md:hidden">Profile</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead class="text-right">Status</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                <For each={declared()}>{(i) => <PackageRow item={i} />}</For>
+                <For each={declared()}>
+                  {(i) => (
+                    <PackageRow
+                      item={i}
+                      disabled={jobs.running() || pinning()}
+                      onUpgrade={setPendingUpgrade}
+                      onPin={setPendingPin}
+                    />
+                  )}
+                </For>
                 <Show when={pruned().length > 0}>
                   <TableRow class="bg-destructive/5 hover:bg-destructive/5">
                     <TableCell colspan={4} class="font-medium text-destructive">
                       Installed but not listed · {pruned().length} will be pruned
                     </TableCell>
                   </TableRow>
-                  <For each={pruned()}>{(i) => <PackageRow item={i} />}</For>
+                  <For each={pruned()}>
+                    {(i) => (
+                      <PackageRow
+                        item={i}
+                        disabled={jobs.running() || pinning()}
+                        onUpgrade={setPendingUpgrade}
+                        onPin={setPendingPin}
+                      />
+                    )}
+                  </For>
                 </Show>
               </TableBody>
             </Table>
@@ -301,6 +415,58 @@ export function PackagesView(props: {
           if (info) void runUpkeep(info);
         }}
       />
+      <RunCommandDialog
+        open={pendingUpgrade() !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingUpgrade(null);
+        }}
+        title={`Upgrade ${pendingUpgrade() ? labelOf(pendingUpgrade()!) : ""}`}
+        description={upgradeDescription()}
+        command={
+          pendingUpgrade()?.upgrade?.kind === "run"
+            ? (pendingUpgrade()!.upgrade as { kind: "run"; command: string }).command
+            : ""
+        }
+        onConfirm={() => {
+          const item = pendingUpgrade();
+          if (item) void runUpgrade(item);
+        }}
+      />
+      <Dialog
+        open={pendingPin() !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingPin(null);
+        }}
+      >
+        <DialogContent class="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Update pin for {pendingPin() ? labelOf(pendingPin()!) : ""}
+            </DialogTitle>
+            <DialogDescription>
+              This rewrites the version in kitout.yaml
+              {pendingPin()?.profile ? ` (profile ${pendingPin()!.profile})` : ""}. Reconcile
+              mise afterwards to install it.
+            </DialogDescription>
+          </DialogHeader>
+          <CommandBlock command={pinChange()} />
+          <DialogFooter>
+            <Button size="sm" variant="outline" onClick={() => setPendingPin(null)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              disabled={pinning()}
+              onClick={() => {
+                const item = pendingPin();
+                if (item) void updatePin(item);
+              }}
+            >
+              {pinning() ? "Updating…" : "Update pin"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

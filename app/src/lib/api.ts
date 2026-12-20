@@ -20,6 +20,19 @@ export interface PlanItem {
 export type PackageKind = "tap" | "formula" | "cask" | "mas" | "mise";
 export type PackageBackend = "brew" | "mas" | "mise";
 
+/** How an outdated item can be upgraded. */
+export type Upgrade =
+  | { kind: "run"; command: string }
+  | { kind: "pin"; version: string };
+
+/** What a mise pin bump changed in kitout.yaml. */
+export interface PinBump {
+  tool: string;
+  profile: string;
+  from: string;
+  to: string;
+}
+
 export interface PackageItem {
   id: string;
   kind: PackageKind;
@@ -31,6 +44,8 @@ export interface PackageItem {
   profile: string | null;
   action: Action;
   reason: string | null;
+  /** How to upgrade it, when installed and a newer version exists. */
+  upgrade: Upgrade | null;
 }
 
 export type MacosKind = "dock" | "dockSetting" | "defaultApp";
@@ -76,7 +91,8 @@ export type JobKind =
   | "nix"
   | "nixPlanSwitch"
   | "nixSwitch"
-  | "maintenance";
+  | "maintenance"
+  | "upgradePackage";
 
 export interface JobProgress {
   stage: string;
@@ -110,7 +126,8 @@ export type JobRequest =
   | { type: "nix"; action: NixAction }
   | { type: "nixPlanSwitch" }
   | { type: "nixSwitch"; fingerprint: string }
-  | { type: "maintenance"; action: Maintenance };
+  | { type: "maintenance"; action: Maintenance }
+  | { type: "upgradePackage"; kind: PackageKind; name: string };
 
 export type ProviderApi = "openai" | "openai-responses" | "anthropic" | "google";
 
@@ -522,6 +539,8 @@ export const api = {
     call<JobSnapshot>("jobs_get", { id, after }),
   nixStatus: () => call<NixStatus>("nix_status"),
   maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
+  setMisePin: (tool: string, version: string) =>
+    call<PinBump>("set_mise_pin", { tool, version }),
 };
 
 // --- the web UI -------------------------------------------------------------

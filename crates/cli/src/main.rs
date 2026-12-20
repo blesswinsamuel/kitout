@@ -10,7 +10,7 @@ use kitout_core::macos::MacosKind;
 use kitout_core::maintenance::{Maintenance, MaintenanceOutcome};
 use kitout_core::models::{self, Catalog, CatalogModel, CatalogProvider};
 use kitout_core::nix::{ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
-use kitout_core::packages::{PackageBackend, PackageKind};
+use kitout_core::packages::{PackageBackend, PackageKind, Upgrade};
 use kitout_core::skills::{SkillCheckState, SkillUpdateState};
 use kitout_core::{
     Action, ApplyEvent, ApplyReport, Config, Context, Engine, Machine, OperationLock, Outcome,
@@ -101,6 +101,12 @@ enum Command {
         /// Which tool to maintain
         #[arg(value_enum)]
         action: MaintainArg,
+    },
+    /// Upgrade outdated packages or tools by their plan id (formula:jq, mise:node, …)
+    Upgrade {
+        /// Plan item ids to upgrade (formula:jq, cask:zen, mas:497799835, mise:node)
+        #[arg(value_name = "ITEM", required = true)]
+        items: Vec<String>,
     },
 }
 
@@ -563,7 +569,60 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 MaintenanceOutcome::Reported => ExitCode::from(2),
             })
         }
+        Command::Upgrade { items } => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            upgrade_items(&engine, &items, cli.json)
+        }
     }
+}
+
+fn upgrade_items(engine: &Engine, ids: &[String], json: bool) -> Result<ExitCode> {
+    let plan = engine.plan()?;
+    let _lock = OperationLock::acquire(&engine.ctx.state_dir)?;
+    let mut results = Vec::new();
+    for id in ids {
+        let item = plan
+            .packages
+            .iter()
+            .find(|i| &i.id == id)
+            .ok_or_else(|| anyhow!("upgrade: {id:?} is not in the plan"))?;
+        match &item.upgrade {
+            None => bail!("upgrade: {} has no upgrade available", item.id),
+            Some(Upgrade::Run { command }) => {
+                if json {
+                    engine.upgrade(item.kind, &item.name, &mut |_| {})?;
+                } else {
+                    engine.upgrade(item.kind, &item.name, &mut print_event)?;
+                }
+                results.push(serde_json::json!({
+                    "id": item.id,
+                    "action": "run",
+                    "command": command,
+                }));
+            }
+            Some(Upgrade::Pin { version }) => {
+                let bump = engine.set_mise_pin(&item.name, version)?;
+                if !json {
+                    println!(
+                        "{}: {} → {} in kitout.yaml (profile {})",
+                        bump.tool, bump.from, bump.to, bump.profile
+                    );
+                    println!("Run `kitout apply --package mise` to install it.");
+                }
+                results.push(serde_json::json!({
+                    "id": item.id,
+                    "action": "pin",
+                    "profile": bump.profile,
+                    "from": bump.from,
+                    "to": bump.to,
+                }));
+            }
+        }
+    }
+    if json {
+        println!("{}", serde_json::to_string_pretty(&results)?);
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn print_models_providers(catalog: &Catalog) {
