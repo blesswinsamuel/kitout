@@ -60,7 +60,7 @@ export function OverviewTab() {
           <Show
             when={activeHarnesses().length > 0}
             fallback={
-              <div class="p-4 text-xs text-muted-foreground">
+              <div class="p-4 text-muted-foreground">
                 No harness is enabled on this host yet. Enable one in Harnesses.
               </div>
             }
@@ -70,21 +70,21 @@ export function OverviewTab() {
                 {(h) => (
                   <div class="space-y-3 p-4">
                     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span class="text-[13px] font-medium">{h.label}</span>
-                      <span class="font-mono text-[11px] text-muted-foreground">{h.id}</span>
-                      <span class="selectable ml-auto truncate font-mono text-[11px] text-muted-foreground">
+                      <span class="font-medium">{h.label}</span>
+                      <span class="font-mono text-muted-foreground">{h.id}</span>
+                      <span class="selectable ml-auto truncate font-mono text-muted-foreground">
                         {h.skillsDir}
                       </span>
                     </div>
                     <div class="grid gap-x-6 gap-y-3 md:grid-cols-2">
                       <div class="space-y-1.5">
-                        <div class="text-[11px] font-medium text-muted-foreground">
+                        <div class="font-medium text-muted-foreground">
                           Configured providers
                         </div>
                         <Show
                           when={sortedProviderIds(h.providers).length > 0}
                           fallback={
-                            <div class="text-[11px] text-muted-foreground">
+                            <div class="text-muted-foreground">
                               None configured in the repo.
                             </div>
                           }
@@ -109,14 +109,14 @@ export function OverviewTab() {
                         </Show>
                       </div>
                       <div class="space-y-1.5">
-                        <div class="text-[11px] font-medium text-muted-foreground">
+                        <div class="font-medium text-muted-foreground">
                           Skills directory
                         </div>
                         <HostEntries entries={h.entries} />
                       </div>
                       <Show when={h.existingProviders.length > 0}>
                         <div class="space-y-1.5 md:col-span-2">
-                          <div class="text-[11px] font-medium text-muted-foreground">
+                          <div class="font-medium text-muted-foreground">
                             Provider config on disk
                           </div>
                           <HostProviders providers={h.existingProviders} fallback="" idClass="w-44" />
@@ -127,7 +127,7 @@ export function OverviewTab() {
                 )}
               </For>
             </div>
-            <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
+            <div class="border-t px-4 py-2 text-muted-foreground">
               Applying in Changes links the selected skills into each harness and merges provider
               settings into their config files. Managed entries were written by kitout; unmanaged
               entries are left alone; conflicts ask before replacing.

@@ -3,7 +3,7 @@ import { For } from "solid-js";
 export function DiffView(props: { diff: string }) {
   const lines = () => props.diff.replace(/\n$/, "").split("\n");
   return (
-    <pre class="selectable overflow-auto rounded-md border bg-muted/40 py-1 font-mono text-[12px] leading-[18px]">
+    <pre class="selectable overflow-auto rounded-md border bg-muted/40 py-1 font-mono text-xs leading-normal">
       <For each={lines()}>
         {(line) => {
           const kind =

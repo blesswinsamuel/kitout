@@ -95,7 +95,7 @@ export function ApplyProgressBar(props: {
                 : "starting…"}
           </span>
           <Show when={p().command}>
-            <span class="truncate font-mono text-[11px] text-muted-foreground">{p().command}</span>
+            <span class="truncate font-mono text-xs text-muted-foreground">{p().command}</span>
           </Show>
           <span class="ml-auto shrink-0 text-muted-foreground underline">Show log</span>
         </button>
@@ -192,7 +192,7 @@ export function ApplyLogDialog(props: {
         </DialogHeader>
         <div
           ref={(el) => (box = el)}
-          class="selectable max-h-[60vh] overflow-auto rounded-md bg-muted/40 px-3 py-2 font-mono text-[11px] leading-5"
+          class="selectable max-h-[60vh] overflow-auto rounded-md bg-muted/40 px-3 py-2 font-mono text-xs leading-5"
         >
           <Show
             when={props.lines.length > 0}
@@ -204,7 +204,7 @@ export function ApplyLogDialog(props: {
                   class={cn(
                     "whitespace-pre-wrap break-words",
                     line.kind === "stage" &&
-                      "mt-3 border-b pb-1 font-sans text-[11px] font-medium uppercase tracking-wide text-muted-foreground first:mt-0",
+                      "mt-3 border-b pb-1 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground first:mt-0",
                     line.kind === "command" && "mt-2 font-medium text-foreground first:mt-0",
                     line.kind === "error" && "text-destructive",
                   )}

@@ -13,6 +13,7 @@ import { EmptyState, PageHeader } from "../components/page";
 import { RunCommandDialog } from "../components/run-command-dialog";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import {
   api,
@@ -52,43 +53,38 @@ function PackageRow(props: { item: PackageItem }) {
       ? `${props.item.version} → ${props.item.latest}`
       : (props.item.version ?? props.item.latest);
   return (
-    <tr
-      class={cn(
-        "transition-colors hover:bg-accent/40",
-        pruned() && "bg-destructive/5 hover:bg-destructive/10",
-      )}
-    >
-      <td class="selectable px-4 py-1.5">
+    <TableRow class={cn(pruned() && "bg-destructive/5 hover:bg-destructive/10")}>
+      <TableCell class="selectable">
         <Show
           when={props.item.displayName}
-          fallback={<span class="font-mono text-[12px]">{props.item.name}</span>}
+          fallback={<span class="font-mono">{props.item.name}</span>}
         >
           {(name) => (
             <>
-              <div class="text-[12px]">{name()}</div>
-              <div class="font-mono text-[11px] text-muted-foreground">{props.item.name}</div>
+              <div>{name()}</div>
+              <div class="font-mono text-muted-foreground">{props.item.name}</div>
             </>
           )}
         </Show>
         <Show when={props.item.reason}>
-          <div class="text-[11px] text-muted-foreground">{props.item.reason}</div>
+          <div class="text-muted-foreground">{props.item.reason}</div>
         </Show>
         {/* The columns below fold into the name on a narrow screen. */}
-        <div class="text-[11px] text-muted-foreground md:hidden">
+        <div class="text-muted-foreground md:hidden">
           {[version(), props.item.profile].filter(Boolean).join(" · ")}
         </div>
-      </td>
-      <td class="px-4 py-1.5 text-xs text-muted-foreground max-md:hidden">{version()}</td>
-      <td class="px-4 py-1.5 text-xs max-md:hidden">{props.item.profile}</td>
-      <td class="px-4 py-1.5">
+      </TableCell>
+      <TableCell class="text-muted-foreground max-md:hidden">{version()}</TableCell>
+      <TableCell class="max-md:hidden">{props.item.profile}</TableCell>
+      <TableCell>
         <Show
           when={outdated()}
           fallback={<ActionBadge action={props.item.action} />}
         >
           <Badge variant="warning-light">Outdated</Badge>
         </Show>
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -293,7 +289,7 @@ export function PackagesView(props: {
           </TabsList>
           <Show when={(upkeep()?.length ?? 0) > 0}>
             <div class="mt-3 flex flex-wrap items-center gap-1.5 border-y px-4 py-1.5">
-              <span class="mr-1 text-[11px] font-medium text-muted-foreground">Maintenance</span>
+              <span class="mr-1 text-xs font-medium text-muted-foreground">Maintenance</span>
               <For each={upkeep()}>
                 {(m) => (
                   <Button
@@ -331,27 +327,27 @@ export function PackagesView(props: {
             </Tabs>
           </Show>
           <div class="flex-1 overflow-auto">
-            <table class="w-full text-left">
-              <thead class="sticky top-0 z-10 bg-background/95 text-[11px] text-muted-foreground backdrop-blur">
-                <tr class="border-b">
-                  <th class="px-4 py-2 font-medium">Name</th>
-                  <th class="px-4 py-2 font-medium max-md:hidden">Version</th>
-                  <th class="px-4 py-2 font-medium max-md:hidden">Profile</th>
-                  <th class="px-4 py-2 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y">
+            <Table>
+              <TableHeader sticky>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead class="max-md:hidden">Version</TableHead>
+                  <TableHead class="max-md:hidden">Profile</TableHead>
+                  <TableHead>Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 <For each={declared()}>{(i) => <PackageRow item={i} />}</For>
                 <Show when={pruned().length > 0}>
-                  <tr class="bg-destructive/5">
-                    <td colspan={4} class="px-4 py-1.5 text-[11px] font-medium text-destructive">
+                  <TableRow class="bg-destructive/5 hover:bg-destructive/5">
+                    <TableCell colspan={4} class="font-medium text-destructive">
                       Installed but not listed · {pruned().length} will be pruned
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                   <For each={pruned()}>{(i) => <PackageRow item={i} />}</For>
                 </Show>
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         </Tabs>
       </Show>

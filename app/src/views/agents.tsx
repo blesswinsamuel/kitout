@@ -253,7 +253,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                 />
               </Field>
               <Show when={newHarness().trim() && allHarnessIds().includes(newHarness().trim())}>
-                <div class="text-[11px] text-destructive">
+                <div class="text-xs text-destructive">
                   A harness with this id already exists.
                 </div>
               </Show>

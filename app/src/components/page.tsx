@@ -10,7 +10,7 @@ export function PageHeader(props: { title: string; subtitle?: string; children?:
   return (
     <header
       data-tauri-drag-region
-      class="flex h-12 shrink-0 items-center justify-between gap-4 border-b px-3 max-sm:h-auto max-sm:min-h-12 max-sm:flex-wrap max-sm:gap-x-3 max-sm:gap-y-2 max-sm:py-2 sm:px-4"
+      class="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2"
     >
       <div data-tauri-drag-region class="flex min-w-0 flex-1 items-center gap-2 sm:items-baseline">
         <Button
@@ -22,7 +22,7 @@ export function PageHeader(props: { title: string; subtitle?: string; children?:
         >
           <Menu />
         </Button>
-        <h1 data-tauri-drag-region class="text-[13px] font-semibold">
+        <h1 data-tauri-drag-region class="font-semibold">
           {props.title}
         </h1>
         {props.subtitle && (

@@ -24,14 +24,14 @@ export function SkillsTab() {
   return (
     <div class="h-full overflow-y-auto p-4 sm:p-5">
       <div class="mx-auto max-w-4xl space-y-4">
-        <Card class="gap-0">
+        <Card>
           <CardHeader class="border-b">
             <CardTitle>Skills source</CardTitle>
             <CardDescription>
               Directory in the repo whose subdirectories hold SKILL.md files.
             </CardDescription>
           </CardHeader>
-          <CardContent class="space-y-2 pt-4">
+          <CardContent class="space-y-2">
             <Field
               label="Source directory"
               hint={
@@ -50,7 +50,7 @@ export function SkillsTab() {
               />
             </Field>
             <Show when={(a.source().trim() || DEFAULT_SOURCE) !== scannedSource()}>
-              <div class="text-[11px] text-warning-foreground">
+              <div class="text-warning-foreground">
                 Save and refresh to rescan the new source.
               </div>
             </Show>
@@ -74,7 +74,7 @@ export function SkillsTab() {
           <Show
             when={a.allSkills().length > 0}
             fallback={
-              <div class="space-y-1 p-4 text-xs text-muted-foreground">
+              <div class="space-y-1 p-4 text-muted-foreground">
                 <div>
                   No skills found in <span class="font-mono">{scannedSource()}</span>.
                 </div>
@@ -91,7 +91,7 @@ export function SkillsTab() {
                   const pinned = () => a.pinnedSkills().some((p) => p.name === skill.name);
                   const inputId = () => `skill-${skill.name}`;
                   return (
-                    <div class="flex items-start gap-3 px-4 py-2.5 transition-colors hover:bg-accent/40">
+                    <div class="flex items-start gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50">
                       <Checkbox
                         id={inputId()}
                         class="mt-0.5"
@@ -100,13 +100,13 @@ export function SkillsTab() {
                       />
                       <label for={inputId()} class="min-w-0 flex-1 cursor-pointer">
                         <span class="flex flex-wrap items-center gap-1.5">
-                          <span class="font-mono text-[12px]">{skill.name}</span>
+                          <span class="font-mono">{skill.name}</span>
                           <Show when={pinned()}>
                             <Badge variant="secondary">upstream</Badge>
                           </Show>
                         </span>
                         <Show when={skill.description}>
-                          <span class="mt-0.5 block text-[11px] text-muted-foreground">
+                          <span class="mt-0.5 block text-muted-foreground">
                             {skill.description}
                           </span>
                         </Show>
@@ -150,7 +150,7 @@ export function SkillsTab() {
           <Show
             when={a.pinnedSkills().length > 0}
             fallback={
-              <div class="p-4 text-xs text-muted-foreground">
+              <div class="p-4 text-muted-foreground">
                 No upstream skills pinned in <span class="font-mono">kitout.lock</span>. Local
                 skills are managed directly in the repo.
               </div>
@@ -164,8 +164,8 @@ export function SkillsTab() {
                   return (
                     <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
                       <span class="w-52 min-w-0 shrink-0">
-                        <span class="block truncate font-mono text-[12px]">{skill.name}</span>
-                        <span class="block truncate font-mono text-[11px] text-muted-foreground">
+                        <span class="block truncate font-mono">{skill.name}</span>
+                        <span class="block truncate font-mono text-muted-foreground">
                           {skill.source}@{skill.ref}
                           {skill.path ? ` · ${skill.path}` : ""}
                         </span>
@@ -206,7 +206,7 @@ export function SkillsTab() {
                         <Show when={status()?.error}>
                           {(message) => (
                             <span
-                              class="selectable min-w-0 flex-1 truncate text-[11px] text-destructive"
+                              class="selectable min-w-0 flex-1 truncate text-destructive"
                               title={message()}
                             >
                               {message()}
@@ -235,7 +235,7 @@ export function SkillsTab() {
                 }}
               </For>
             </div>
-            <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
+            <div class="border-t px-4 py-2 text-muted-foreground">
               Checking asks git for each branch head. Updating copies the skill from upstream into
               this host's skills source and moves its pin; review and commit the git diff. Skills
               with uncommitted changes are not replaced.

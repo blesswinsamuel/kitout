@@ -18,9 +18,7 @@ export function StatCard(props: {
         <span class="text-muted-foreground/70 [&_svg]:size-3.5">{props.icon}</span>
       </div>
       <div class={cn("text-2xl font-semibold tabular-nums", props.tone)}>{props.value}</div>
-      {props.hint && (
-        <div class="truncate text-[11px] text-muted-foreground">{props.hint}</div>
-      )}
+      {props.hint && <div class="truncate text-xs text-muted-foreground">{props.hint}</div>}
     </>
   );
   const classes = cn(

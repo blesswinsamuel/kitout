@@ -13,7 +13,7 @@ export function CommandBlock(props: { command: string; class?: string }) {
   return (
     <p
       class={cn(
-        "selectable rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-[11px] break-words text-muted-foreground",
+        "selectable rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-xs break-words text-muted-foreground",
         props.class,
       )}
     >

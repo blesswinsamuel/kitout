@@ -1,17 +1,7 @@
 import { Ban, Check, CircleAlert, Minus, PencilLine, Plus } from "lucide-solid";
 import type { JSX } from "solid-js";
 import type { Action } from "../lib/api";
-import { Badge } from "./ui/badge";
-
-type Tone = "neutral" | "success" | "warning" | "danger" | "conflict";
-
-const badgeVariants: Record<Tone, "secondary" | "success-light" | "warning-light" | "destructive-light" | "outline"> = {
-  neutral: "secondary",
-  success: "success-light",
-  warning: "warning-light",
-  danger: "destructive-light",
-  conflict: "outline",
-};
+import { ToneBadge, type Tone } from "./tone-badge";
 
 export const actionMeta: Record<
   Action,
@@ -27,14 +17,7 @@ export const actionMeta: Record<
 
 export function ActionBadge(props: { action: Action }) {
   const meta = () => actionMeta[props.action];
-  return (
-    <Badge
-      variant={badgeVariants[meta().tone]}
-      class={meta().tone === "conflict" ? "border-conflict/20 bg-conflict/10 text-conflict" : undefined}
-    >
-      {meta().label}
-    </Badge>
-  );
+  return <ToneBadge tone={meta().tone}>{meta().label}</ToneBadge>;
 }
 
 export function ActionIcon(props: { action: Action }) {

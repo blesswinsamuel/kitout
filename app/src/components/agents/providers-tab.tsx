@@ -48,7 +48,7 @@ export function ProvidersTab() {
           <Show
             when={a.providerIds().length > 0}
             fallback={
-              <div class="p-4 text-xs text-muted-foreground">
+              <div class="p-4 text-muted-foreground">
                 No providers yet. Add one below; picking a models.dev provider fills its API, base
                 URL and default key reference.
               </div>
@@ -65,8 +65,8 @@ export function ProvidersTab() {
                       {(p) => (
                         <div class="space-y-3 p-4">
                           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span class="font-mono text-[12px] font-medium">{id}</span>
-                            <span class="text-[11px] text-muted-foreground">
+                            <span class="font-mono font-medium">{id}</span>
+                            <span class="text-muted-foreground">
                               {apiLabel(p().api)}
                             </span>
                             <Show when={entry()}>
@@ -80,7 +80,7 @@ export function ProvidersTab() {
                               )}
                             </Show>
                             <Show when={usage().length > 0}>
-                              <span class="min-w-0 truncate text-[11px] text-muted-foreground">
+                              <span class="min-w-0 truncate text-muted-foreground">
                                 Used by {usage().join(", ")}
                               </span>
                             </Show>
@@ -149,7 +149,7 @@ export function ProvidersTab() {
             </div>
           </Show>
           <div class="space-y-1.5 border-t px-4 py-3">
-            <div class="text-[11px] font-medium text-muted-foreground">Add provider</div>
+            <div class="font-medium text-muted-foreground">Add provider</div>
             <div class="flex flex-wrap items-center gap-2">
               <Input
                 list="models-dev-providers"
@@ -179,7 +179,7 @@ export function ProvidersTab() {
               </Button>
             </div>
           </div>
-          <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
+          <div class="border-t px-4 py-2 text-muted-foreground">
             Pick a models.dev provider to fill its API, base URL and default key reference; any
             other id is added as a custom endpoint. Use{" "}
             <span class="font-mono">dotenv://~/.env#NAME</span>,{" "}

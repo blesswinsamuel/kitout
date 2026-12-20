@@ -76,7 +76,7 @@ export function Sidebar(props: {
           closeDrawer();
         }}
         class={cn(
-          "group flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground max-md:h-9 max-md:text-[14px]",
+          "group flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground max-md:h-9 max-md:text-sm",
           active()
             ? "bg-accent font-medium text-accent-foreground [&_svg]:text-foreground"
             : "text-sidebar-foreground hover:bg-accent/60",
@@ -87,7 +87,7 @@ export function Sidebar(props: {
         <Show when={id === "changes" && props.pending > 0}>
           <span
             class={cn(
-              "rounded-full px-1.5 text-[11px] leading-[18px] font-medium tabular-nums",
+              "rounded-full px-1.5 text-xs leading-normal font-medium tabular-nums",
               props.conflicts > 0
                 ? "bg-conflict text-white"
                 : "bg-primary text-primary-foreground",
@@ -117,7 +117,7 @@ export function Sidebar(props: {
       >
         <div data-tauri-drag-region class="h-12 shrink-0 max-md:h-8" />
         <div data-tauri-drag-region class="px-4 pb-3">
-          <div data-tauri-drag-region class="text-[15px] font-semibold tracking-tight">
+          <div data-tauri-drag-region class="text-base font-semibold tracking-tight">
             kitout
           </div>
           <div data-tauri-drag-region class="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
@@ -125,7 +125,7 @@ export function Sidebar(props: {
               {(host) => (
                 <>
                   <span class="size-1.5 shrink-0 rounded-full bg-success-foreground" />
-                  <span class="truncate font-mono text-[11px]">{host()}</span>
+                  <span class="truncate font-mono text-xs">{host()}</span>
                 </>
               )}
             </Show>
@@ -136,7 +136,7 @@ export function Sidebar(props: {
             {(group) => (
               <div class="space-y-0.5">
                 <Show when={group.label}>
-                  <div class="px-2 pt-1 pb-0.5 text-[11px] font-medium tracking-wide text-muted-foreground">
+                  <div class="px-2 pt-1 pb-0.5 text-xs font-medium tracking-wide text-muted-foreground">
                     {group.label}
                   </div>
                 </Show>

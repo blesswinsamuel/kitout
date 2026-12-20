@@ -87,12 +87,12 @@ function WebCard() {
     });
 
   return (
-    <Card class="gap-0">
+    <Card>
       <CardHeader class="border-b">
         <CardTitle>Web UI</CardTitle>
         <CardDescription>Serve this UI to a browser on this machine, and through devyard.</CardDescription>
       </CardHeader>
-      <CardContent class="space-y-3 pt-4">
+      <CardContent class="space-y-3">
         <div class="flex items-center justify-between gap-4">
           <Label for="web-enabled">Serve in a browser</Label>
           <Switch id="web-enabled" size="sm" checked={enabled()} onChange={setEnabled} />
@@ -122,7 +122,7 @@ function WebCard() {
             </Button>
           </Show>
         </div>
-        <div class="text-[11px] text-muted-foreground">
+        <div class="text-muted-foreground">
           Without a password, anything that can reach the port sees the UI. The server listens on this
           machine only; devyard proxies it. Changing the password signs browsers out.
         </div>
@@ -133,7 +133,7 @@ function WebCard() {
           </Alert>
         </Show>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="min-w-0 truncate font-mono text-[11px] text-muted-foreground">
+          <span class="min-w-0 truncate font-mono text-muted-foreground">
             {status()?.running ? status()?.url : "not running"}
           </span>
           <div class="flex gap-2">
@@ -254,12 +254,12 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
             </div>
           </Show>
 
-          <Card class="gap-0">
+          <Card>
             <CardHeader class="border-b">
               <CardTitle>Repo</CardTitle>
               <CardDescription>Your dotfiles repo, cloned on this machine.</CardDescription>
             </CardHeader>
-            <CardContent class="space-y-3 pt-4">
+            <CardContent class="space-y-3">
               <div class="flex gap-2">
                 <Input
                   value={repo()}
@@ -277,7 +277,7 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
               </div>
               <Show when={missing()}>
                 <div class="space-y-2 border-t pt-3">
-                  <div class="text-xs text-muted-foreground">
+                  <div class="text-muted-foreground">
                     <span class="font-mono">{repo()}</span> does not exist yet. Clone your repo into it.
                   </div>
                   <div class="flex gap-2">
@@ -309,7 +309,7 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
               <Show
                 when={hosts().length > 0}
                 fallback={
-                  <div class="flex items-center gap-2 p-2 text-xs text-muted-foreground">
+                  <div class="flex items-center gap-2 p-2 text-muted-foreground">
                     <Show when={loadingHosts()}>
                       <Loader2 class="size-3.5 animate-spin" />
                     </Show>
@@ -344,7 +344,7 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
                         />
                         {h.name}
                       </span>
-                      <span class="truncate text-xs text-muted-foreground">
+                      <span class="truncate text-muted-foreground">
                         {h.profiles.join(" → ")}
                       </span>
                     </button>
@@ -366,7 +366,7 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
           </Show>
 
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="min-w-0 truncate text-[11px] text-muted-foreground">
+            <span class="min-w-0 truncate text-xs text-muted-foreground">
               Saved to {props.machine?.configPath}
             </span>
             <Button onClick={save} disabled={!repo() || !host() || saving()}>
@@ -374,7 +374,7 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
             </Button>
           </div>
 
-          <div class="flex items-center justify-center gap-3 pt-4 text-[11px] text-muted-foreground">
+          <div class="flex items-center justify-center gap-3 pt-4 text-xs text-muted-foreground">
             <span>kitout {props.machine?.version}</span>
             <Show when={!inTauri}>
               <button

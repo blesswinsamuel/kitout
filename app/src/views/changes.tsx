@@ -227,31 +227,35 @@ export function ChangesView(props: {
                 const items = () => pending().filter((i) => i.action === action);
                 return (
                   <Show when={items().length > 0}>
-                    <div class="sticky top-0 z-10 bg-background/95 px-4 pt-2 pb-1 text-[11px] font-medium text-muted-foreground backdrop-blur">
+                    <div class="sticky top-0 z-10 bg-background/95 px-4 pt-2 pb-1 text-xs font-medium text-muted-foreground backdrop-blur">
                       {groupLabel[action]} · {items().length}
                     </div>
-                    <For each={items()}>
-                      {(i) => (
-                        <button
-                          type="button"
-                          onClick={() => setSelected(i.id)}
-                          class={cn(
-                            "mx-2 flex w-[calc(100%-1rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                            current()?.id === i.id
-                              ? "bg-accent text-accent-foreground"
-                              : "hover:bg-accent/60",
-                          )}
-                        >
-                          <ActionIcon action={i.action} />
-                          <div class="min-w-0 flex-1">
-                            <div class="truncate font-mono text-[12px]">{i.title}</div>
-                            <div class="truncate text-[11px] text-muted-foreground capitalize">
-                              {i.action === "conflict" ? resolutionOf(i) : `${i.section} · ${i.kind}`}
+                    <div class="px-2">
+                      <For each={items()}>
+                        {(i) => (
+                          <button
+                            type="button"
+                            onClick={() => setSelected(i.id)}
+                            class={cn(
+                              "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                              current()?.id === i.id
+                                ? "bg-accent text-accent-foreground"
+                                : "hover:bg-accent/60",
+                            )}
+                          >
+                            <ActionIcon action={i.action} />
+                            <div class="min-w-0 flex-1">
+                              <div class="truncate font-mono">{i.title}</div>
+                              <div class="truncate text-xs text-muted-foreground capitalize">
+                                {i.action === "conflict"
+                                  ? resolutionOf(i)
+                                  : `${i.section} · ${i.kind}`}
+                              </div>
                             </div>
-                          </div>
-                        </button>
-                      )}
-                    </For>
+                          </button>
+                        )}
+                      </For>
+                    </div>
                   </Show>
                 );
               }}
@@ -330,7 +334,7 @@ export function ChangesView(props: {
                           </For>
                         </TabsList>
                       </Tabs>
-                      <div class="text-[11px] text-muted-foreground">
+                      <div class="text-xs text-muted-foreground">
                         {resolutionOf(i()) === "overwrite"
                           ? "The current file is moved to the backups folder before writing."
                           : resolutionOf(i()) === "adopt"

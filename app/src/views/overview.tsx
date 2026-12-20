@@ -38,7 +38,7 @@ export function OverviewView(props: {
                 <div class="font-medium">
                   {pending()} change{pending() === 1 ? "" : "s"} waiting to be applied
                 </div>
-                <div class="text-xs text-muted-foreground">
+                <div class="text-muted-foreground">
                   {count("conflict") > 0
                     ? `${count("conflict")} need a decision before they can be applied.`
                     : "Review the diff, then apply."}
@@ -81,18 +81,18 @@ export function OverviewView(props: {
           </div>
 
           <div class="grid gap-4 md:grid-cols-2">
-            <Card class="gap-0">
+            <Card>
               <CardHeader class="border-b">
                 <CardTitle>This machine</CardTitle>
                 <CardDescription>Profiles merge in order; later ones win.</CardDescription>
               </CardHeader>
-              <CardContent class="space-y-2 pt-4">
+              <CardContent class="space-y-2">
                 <div class="flex items-center gap-2">
-                  <span class="w-16 shrink-0 text-xs text-muted-foreground">Host</span>
+                  <span class="w-16 shrink-0 text-muted-foreground">Host</span>
                   <span class="selectable font-medium">{props.overview?.host}</span>
                 </div>
                 <div class="flex items-start gap-2">
-                  <span class="w-16 shrink-0 pt-0.5 text-xs text-muted-foreground">Profiles</span>
+                  <span class="w-16 shrink-0 pt-0.5 text-muted-foreground">Profiles</span>
                   <div class="flex flex-wrap items-center gap-1">
                     <For each={props.overview?.profiles ?? []}>
                       {(p, idx) => (
@@ -124,7 +124,7 @@ export function OverviewView(props: {
                           <Badge>this machine</Badge>
                         </Show>
                       </div>
-                      <span class="truncate text-xs text-muted-foreground">
+                      <span class="truncate text-muted-foreground">
                         {h.profiles.join(" → ")}
                       </span>
                     </div>

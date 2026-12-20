@@ -1,5 +1,4 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
-import { cn } from "../lib/utils";
 
 export interface SelectOption {
   value: string;
@@ -32,7 +31,7 @@ export function OptionSelect(props: {
     >
       <SelectTrigger
         size={props.size}
-        class={cn(props.class)}
+        class={props.class}
         aria-label={props.ariaLabel}
         title={props.title}
       >

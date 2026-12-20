@@ -15,10 +15,10 @@ export function Field(props: {
 }) {
   return (
     <div class={cn("space-y-1.5", props.class)}>
-      <span class="block text-[11px] font-medium text-muted-foreground">{props.label}</span>
+      <span class="block text-xs font-medium text-muted-foreground">{props.label}</span>
       {props.children}
       <Show when={props.hint}>
-        <span class="block text-[11px] text-muted-foreground">{props.hint}</span>
+        <span class="block text-xs text-muted-foreground">{props.hint}</span>
       </Show>
     </div>
   );
@@ -67,8 +67,8 @@ export function HarnessListItem(props: {
         aria-current={props.selected ? "true" : undefined}
         class="flex min-w-0 flex-1 flex-col rounded-md px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span class="truncate text-[12px]">{props.label}</span>
-        <span class="truncate font-mono text-[10px] text-muted-foreground">{props.id}</span>
+        <span class="truncate text-xs">{props.label}</span>
+        <span class="truncate font-mono text-xs text-muted-foreground">{props.id}</span>
       </button>
       <Toggle
         checked={props.enabled}
@@ -84,12 +84,12 @@ export function HostEntries(props: { entries: HarnessEntry[] }) {
   return (
     <Show
       when={props.entries.length > 0}
-      fallback={<div class="text-[11px] text-muted-foreground">Directory is empty.</div>}
+      fallback={<div class="text-xs text-muted-foreground">Directory is empty.</div>}
     >
       <div class="space-y-1">
         <For each={props.entries}>
           {(entry) => (
-            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
               <span class="w-40 truncate font-mono">{entry.name}</span>
               <ToneBadge tone={entryMeta[entry.state].tone}>{entryMeta[entry.state].label}</ToneBadge>
               <span class="min-w-0 flex-1 truncate text-muted-foreground">{entry.kind}</span>
@@ -110,12 +110,12 @@ export function HostProviders(props: {
   return (
     <Show
       when={props.providers.length > 0}
-      fallback={<div class="text-[11px] text-muted-foreground">{props.fallback}</div>}
+      fallback={<div class="text-xs text-muted-foreground">{props.fallback}</div>}
     >
       <div class="space-y-1">
         <For each={props.providers}>
           {(provider) => (
-            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
               <span class={cn("truncate font-mono", props.idClass ?? "w-40")}>
                 {provider.id}
                 {provider.isDefault ? " (default)" : ""}

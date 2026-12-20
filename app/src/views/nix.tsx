@@ -20,6 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "../components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 import {
   Dialog,
   DialogContent,
@@ -117,7 +118,7 @@ function orderedChanges(plan: NixSwitchPlan) {
 function Stat(props: { label: string; children: string | number | null | undefined }) {
   return (
     <div>
-      <div class="text-[11px] text-muted-foreground">{props.label}</div>
+      <div class="text-xs text-muted-foreground">{props.label}</div>
       <div class="tabular-nums">{props.children ?? "—"}</div>
     </div>
   );
@@ -307,154 +308,154 @@ export function NixView() {
           >
             <div class="flex-1 overflow-auto">
               <div class="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
-              <Card class="gap-0">
-                <CardHeader class="border-b">
-                  <CardTitle>System</CardTitle>
-                  <CardDescription>
-                    Installed by {flavors[s().flavor]} from the repo's flake; kitout reads it, it
-                    does not write it.
-                  </CardDescription>
-                  <CardAction class="flex flex-wrap justify-end gap-1.5">
-                    <Show when={s().flavor !== "nix"}>
-                      <Button
-                        size="sm"
-                        disabled={running() || switching() || switchOpen()}
-                        onClick={openSwitch}
-                      >
-                        <ArrowUpCircle />
-                        Switch system
-                      </Button>
-                    </Show>
-                    <For each={actions}>
-                      {(a) => (
+                <Card>
+                  <CardHeader class="border-b">
+                    <CardTitle>System</CardTitle>
+                    <CardDescription>
+                      Installed by {flavors[s().flavor]} from the repo's flake; kitout reads it, it
+                      does not write it.
+                    </CardDescription>
+                    <CardAction class="flex flex-wrap justify-end gap-1.5">
+                      <Show when={s().flavor !== "nix"}>
                         <Button
                           size="sm"
-                          variant="outline"
-                          disabled={running() || switching()}
-                          onClick={() => setPending(a.id)}
+                          disabled={running() || switching() || switchOpen()}
+                          onClick={openSwitch}
                         >
-                          {a.label}
+                          <ArrowUpCircle />
+                          Switch system
                         </Button>
-                      )}
-                    </For>
-                  </CardAction>
-                </CardHeader>
-                <CardContent class="grid grid-cols-2 gap-x-6 gap-y-2 text-xs sm:grid-cols-4">
-                  <Stat label="Version">{s().version}</Stat>
-                  <Stat label="Generation">
-                    {system()?.generation == null
-                      ? null
-                      : `${system()!.generation} of ${system()!.count} kept`}
-                  </Stat>
-                  <Stat label="Closure size">{system()?.size}</Stat>
-                  <Stat label="Updated">{date(system()?.created ?? null)}</Stat>
-                </CardContent>
-              </Card>
-
-              <Show when={s().generations.length > 0}>
-                <Card class="gap-0">
-                  <CardHeader class="border-b">
-                    <CardTitle>User profile generations</CardTitle>
-                    <CardDescription>
-                      From nix-env. The current one is what “Delete old generations” keeps.
-                    </CardDescription>
-                  </CardHeader>
-                  <table class="w-full text-left">
-                    <thead class="text-[11px] text-muted-foreground">
-                      <tr class="border-b">
-                        <th class="px-4 py-1.5 font-medium">Generation</th>
-                        <th class="px-4 py-1.5 font-medium">Created</th>
-                        <th class="px-4 py-1.5 font-medium">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody class="divide-y">
-                      <For each={s().generations}>
-                        {(g) => (
-                          <tr class="hover:bg-accent/40">
-                            <td class="px-4 py-1.5 font-mono text-[12px] tabular-nums">
-                              {g.number}
-                            </td>
-                            <td class="px-4 py-1.5 text-xs text-muted-foreground">{g.date}</td>
-                            <td class="px-4 py-1.5">
-                              <Show when={g.current}>
-                                <Badge variant="success-light">current</Badge>
-                              </Show>
-                            </td>
-                          </tr>
+                      </Show>
+                      <For each={actions}>
+                        {(a) => (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={running() || switching()}
+                            onClick={() => setPending(a.id)}
+                          >
+                            {a.label}
+                          </Button>
                         )}
                       </For>
-                    </tbody>
-                  </table>
-                </Card>
-              </Show>
-
-              <Show when={s().packages.length > 0}>
-                <Card class="gap-0">
-                  <CardHeader class="border-b">
-                    <CardTitle>Profile packages</CardTitle>
-                    <CardDescription>Installed with nix profile, outside the repo's flake.</CardDescription>
+                    </CardAction>
                   </CardHeader>
-                  <table class="w-full text-left">
-                    <thead class="text-[11px] text-muted-foreground">
-                      <tr class="border-b">
-                        <th class="px-4 py-1.5 font-medium">Name</th>
-                        <th class="px-4 py-1.5 font-medium">Version</th>
-                        <th class="px-4 py-1.5 font-medium">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody class="divide-y">
-                      <For each={s().packages}>
-                        {(p) => (
-                          <tr class="hover:bg-accent/40">
-                            <td class="px-4 py-1.5 font-mono text-[12px]">{p.name}</td>
-                            <td class="px-4 py-1.5 text-xs text-muted-foreground">
-                              {p.version ?? "—"}
-                            </td>
-                            <td class="px-4 py-1.5">
-                              <Show when={!p.active}>
-                                <Badge variant="warning-light">inactive</Badge>
-                              </Show>
-                            </td>
-                          </tr>
-                        )}
-                      </For>
-                    </tbody>
-                  </table>
+                  <CardContent class="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
+                    <Stat label="Version">{s().version}</Stat>
+                    <Stat label="Generation">
+                      {system()?.generation == null
+                        ? null
+                        : `${system()!.generation} of ${system()!.count} kept`}
+                    </Stat>
+                    <Stat label="Closure size">{system()?.size}</Stat>
+                    <Stat label="Updated">{date(system()?.created ?? null)}</Stat>
+                  </CardContent>
                 </Card>
-              </Show>
 
-              <Show when={(s().flake?.inputs.length ?? 0) > 0}>
-                <Card class="gap-0">
-                  <CardHeader class="border-b">
-                    <CardTitle>Flake inputs</CardTitle>
-                    <CardDescription>Locked versions in {s().flake!.path}/flake.lock.</CardDescription>
-                  </CardHeader>
-                  <table class="w-full text-left">
-                    <thead class="text-[11px] text-muted-foreground">
-                      <tr class="border-b">
-                        <th class="px-4 py-1.5 font-medium">Input</th>
-                        <th class="px-4 py-1.5 font-medium">Source</th>
-                        <th class="px-4 py-1.5 font-medium">Updated</th>
-                      </tr>
-                    </thead>
-                    <tbody class="divide-y">
-                      <For each={s().flake?.inputs ?? []}>
-                        {(input) => (
-                          <tr class="hover:bg-accent/40">
-                            <td class="px-4 py-1.5 font-mono text-[12px]">{input.name}</td>
-                            <td class="selectable px-4 py-1.5 font-mono text-[12px] break-all text-muted-foreground">
-                              {input.source}
-                            </td>
-                            <td class="px-4 py-1.5 text-xs text-muted-foreground">
-                              {date(input.lastModified) ?? "—"}
-                            </td>
-                          </tr>
-                        )}
-                      </For>
-                    </tbody>
-                  </table>
-                </Card>
-              </Show>
+                <Show when={s().generations.length > 0}>
+                  <Card class="gap-0">
+                    <CardHeader class="border-b">
+                      <CardTitle>User profile generations</CardTitle>
+                      <CardDescription>
+                        From nix-env. The current one is what “Delete old generations” keeps.
+                      </CardDescription>
+                    </CardHeader>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Generation</TableHead>
+                          <TableHead>Created</TableHead>
+                          <TableHead>Status</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        <For each={s().generations}>
+                          {(g) => (
+                            <TableRow>
+                              <TableCell class="font-mono tabular-nums">{g.number}</TableCell>
+                              <TableCell class="text-muted-foreground">{g.date}</TableCell>
+                              <TableCell>
+                                <Show when={g.current}>
+                                  <Badge variant="success-light">current</Badge>
+                                </Show>
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </For>
+                      </TableBody>
+                    </Table>
+                  </Card>
+                </Show>
+
+                <Show when={s().packages.length > 0}>
+                  <Card class="gap-0">
+                    <CardHeader class="border-b">
+                      <CardTitle>Profile packages</CardTitle>
+                      <CardDescription>
+                        Installed with nix profile, outside the repo's flake.
+                      </CardDescription>
+                    </CardHeader>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Name</TableHead>
+                          <TableHead>Version</TableHead>
+                          <TableHead>Status</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        <For each={s().packages}>
+                          {(p) => (
+                            <TableRow>
+                              <TableCell class="font-mono">{p.name}</TableCell>
+                              <TableCell class="text-muted-foreground">{p.version ?? "—"}</TableCell>
+                              <TableCell>
+                                <Show when={!p.active}>
+                                  <Badge variant="warning-light">inactive</Badge>
+                                </Show>
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </For>
+                      </TableBody>
+                    </Table>
+                  </Card>
+                </Show>
+
+                <Show when={(s().flake?.inputs.length ?? 0) > 0}>
+                  <Card class="gap-0">
+                    <CardHeader class="border-b">
+                      <CardTitle>Flake inputs</CardTitle>
+                      <CardDescription>
+                        Locked versions in {s().flake!.path}/flake.lock.
+                      </CardDescription>
+                    </CardHeader>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Input</TableHead>
+                          <TableHead>Source</TableHead>
+                          <TableHead>Updated</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        <For each={s().flake?.inputs ?? []}>
+                          {(input) => (
+                            <TableRow>
+                              <TableCell class="font-mono">{input.name}</TableCell>
+                              <TableCell class="selectable font-mono break-all text-muted-foreground">
+                                {input.source}
+                              </TableCell>
+                              <TableCell class="text-muted-foreground">
+                                {date(input.lastModified) ?? "—"}
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </For>
+                      </TableBody>
+                    </Table>
+                  </Card>
+                </Show>
               </div>
             </div>
           </Show>
@@ -509,7 +510,7 @@ export function NixView() {
             <Show when={switchPlan()}>
               {(plan) => (
                 <>
-                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     <span class="selectable font-mono">{plan().flake}</span>
                     <Show
                       when={
@@ -565,7 +566,7 @@ export function NixView() {
                               {(change) => (
                                 <div class="flex items-baseline gap-2 px-2 py-1">
                                   <div class="min-w-0 flex-1">
-                                    <span class="font-mono text-[12px]">{change.name}</span>
+                                    <span class="font-mono text-xs">{change.name}</span>
                                     <span class="ml-2 text-muted-foreground">
                                       {changeVersions(change.from, change.to)}
                                     </span>
@@ -573,7 +574,7 @@ export function NixView() {
                                   <Badge variant={changeBadges[change.kind]}>
                                     {changeLabels[change.kind]}
                                   </Badge>
-                                  <span class="w-20 shrink-0 text-right font-mono text-[11px] tabular-nums text-muted-foreground">
+                                  <span class="w-20 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">
                                     {change.sizeDelta ?? ""}
                                   </span>
                                 </div>

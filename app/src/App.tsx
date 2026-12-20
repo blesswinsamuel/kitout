@@ -1,4 +1,3 @@
-import { Loader2 } from "lucide-solid";
 import {
   createEffect,
   createMemo,
@@ -202,10 +201,7 @@ export default function App() {
         />
       </Match>
       <Match when={gate() === "checking"}>
-        <div class="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
-          <Loader2 class="size-5 animate-spin" />
-          <span class="text-xs">Starting kitout…</span>
-        </div>
+        <LoadingState label="Starting kitout…" />
       </Match>
       <Match when={gate() === "ready"}>
         <div class="flex h-full">

@@ -15,14 +15,14 @@ export function HarnessesTab() {
     <div class="flex h-full min-h-0 flex-col md:flex-row">
       <aside class="hidden w-60 shrink-0 flex-col border-r md:flex">
         <div class="flex items-center justify-between gap-2 border-b px-3 py-2">
-          <span class="text-[11px] font-medium text-muted-foreground">Harnesses</span>
+          <span class="text-xs font-medium text-muted-foreground">Harnesses</span>
           <Button size="sm" variant="ghost" onClick={() => a.setAddHarnessOpen(true)}>
             <Plus /> Custom
           </Button>
         </div>
         <div class="flex-1 space-y-3 overflow-y-auto p-1.5">
           <div class="space-y-0.5">
-            <div class="px-2 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground">
+            <div class="px-2 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">
               Built-in
             </div>
             <For each={a.known()}>
@@ -40,7 +40,7 @@ export function HarnessesTab() {
           </div>
           <Show when={a.customHarnessIds().length > 0}>
             <div class="space-y-0.5">
-              <div class="px-2 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground">
+              <div class="px-2 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">
                 Custom
               </div>
               <For each={a.customHarnessIds()}>
@@ -100,12 +100,12 @@ export function HarnessesTab() {
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
-                      <h2 class="text-[15px] font-semibold">{knownEntry()?.label ?? id()}</h2>
+                      <h2 class="text-base font-semibold">{knownEntry()?.label ?? id()}</h2>
                       <Show when={!knownEntry()}>
                         <Badge variant="secondary">custom</Badge>
                       </Show>
                     </div>
-                    <div class="font-mono text-[11px] text-muted-foreground">{id()}</div>
+                    <div class="font-mono text-xs text-muted-foreground">{id()}</div>
                   </div>
                   <div class="flex items-center gap-2">
                     <label class="flex items-center gap-2 text-xs">
@@ -140,7 +140,7 @@ export function HarnessesTab() {
                         This harness is disabled for the profile{" "}
                         <span class="font-mono">{a.activeProfile()?.profile}</span>.
                       </div>
-                      <div class="mt-0.5 text-[11px] text-muted-foreground">
+                      <div class="mt-0.5 text-xs text-muted-foreground">
                         Enable it to link skills into its directory
                         {knownEntry()?.providerConfig
                           ? " and merge provider settings into its config file."
@@ -159,7 +159,7 @@ export function HarnessesTab() {
                   }
                 >
                   <section class="space-y-2">
-                    <h3 class="text-[13px] font-semibold">Skills</h3>
+                    <h3 class="text-sm font-medium">Skills</h3>
                     <Field
                       label="Skills directory"
                       hint={
@@ -187,7 +187,7 @@ export function HarnessesTab() {
                     when={knownEntry()?.providerConfig}
                     fallback={
                       <section class="space-y-2">
-                        <h3 class="text-[13px] font-semibold">Providers</h3>
+                        <h3 class="text-sm font-medium">Providers</h3>
                         <div class="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
                           Skills only — kitout does not write provider config for this harness.
                         </div>
@@ -197,8 +197,8 @@ export function HarnessesTab() {
                     {(configPath) => (
                       <section class="space-y-3">
                         <div>
-                          <h3 class="text-[13px] font-semibold">Providers</h3>
-                          <div class="text-[11px] text-muted-foreground">
+                          <h3 class="text-sm font-medium">Providers</h3>
+                          <div class="text-xs text-muted-foreground">
                             Merged into{" "}
                             <span class="selectable font-mono">{configPath()}</span>.
                           </div>
@@ -223,7 +223,7 @@ export function HarnessesTab() {
                                     />
                                   </Show>
                                   <span
-                                    class="min-w-32 max-w-56 flex-1 truncate text-[12px]"
+                                    class="min-w-32 max-w-56 flex-1 truncate text-xs"
                                     title={pid}
                                   >
                                     {a.providerLabel(pid)}
@@ -263,7 +263,7 @@ export function HarnessesTab() {
                         <Show
                           when={knownEntry()?.multiProvider || configuredIds().length === 0}
                           fallback={
-                            <div class="text-[11px] text-muted-foreground">
+                            <div class="text-xs text-muted-foreground">
                               {knownEntry()?.label} supports one provider.
                             </div>
                           }
@@ -272,7 +272,7 @@ export function HarnessesTab() {
                             <Show
                               when={availableProviders().length > 0}
                               fallback={
-                                <span class="text-[11px] text-muted-foreground">
+                                <span class="text-xs text-muted-foreground">
                                   <Show
                                     when={a.providerIds().length === 0}
                                     fallback="All providers are configured for this harness."
@@ -305,7 +305,7 @@ export function HarnessesTab() {
                             <Show
                               when={configuredIds().length > 0 && knownEntry()?.multiProvider}
                             >
-                              <span class="text-[11px] text-muted-foreground">
+                              <span class="text-xs text-muted-foreground">
                                 The selected radio marks the default provider.
                               </span>
                             </Show>
@@ -319,23 +319,23 @@ export function HarnessesTab() {
                     {(host) => (
                       <section class="space-y-3 border-t pt-4">
                         <div>
-                          <h3 class="text-[13px] font-semibold">On this host</h3>
-                          <div class="text-[11px] text-muted-foreground">
+                          <h3 class="text-sm font-medium">On this host</h3>
+                          <div class="text-xs text-muted-foreground">
                             After merging all of this host's profiles.
                           </div>
                         </div>
                         <div class="grid gap-4 md:grid-cols-2">
                           <div class="space-y-1.5">
-                            <div class="text-[11px] font-medium text-muted-foreground">
+                            <div class="text-xs font-medium text-muted-foreground">
                               Skills directory
                             </div>
-                            <div class="selectable truncate font-mono text-[11px] text-muted-foreground">
+                            <div class="selectable truncate font-mono text-xs text-muted-foreground">
                               {host().skillsDir}
                             </div>
                             <HostEntries entries={host().entries} />
                           </div>
                           <div class="space-y-1.5">
-                            <div class="text-[11px] font-medium text-muted-foreground">
+                            <div class="text-xs font-medium text-muted-foreground">
                               Provider config on disk
                             </div>
                             <HostProviders
@@ -345,7 +345,7 @@ export function HarnessesTab() {
                             />
                           </div>
                         </div>
-                        <div class="text-[11px] text-muted-foreground">
+                        <div class="text-xs text-muted-foreground">
                           Managed entries are linked by kitout; unmanaged entries are left alone;
                           conflicts ask before replacing when you apply in Changes.
                         </div>
@@ -353,7 +353,7 @@ export function HarnessesTab() {
                     )}
                   </Show>
                   <Show when={a.enabled(id()) && !active()}>
-                    <p class="text-[11px] text-muted-foreground">
+                    <p class="text-xs text-muted-foreground">
                       Save and refresh to see what this harness has on disk.
                     </p>
                   </Show>
