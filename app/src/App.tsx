@@ -24,6 +24,7 @@ import {
   type MachineInfo,
   type Overview,
   type Plan,
+  type RepoStatus,
 } from "./lib/api";
 import { jobs } from "./lib/jobs";
 import { parseView, type View } from "./lib/routes";
@@ -33,6 +34,7 @@ import { OverviewView } from "./views/overview";
 const ChangesView = lazy(() =>
   import("./views/changes").then((m) => ({ default: m.ChangesView })),
 );
+const RepoView = lazy(() => import("./views/repo").then((m) => ({ default: m.RepoView })));
 const FilesView = lazy(() => import("./views/files").then((m) => ({ default: m.FilesView })));
 const PackagesView = lazy(() =>
   import("./views/packages").then((m) => ({ default: m.PackagesView })),
@@ -63,6 +65,11 @@ interface MachineState {
 type RepoState =
   | { overview: Overview; plan: Plan; error: null }
   | { overview: undefined; plan: undefined; error: string };
+
+interface GitState {
+  status: RepoStatus | null;
+  error: string | null;
+}
 
 function ViewSlot(props: {
   id: View;
@@ -142,6 +149,29 @@ export default function App() {
     },
   );
 
+  const [git, { refetch: refetchGit }] = createResource<GitState, MachineInfo>(
+    () => (configured() ? machineInfo() : undefined),
+    async () => {
+      try {
+        return { status: await api.repoStatus(), error: null };
+      } catch (e) {
+        return { status: null, error: errorMessage(e) };
+      }
+    },
+  );
+
+  // Git state changes outside the app too (a commit in a terminal); re-read
+  // it when the window regains focus.
+  onMount(() => {
+    const refresh = () => {
+      if (gate() !== "ready" || !configured()) return;
+      void refetch();
+      void refetchGit();
+    };
+    window.addEventListener("focus", refresh);
+    onCleanup(() => window.removeEventListener("focus", refresh));
+  });
+
   // Mount a view the first time it is opened, then keep it alive so switching
   // back is instant and keeps its scroll position, resource data and drafts.
   createEffect(() => {
@@ -167,11 +197,15 @@ export default function App() {
   // A finished job changed the machine; read the plan again.
   createEffect(() => {
     const current = jobs.current();
-    if (current && current.status !== "running" && configured()) void refetch();
+    if (current && current.status !== "running" && configured()) {
+      void refetch();
+      void refetchGit();
+    }
   });
 
   const saved = async () => {
     await refetchMachine();
+    void refetchGit();
     go("changes");
   };
 
@@ -206,6 +240,7 @@ export default function App() {
             host={machineInfo()?.host ?? null}
             pending={pending()}
             conflicts={conflicts()}
+            repo={git()?.status ?? null}
           />
           <main class="flex min-w-0 flex-1 flex-col">
             <JobStatus />
@@ -255,6 +290,14 @@ export default function App() {
                             onRefresh={() => void refetch()}
                           />
                         </ViewSlot>
+                        <ViewSlot id="repo" mounted={mounted()} visible={view() === "repo"}>
+                          <RepoView
+                            status={git()?.status ?? null}
+                            loading={git.loading}
+                            error={git()?.error ?? null}
+                            onRefresh={() => void refetchGit()}
+                          />
+                        </ViewSlot>
                         <ViewSlot id="files" mounted={mounted()} visible={view() === "files"}>
                           <FilesView plan={data()?.plan} />
                         </ViewSlot>
@@ -272,6 +315,7 @@ export default function App() {
                           <AgentsView
                             onSaved={async () => {
                               await refetch();
+                              void refetchGit();
                             }}
                           />
                         </ViewSlot>

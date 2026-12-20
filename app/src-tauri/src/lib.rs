@@ -143,6 +143,11 @@ async fn nix_status() -> CmdResult<NixStatus> {
     blocking(|| engine()?.nix_status()).await
 }
 
+#[tauri::command]
+async fn repo_status() -> CmdResult<kitout_core::RepoStatus> {
+    blocking(|| engine()?.repo_status()).await
+}
+
 /// Starts a job (apply, reconcile, nix or maintenance) and returns at once;
 /// the UI follows its progress with `jobs_get`.
 #[tauri::command]
@@ -400,6 +405,7 @@ pub fn run() {
             jobs_latest,
             jobs_get,
             nix_status,
+            repo_status,
             agents_info,
             save_agents,
             secrets,

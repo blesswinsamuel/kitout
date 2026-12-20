@@ -238,6 +238,7 @@ fn api(request: Request, path: &str, state: &State) {
             Ok(())
         }),
         "nix_status" => reply(request, engine().and_then(|engine| engine.nix_status())),
+        "repo_status" => reply(request, engine().and_then(|engine| engine.repo_status())),
         "maintenance" => with_body::<BackendArgs, _>(request, |args| {
             Ok(json!(engine()?.maintenance(args.backend)))
         }),

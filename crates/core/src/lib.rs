@@ -26,7 +26,7 @@ pub mod state;
 pub mod template;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow};
@@ -43,6 +43,7 @@ pub use macos::MacosItem;
 pub use maintenance::{Maintenance, MaintenanceInfo, MaintenanceOutcome};
 pub use nix::{ClosureChange, ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
 pub use packages::{PackageBackend, PackageItem};
+pub use repo::{ChangeKind, RepoChange, RepoStatus};
 pub use resolve::Resolved;
 pub use runner::{Command, Executor};
 pub use secrets::{SecretRef, SecretScheme, SecretUse, SecretUseKind};
@@ -174,7 +175,44 @@ impl Engine {
         on_event: &mut dyn FnMut(ApplyEvent),
     ) -> Result<ApplyReport> {
         let resolved = self.resolve()?;
+        // Adopting copies a file on disk into the repo. Note which sources
+        // were clean first, so only kitout's own change is committed.
+        let mut adoptable: Vec<(String, PathBuf, bool)> = Vec::new();
+        if resolutions.values().any(|r| *r == Resolution::Adopt) {
+            let files = files::plan(&resolved, &self.files_ctx())?;
+            for item in &files.items {
+                if item.action == Action::Conflict
+                    && resolutions.get(&item.id) == Some(&Resolution::Adopt)
+                    && item.can_adopt
+                    && let Some(source) = &item.source
+                {
+                    let relative = PathBuf::from(source);
+                    let clean = repo::is_clean(&self.ctx.repo, self.exec.as_ref(), &relative);
+                    adoptable.push((item.id.clone(), relative, clean));
+                }
+            }
+        }
         let mut report = files::apply(&resolved, &self.files_ctx(), resolutions, on_event)?;
+        let adopted: Vec<&Path> = report
+            .results
+            .iter()
+            .filter(|r| {
+                r.outcome == Outcome::Applied && resolutions.get(&r.id) == Some(&Resolution::Adopt)
+            })
+            .filter_map(|r| {
+                adoptable
+                    .iter()
+                    .find(|(id, _, clean)| *id == r.id && *clean)
+                    .map(|(_, path, _)| path.as_path())
+            })
+            .collect();
+        if !adopted.is_empty() {
+            let message = match adopted.len() {
+                1 => "chore(kitout): adopt 1 file".to_string(),
+                n => format!("chore(kitout): adopt {n} files"),
+            };
+            repo::commit_paths(&self.ctx.repo, self.exec.as_ref(), &adopted, &message)?;
+        }
         let ctx = self.system_ctx();
         report
             .results
@@ -215,7 +253,8 @@ impl Engine {
     }
 
     /// Sets a mise tool's pin in the profile that declares it in
-    /// `kitout.yaml`, returning what changed.
+    /// `kitout.yaml`, returning what changed. Commits the edit when the file
+    /// had no uncommitted changes before.
     pub fn set_mise_pin(&self, tool: &str, version: &str) -> Result<packages::PinBump> {
         let resolved = self.resolve()?;
         let profile = resolved
@@ -224,7 +263,17 @@ impl Engine {
             .as_ref()
             .and_then(|mise| mise.tool_profiles.get(tool))
             .ok_or_else(|| anyhow!("packages: {tool:?} is not a mise tool of this host"))?;
-        packages::set_mise_requirement(&self.ctx.repo, profile, tool, version)
+        let path = Path::new(config::CONFIG_FILE);
+        let clean = repo::is_clean(&self.ctx.repo, self.exec.as_ref(), path);
+        let bump = packages::set_mise_requirement(&self.ctx.repo, profile, tool, version)?;
+        if clean {
+            let message = format!(
+                "chore(kitout): set mise {} to {} in profile {}",
+                bump.tool, bump.to, bump.profile
+            );
+            repo::commit_paths(&self.ctx.repo, self.exec.as_ref(), &[path], &message)?;
+        }
+        Ok(bump)
     }
 
     /// What nix has on this machine: version, system generation, the user
@@ -234,13 +283,26 @@ impl Engine {
         nix::status(&self.system_ctx(), &self.ctx.repo)
     }
 
-    /// Runs one of nix's housekeeping commands, streaming its output.
+    /// Runs one of nix's housekeeping commands, streaming its output. Updating
+    /// flake inputs commits `flake.lock` when it had no uncommitted changes.
     pub fn run_nix(
         &self,
         action: nix::NixAction,
         on_event: &mut dyn FnMut(ApplyEvent),
     ) -> Result<()> {
-        nix::run(action, &self.system_ctx(), &self.ctx.repo, on_event)
+        let lock = Path::new("flake.lock");
+        let clean = action == nix::NixAction::UpdateFlake
+            && repo::is_clean(&self.ctx.repo, self.exec.as_ref(), lock);
+        nix::run(action, &self.system_ctx(), &self.ctx.repo, on_event)?;
+        if clean {
+            repo::commit_paths(
+                &self.ctx.repo,
+                self.exec.as_ref(),
+                &[lock],
+                "chore(kitout): update flake inputs",
+            )?;
+        }
+        Ok(())
     }
 
     /// The flake output name this host switches, from `nix.host` in the
@@ -507,25 +569,75 @@ impl Engine {
     }
 
     /// Copies selected pinned skills from upstream into this host's skills
-    /// source and moves their pins in `kitout.lock`.
+    /// source and moves their pins in `kitout.lock`. Commits the changed
+    /// paths when none of them had uncommitted changes before.
     pub fn skills_update(
         &self,
         names: &[String],
         force: bool,
     ) -> Result<skills::SkillUpdateReport> {
         let resolved = self.resolve()?;
-        skills::update(
-            &self.ctx.repo,
-            &resolved.agents.source,
-            self.exec.as_ref(),
-            names,
-            force,
-        )
+        let source = &resolved.agents.source;
+        let selected: Vec<String> = match skills::load_lock(&self.ctx.repo)? {
+            Some(lock) if names.is_empty() => lock.skills.keys().cloned().collect(),
+            _ => names.to_vec(),
+        };
+        let lock = Path::new(skills::LOCK_FILE);
+        let lock_clean = repo::is_clean(&self.ctx.repo, self.exec.as_ref(), lock);
+        let clean: BTreeMap<String, bool> = selected
+            .iter()
+            .map(|name| {
+                let relative = Path::new(source).join(name);
+                (
+                    name.clone(),
+                    repo::is_clean(&self.ctx.repo, self.exec.as_ref(), &relative),
+                )
+            })
+            .collect();
+        let report = skills::update(&self.ctx.repo, source, self.exec.as_ref(), names, force)?;
+        let updated: Vec<&skills::SkillUpdateOutcome> = report
+            .outcomes
+            .iter()
+            .filter(|outcome| outcome.state == skills::SkillUpdateState::Updated)
+            .collect();
+        let all_clean = lock_clean
+            && updated
+                .iter()
+                .all(|outcome| clean.get(&outcome.name).copied().unwrap_or(false));
+        if !updated.is_empty() && all_clean {
+            let mut paths: Vec<PathBuf> = updated
+                .iter()
+                .map(|outcome| Path::new(source).join(&outcome.name))
+                .collect();
+            paths.push(lock.to_path_buf());
+            let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+            let names: Vec<&str> = updated
+                .iter()
+                .map(|outcome| outcome.name.as_str())
+                .collect();
+            let message = format!("chore(kitout): update skills {}", names.join(", "));
+            repo::commit_paths(&self.ctx.repo, self.exec.as_ref(), &paths, &message)?;
+        }
+        Ok(report)
     }
 
-    /// Writes one profile's agents config back to `kitout.yaml`.
+    /// Writes one profile's agents config back to `kitout.yaml` and commits it
+    /// when the file had no uncommitted changes before.
     pub fn save_agents(&self, profile: &str, agents: &config::Agents) -> Result<()> {
-        agents::save_agents(&self.ctx.repo, profile, agents)
+        let path = Path::new(config::CONFIG_FILE);
+        let clean = repo::is_clean(&self.ctx.repo, self.exec.as_ref(), path);
+        agents::save_agents(&self.ctx.repo, profile, agents)?;
+        if clean {
+            let message = format!("chore(kitout): update agents for profile {profile}");
+            repo::commit_paths(&self.ctx.repo, self.exec.as_ref(), &[path], &message)?;
+        }
+        Ok(())
+    }
+
+    /// The repo's git branch, sync state and uncommitted changes. Read-only
+    /// and local: nothing is fetched.
+    pub fn repo_status(&self) -> Result<repo::RepoStatus> {
+        repo::status(&self.ctx.repo, self.exec.as_ref())
     }
 
     /// Providers and models from models.dev, served from the local cache
@@ -556,5 +668,146 @@ impl Engine {
             profiles: resolved.profiles.clone(),
             file_count: resolved.files.len(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runner::{Executor, Line};
+    use std::sync::Mutex;
+
+    /// Answers the git calls `save_agents` makes: clean before the write,
+    /// dirty after it, so the auto-commit has something to commit.
+    struct GitFake {
+        at: String,
+        clean_before: bool,
+        status_calls: Mutex<u32>,
+        calls: Mutex<Vec<String>>,
+    }
+
+    impl GitFake {
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl Executor for GitFake {
+        fn available(&self, program: &str) -> bool {
+            program == "git"
+        }
+
+        fn output(&self, program: &str, args: &[&str]) -> Result<String> {
+            let key = format!("{program} {}", args.join(" "));
+            self.calls.lock().unwrap().push(key.clone());
+            let at = &self.at;
+            if key == format!("git -C {at} rev-parse --show-toplevel") {
+                return Ok(at.clone());
+            }
+            if key == format!("git -C {at} status --porcelain -- kitout.yaml") {
+                let mut n = self.status_calls.lock().unwrap();
+                *n += 1;
+                if *n == 1 && self.clean_before {
+                    return Ok(String::new());
+                }
+                return Ok(" M kitout.yaml".into());
+            }
+            if key == format!("git -C {at} add -A -- kitout.yaml")
+                || key.starts_with(&format!("git -C {at} commit "))
+            {
+                return Ok(String::new());
+            }
+            if key == format!("git -C {at} rev-parse --short HEAD") {
+                return Ok("abc1234\n".into());
+            }
+            anyhow::bail!("unexpected git call {key:?}")
+        }
+
+        fn output_env(
+            &self,
+            program: &str,
+            args: &[&str],
+            _env: &[(&str, &str)],
+        ) -> Result<String> {
+            self.output(program, args)
+        }
+
+        fn run(
+            &self,
+            _program: &str,
+            _args: &[&str],
+            _on_line: &mut dyn FnMut(Line<'_>),
+        ) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    fn engine_with_git(clean_before: bool) -> (tempfile::TempDir, Engine, Arc<GitFake>) {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let repo = dir.path().join("repo");
+        let state_dir = dir.path().join("state");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(
+            repo.join("kitout.yaml"),
+            "version: 1\nhosts:\n  mac:\n    profiles: [base]\nprofiles:\n  base:\n    vars: {}\n",
+        )
+        .unwrap();
+        let git = Arc::new(GitFake {
+            at: repo.display().to_string(),
+            clean_before,
+            status_calls: Mutex::new(0),
+            calls: Mutex::new(Vec::new()),
+        });
+        let ctx = Context {
+            repo,
+            host: "mac".into(),
+            home,
+            state_dir,
+        };
+        let engine = Engine::with_executor(ctx, git.clone()).unwrap();
+        (dir, engine, git)
+    }
+
+    fn agents() -> config::Agents {
+        config::Agents {
+            harnesses: BTreeMap::from([("claude-code".to_string(), config::Harness::default())]),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn save_agents_commits_the_config_when_it_was_clean() {
+        let (_dir, engine, git) = engine_with_git(true);
+        engine.save_agents("base", &agents()).unwrap();
+        let calls = git.calls();
+        let commit = calls
+            .iter()
+            .find(|call| call.contains(" commit "))
+            .expect("expected a commit");
+        assert!(
+            commit.contains("chore(kitout): update agents for profile base"),
+            "{commit}"
+        );
+        assert!(commit.ends_with("-- kitout.yaml"), "{commit}");
+        assert!(
+            calls
+                .iter()
+                .any(|call| call.contains("rev-parse --short HEAD"))
+        );
+        let written = std::fs::read_to_string(engine.ctx.repo.join("kitout.yaml")).unwrap();
+        assert!(written.contains("claude-code"), "{written}");
+    }
+
+    #[test]
+    fn save_agents_leaves_a_dirty_config_for_the_user_to_commit() {
+        let (_dir, engine, git) = engine_with_git(false);
+        engine.save_agents("base", &agents()).unwrap();
+        assert!(
+            !git.calls().iter().any(|call| call.contains(" commit ")),
+            "{:?}",
+            git.calls()
+        );
     }
 }

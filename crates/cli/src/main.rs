@@ -103,6 +103,11 @@ enum Command {
         #[arg(value_name = "DIR")]
         dest: Option<String>,
     },
+    /// Show the repo's git branch, sync state and uncommitted changes
+    Repo {
+        #[command(subcommand)]
+        action: Option<RepoCommand>,
+    },
     /// Show the state of the Nix installation (packages come from the flake)
     Nix {
         #[command(subcommand)]
@@ -120,6 +125,12 @@ enum Command {
         #[arg(value_name = "ITEM", required = true)]
         items: Vec<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum RepoCommand {
+    /// Show branch, remote sync state and uncommitted changes
+    Status,
 }
 
 #[derive(Subcommand)]
@@ -293,6 +304,24 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 paint("2", &format!("Next: kitout use {} <host>", repo.display()))
             );
             Ok(ExitCode::SUCCESS)
+        }
+        Command::Repo { action } => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            match action.unwrap_or(RepoCommand::Status) {
+                RepoCommand::Status => {}
+            }
+            let status = engine.repo_status()?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&status)?);
+            } else {
+                print_repo(&status);
+            }
+            let unsynced = !status.changes.is_empty() || status.behind > 0;
+            Ok(if status.is_git && unsynced {
+                ExitCode::from(2)
+            } else {
+                ExitCode::SUCCESS
+            })
         }
         Command::Hosts => {
             let ctx = Context::discover(cli.repo, cli.host.or(Some(String::new())))?;
@@ -1363,6 +1392,65 @@ fn print_event(event: ApplyEvent) {
         ApplyEvent::Output { stderr, text } => {
             println!("    {}", paint(if stderr { "31" } else { "2" }, &text));
         }
+    }
+}
+
+fn print_repo(status: &kitout_core::RepoStatus) {
+    if !status.is_git {
+        println!("The repo is not a git repository.");
+        return;
+    }
+    let head = if status.detached {
+        "detached HEAD".to_string()
+    } else {
+        status
+            .branch
+            .clone()
+            .unwrap_or_else(|| "(unknown branch)".to_string())
+    };
+    let upstream = status
+        .upstream
+        .as_deref()
+        .map(|upstream| format!(" -> {upstream}"))
+        .unwrap_or_default();
+    let sync = match (status.ahead, status.behind) {
+        (0, 0) => String::new(),
+        (ahead, 0) => format!(" · {ahead} ahead"),
+        (0, behind) => format!(" · {behind} behind"),
+        (ahead, behind) => format!(" · {ahead} ahead, {behind} behind"),
+    };
+    println!("{}{upstream}{sync}", paint("1", &head));
+
+    if status.changes.is_empty() {
+        println!("{}", paint("32", "clean"));
+        return;
+    }
+    println!(
+        "\n{} ({})",
+        paint("1", "Uncommitted changes"),
+        status.changes.len()
+    );
+    for change in &status.changes {
+        let (kind, area) = match change.kind {
+            kitout_core::ChangeKind::Untracked => ("untracked", String::new()),
+            kitout_core::ChangeKind::Conflicted => ("conflict", String::new()),
+            kind => {
+                let label = match kind {
+                    kitout_core::ChangeKind::Added => "added",
+                    kitout_core::ChangeKind::Deleted => "deleted",
+                    kitout_core::ChangeKind::Renamed => "renamed",
+                    kitout_core::ChangeKind::TypeChanged => "type changed",
+                    _ => "modified",
+                };
+                let area = match (change.staged, change.unstaged) {
+                    (true, true) => " (staged, unstaged)",
+                    (true, false) => " (staged)",
+                    _ => " (unstaged)",
+                };
+                (label, area.to_string())
+            }
+        };
+        println!("  {:<12} {}{}", kind, change.path, paint("2", &area));
     }
 }
 

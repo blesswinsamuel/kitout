@@ -417,6 +417,32 @@ export interface RepoState {
   hasConfig: boolean;
 }
 
+export type ChangeKind =
+  | "added"
+  | "modified"
+  | "deleted"
+  | "renamed"
+  | "typeChanged"
+  | "untracked"
+  | "conflicted";
+
+export interface RepoChange {
+  path: string;
+  kind: ChangeKind;
+  staged: boolean;
+  unstaged: boolean;
+}
+
+export interface RepoStatus {
+  isGit: boolean;
+  branch: string | null;
+  detached: boolean;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  changes: RepoChange[];
+}
+
 export type NixFlavor = "darwin" | "nixos" | "nix";
 
 export interface NixSystemStatus {
@@ -645,6 +671,7 @@ export const api = {
   jobsGet: (id: string, after: number | null) =>
     call<JobSnapshot>("jobs_get", { id, after }),
   nixStatus: () => call<NixStatus>("nix_status"),
+  repoStatus: () => call<RepoStatus>("repo_status"),
   maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
   setMisePin: (tool: string, version: string) =>
     call<PinBump>("set_mise_pin", { tool, version }),

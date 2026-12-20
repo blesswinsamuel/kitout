@@ -8,7 +8,8 @@ the same `kitout.yaml`. No telemetry.
 > handling), packages (Homebrew formulae, casks and taps; Mac App Store;
 > mise tools) and macOS settings (dock, dock defaults, default apps) work
 > today. AI agent configs (Claude Code, Codex, OpenCode, Pi; models from
-> models.dev), git sync and remote machines are designed but not built yet.
+> models.dev), git status and auto-commit are built; remote machines and
+> push/pull sync actions are designed but not built yet.
 > See [docs/design.md](docs/design.md).
 
 ## How it works
@@ -34,6 +35,11 @@ the same `kitout.yaml`. No telemetry.
   `{{ secret("op://vault/item/field") }}`; refs can point at 1Password,
   the OS keychain (`keychain://service/account`), or an env file
   (`dotenv://~/.secrets.env#NAME`).
+- Edits kitout makes to the repo (agents config, mise pins, skill updates,
+  adopted files, flake inputs) are committed as `chore(kitout): …` commits
+  for only the paths kitout touched, and only when those paths had no
+  uncommitted changes before. `kitout repo` shows branch, sync state and
+  uncommitted changes.
 
 ```yaml
 version: 1
@@ -116,6 +122,7 @@ kitout plan                       # what would change (--diff for all diffs)
 kitout apply                      # asks about each conflict, then confirms
 kitout apply --package brew       # only Homebrew packages (brew, mas or mise)
 kitout status                     # only what differs; exit code 2 if anything does
+kitout repo                       # git branch, sync state, uncommitted changes (exit 2 if behind or dirty)
 kitout hosts                      # hosts in the repo
 kitout agents                     # harnesses, skills and pinned upstream skills
 kitout skills check               # check kitout.lock pins upstream (exit 2 if updates exist)

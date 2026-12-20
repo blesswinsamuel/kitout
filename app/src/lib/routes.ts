@@ -1,6 +1,7 @@
 const viewIds = [
   "overview",
   "changes",
+  "repo",
   "files",
   "packages",
   "nix",
