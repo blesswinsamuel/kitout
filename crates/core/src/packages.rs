@@ -206,6 +206,15 @@ pub enum PackageBackend {
 }
 
 impl PackageBackend {
+    /// What the app calls this backend.
+    pub fn label(self) -> &'static str {
+        match self {
+            PackageBackend::Brew => "Homebrew",
+            PackageBackend::Mas => "Mac App Store",
+            PackageBackend::Mise => "mise",
+        }
+    }
+
     pub fn kinds(self) -> &'static [PackageKind] {
         match self {
             PackageBackend::Brew => &[PackageKind::Tap, PackageKind::Formula, PackageKind::Cask],

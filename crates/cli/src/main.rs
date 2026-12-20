@@ -13,8 +13,8 @@ use kitout_core::nix::{ClosureChangeKind, NixAction, NixFlavor, NixStatus, Switc
 use kitout_core::packages::{PackageBackend, PackageKind};
 use kitout_core::skills::{SkillCheckState, SkillUpdateState};
 use kitout_core::{
-    Action, ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Outcome, Plan, PlanItem,
-    Resolution, paths, repo,
+    Action, ApplyEvent, ApplyReport, Config, Context, Engine, Machine, OperationLock, Outcome,
+    Plan, PlanItem, Resolution, paths, repo,
 };
 
 #[derive(Parser)]
@@ -497,6 +497,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         if !yes {
                             bail!("refusing to switch without confirmation; pass --yes");
                         }
+                        let _lock = OperationLock::acquire(&engine.ctx.state_dir)?;
                         engine.nix_switch(&plan.fingerprint, &mut |_| {})?;
                         println!("{}", serde_json::to_string_pretty(&engine.nix_status()?)?);
                         return Ok(ExitCode::SUCCESS);
@@ -514,6 +515,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                             return Ok(ExitCode::FAILURE);
                         }
                     }
+                    let _lock = OperationLock::acquire(&engine.ctx.state_dir)?;
                     engine.nix_switch(&plan.fingerprint, &mut print_event)?;
                     return Ok(ExitCode::SUCCESS);
                 }
@@ -532,6 +534,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     return Ok(ExitCode::FAILURE);
                 }
             }
+            let _lock = OperationLock::acquire(&engine.ctx.state_dir)?;
             if cli.json {
                 engine.run_nix(action, &mut |_| {})?;
                 println!("{}", serde_json::to_string_pretty(&engine.nix_status()?)?);
@@ -542,6 +545,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Maintain { action } => {
             let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            let _lock = OperationLock::acquire(&engine.ctx.state_dir)?;
             let outcome = if cli.json {
                 let outcome = engine.run_maintenance(action.into(), &mut |_| {})?;
                 println!(
@@ -801,6 +805,7 @@ fn apply_all(engine: &Engine, overwrite: bool, yes: bool, json: bool) -> Result<
             return Ok(ExitCode::FAILURE);
         }
     }
+    let _lock = OperationLock::acquire(&engine.ctx.state_dir)?;
     finish(&engine.apply(&res)?, json)
 }
 
@@ -838,6 +843,7 @@ fn apply_packages(
             return Ok(ExitCode::FAILURE);
         }
     }
+    let _lock = OperationLock::acquire(&engine.ctx.state_dir)?;
     finish(&engine.apply_packages(Some(backend))?, json)
 }
 

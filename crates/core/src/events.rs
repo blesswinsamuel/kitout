@@ -4,10 +4,10 @@
 //! black box: each stage reports how many steps it has, each step what it is
 //! doing, and commands stream their output.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// What an apply is doing, streamed as it runs.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "type")]
 pub enum ApplyEvent {
     /// A stage of the apply starts, and how many steps it will take.

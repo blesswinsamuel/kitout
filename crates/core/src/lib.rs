@@ -5,6 +5,7 @@ pub mod auth;
 pub mod config;
 pub mod events;
 pub mod files;
+pub mod jobs;
 pub mod machine;
 pub mod macos;
 pub mod maintenance;
@@ -32,6 +33,9 @@ use serde::Serialize;
 pub use config::Config;
 pub use events::ApplyEvent;
 pub use files::{Action, ApplyReport, Outcome, Plan, PlanItem, Resolution};
+pub use jobs::{
+    JobEvent, JobKind, JobProgress, JobRequest, JobSnapshot, JobStatus, Jobs, OperationLock,
+};
 pub use machine::{DEFAULT_WEB_PORT, Machine, Web};
 pub use macos::MacosItem;
 pub use maintenance::{Maintenance, MaintenanceInfo, MaintenanceOutcome};
