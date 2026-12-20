@@ -130,7 +130,8 @@ left alone; an entry where the repo wants a skill is a conflict.
 **Providers.** `agents.providers` defines named endpoints (`api`, `baseUrl`,
 optional `name` and `apiKey`), merged by id across the host's profiles. A
 harness configures one or more of them under `harnesses.<id>.providers`,
-each entry with an optional `model`, and marks the active one with
+each entry with an optional default `model` (used when that provider is the
+harness's default), and marks the active one with
 `harnesses.<id>.default` (a sole configured provider is the default
 without it; with several and no default, only the endpoints and profiles are
 written and nothing is selected at the top level). Multi-provider harnesses

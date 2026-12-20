@@ -52,9 +52,12 @@ function ModelCombobox(props: {
       <ComboboxValueSync value={props.value} />
       <ComboboxInput
         placeholder={
-          props.models.length > 0 ? `Model (${props.models.length} available)` : "Model (optional)"
+          props.models.length > 0
+            ? `Default model (${props.models.length} available)`
+            : "Default model (optional)"
         }
-        aria-label={`${props.harnessId} ${props.providerId} model`}
+        aria-label={`${props.harnessId} ${props.providerId} default model`}
+        title="Default model used when this provider is the harness's default"
         class="min-w-36 flex-1 font-mono sm:max-w-72"
       />
       <ComboboxContent />
@@ -254,7 +257,9 @@ export function HarnessesTab() {
                           <h3 class="text-sm font-medium">Providers</h3>
                           <div class="text-xs text-muted-foreground">
                             Merged into{" "}
-                            <span class="selectable font-mono">{configPath()}</span>.
+                            <span class="selectable font-mono">{configPath()}</span>. Each
+                            provider's model is the default model used when it is the default
+                            provider.
                           </div>
                         </div>
                         <Show when={configuredIds().length > 0}>
