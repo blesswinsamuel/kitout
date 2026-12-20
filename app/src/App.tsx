@@ -9,7 +9,10 @@ import {
   onSignedOut,
   session,
   type ApplyEvent,
+  type MachineInfo,
+  type Overview,
   type PackageBackend,
+  type Plan,
   type Resolution,
 } from "./lib/api";
 import { AgentsView } from "./views/agents";
@@ -56,11 +59,21 @@ export default function App() {
   );
   const configured = () => !!machine()?.repo && !!machine()?.host;
 
-  const [data, { refetch }] = createResource(
+  type RepoState =
+    | { overview: Overview; plan: Plan; error: null }
+    | { overview: undefined; plan: undefined; error: string };
+  const [data, { refetch }] = createResource<
+    RepoState,
+    true | MachineInfo
+  >(
     () => (configured() ? machine() : undefined),
     async () => {
-      const [overview, plan] = await Promise.all([api.overview(), api.plan()]);
-      return { overview, plan };
+      try {
+        const [overview, plan] = await Promise.all([api.overview(), api.plan()]);
+        return { overview, plan, error: null };
+      } catch (e) {
+        return { overview: undefined, plan: undefined, error: errorMessage(e) };
+      }
     },
   );
 
@@ -140,11 +153,11 @@ export default function App() {
                 fallback={<SettingsView machine={machine()} firstRun={!configured()} onSaved={saved} />}
               >
                 <Show
-                  when={!data.error}
+                  when={!data()?.error}
                   fallback={
                     <EmptyState icon={<AlertTriangle />} title="Could not read the repo">
                       <div class="selectable space-y-3">
-                        <p class="font-mono">{errorMessage(data.error)}</p>
+                        <p class="font-mono">{data()?.error}</p>
                         <Button variant="outline" onClick={() => setView("settings")}>
                           Open settings
                         </Button>
