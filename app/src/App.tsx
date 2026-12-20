@@ -13,6 +13,7 @@ import {
   type JSX,
 } from "solid-js";
 import { ErrorState, LoadingState } from "./components/page";
+import { JobStatus } from "./components/job-status";
 import { Sidebar } from "./components/sidebar";
 import { Button } from "./components/ui/button";
 import {
@@ -20,13 +21,11 @@ import {
   errorMessage,
   onSignedOut,
   session,
-  type ApplyEvent,
   type MachineInfo,
   type Overview,
-  type PackageBackend,
   type Plan,
-  type Resolution,
 } from "./lib/api";
+import { jobs } from "./lib/jobs";
 import { parseView, type View } from "./lib/routes";
 import { LoginView } from "./views/login";
 import { OverviewView } from "./views/overview";
@@ -158,26 +157,19 @@ export default function App() {
   const pending = createMemo(() => actions().filter((a) => a !== "ok").length);
   const conflicts = createMemo(() => actions().filter((a) => a === "conflict").length);
 
-  /** Applies the plan; the view streams the progress and reports the failures. */
-  const apply = async (
-    resolutions: Record<string, Resolution>,
-    onEvent: (event: ApplyEvent) => void,
-  ) => {
-    const report = await api.apply(resolutions, onEvent);
-    await refetch();
-    return report;
-  };
+  // Pick up whatever the backend is running, so a reload keeps following it.
+  createEffect(() => {
+    if (gate() === "ready") void jobs.resume();
+  });
+  // A finished job changed the machine; read the plan again.
+  createEffect(() => {
+    const current = jobs.current();
+    if (current && current.status !== "running" && configured()) void refetch();
+  });
 
   const saved = async () => {
     await refetchMachine();
     go("changes");
-  };
-
-  /** Applies one backend's package changes; the view reports the failures. */
-  const reconcile = async (backend: PackageBackend, onEvent: (event: ApplyEvent) => void) => {
-    const report = await api.applyPackages(backend, onEvent);
-    await refetch();
-    return report;
   };
 
   const repoError = () => data()?.error;
@@ -212,11 +204,13 @@ export default function App() {
             pending={pending()}
             conflicts={conflicts()}
           />
-          <main class="min-w-0 flex-1">
-            <Show
-              when={machine()}
-              fallback={<LoadingState label="Reading this machine…" />}
-            >
+          <main class="flex min-w-0 flex-1 flex-col">
+            <JobStatus />
+            <div class="min-h-0 flex-1">
+              <Show
+                when={machine()}
+                fallback={<LoadingState label="Reading this machine…" />}
+              >
               <Show
                 when={machineInfo()}
                 fallback={
@@ -256,7 +250,6 @@ export default function App() {
                             plan={data()?.plan}
                             loading={data.loading}
                             onRefresh={() => void refetch()}
-                            onApply={apply}
                           />
                         </ViewSlot>
                         <ViewSlot id="files" mounted={mounted()} visible={view() === "files"}>
@@ -266,7 +259,6 @@ export default function App() {
                           <PackagesView
                             plan={data()?.plan}
                             loading={data.loading}
-                            onReconcile={reconcile}
                             onRefresh={() => void refetch()}
                           />
                         </ViewSlot>
@@ -310,8 +302,9 @@ export default function App() {
                     )}
                   </Show>
                 </Show>
+                </Show>
               </Show>
-            </Show>
+            </div>
           </main>
         </div>
       </Match>

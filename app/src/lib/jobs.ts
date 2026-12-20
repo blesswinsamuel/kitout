@@ -1,0 +1,199 @@
+import { createSignal } from "solid-js";
+import {
+  api,
+  type ApplyEvent,
+  type JobRequest,
+  type JobSnapshot,
+} from "./api";
+
+export interface LogLine {
+  kind: "stage" | "command" | "output" | "error";
+  text: string;
+}
+
+/** How many lines the log keeps in memory; older ones fall off the top. */
+const LOG_LIMIT = 2000;
+/** How often the UI asks the backend what a running job has done. */
+const POLL_MS = 300;
+/** Give up following a job after this many failed polls in a row. */
+const MAX_POLL_FAILURES = 5;
+const DISMISSED_KEY = "kitout.ui.dismissedJob";
+
+function lineOf(event: ApplyEvent): LogLine {
+  if (event.type === "stage") {
+    return {
+      kind: "stage",
+      text: `${event.label} · ${event.total} step${event.total === 1 ? "" : "s"}`,
+    };
+  }
+  if (event.type === "step") {
+    return { kind: event.command ? "command" : "output", text: event.text };
+  }
+  return { kind: event.stderr ? "error" : "output", text: event.text };
+}
+
+function readDismissed(): string | null {
+  try {
+    return localStorage.getItem(DISMISSED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeDismissed(id: string) {
+  try {
+    localStorage.setItem(DISMISSED_KEY, id);
+  } catch {
+    // Only remembered for this page then.
+  }
+}
+
+const [current, setCurrent] = createSignal<JobSnapshot | null>(null);
+const [lines, setLines] = createSignal<LogLine[]>([]);
+const [logOpen, setLogOpen] = createSignal(false);
+const [dismissed, setDismissed] = createSignal<string | null>(readDismissed());
+
+let cursor = 0;
+let generation = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let resuming = false;
+let failures = 0;
+let waiters: { id: string; resolve: (snapshot: JobSnapshot) => void }[] = [];
+
+function resolveWaiters(snapshot: JobSnapshot) {
+  const settling = waiters.filter((waiter) => waiter.id === snapshot.id);
+  if (settling.length === 0) return;
+  waiters = waiters.filter((waiter) => waiter.id !== snapshot.id);
+  for (const waiter of settling) waiter.resolve(snapshot);
+}
+
+function appendLines(incoming: LogLine[]) {
+  if (incoming.length === 0) return;
+  setLines((previous) => {
+    const next = [...previous, ...incoming];
+    return next.length > LOG_LIMIT ? next.slice(next.length - LOG_LIMIT) : next;
+  });
+}
+
+function stripEvents(snapshot: JobSnapshot): JobSnapshot {
+  return { ...snapshot, events: [] };
+}
+
+function adopt(snapshot: JobSnapshot, reset: boolean) {
+  const previous = current();
+  if (previous && previous.id !== snapshot.id) resolveWaiters(previous);
+  generation += 1;
+  failures = 0;
+  if (timer) {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+  if (reset) {
+    const events = snapshot.events ?? [];
+    setLines(events.map(lineOf).slice(-LOG_LIMIT));
+    cursor = events.length > 0 ? events[events.length - 1].seq : 0;
+    setLogOpen(false);
+  }
+  setCurrent(stripEvents(snapshot));
+  if (snapshot.status === "running") {
+    schedule(snapshot.id, generation, POLL_MS);
+  } else {
+    resolveWaiters(snapshot);
+  }
+}
+
+function schedule(id: string, gen: number, delay: number) {
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => {
+    timer = undefined;
+    void poll(id, gen);
+  }, delay);
+}
+
+async function poll(id: string, gen: number) {
+  if (gen !== generation) return;
+  const followed = current();
+  if (!followed || followed.id !== id) return;
+  try {
+    const next = await api.jobsGet(id, cursor);
+    if (gen !== generation) return;
+    failures = 0;
+    appendLines(next.events.map(lineOf));
+    if (next.events.length > 0) {
+      cursor = next.events[next.events.length - 1].seq;
+    }
+    setCurrent(stripEvents(next));
+    if (next.status === "running") {
+      schedule(id, gen, POLL_MS);
+    } else {
+      resolveWaiters(next);
+    }
+  } catch (e) {
+    if (gen !== generation) return;
+    failures += 1;
+    if (failures < MAX_POLL_FAILURES) {
+      schedule(id, gen, POLL_MS * failures * 2);
+      return;
+    }
+    // The backend stopped knowing this job (it restarted, or the link is
+    // gone). Say so instead of spinning forever.
+    const stopped: JobSnapshot = {
+      ...followed,
+      status: "interrupted",
+      error: e instanceof Error ? e.message : String(e),
+    };
+    setCurrent(stopped);
+    resolveWaiters(stopped);
+  }
+}
+
+/** Starts a job and resolves with its final snapshot once it stops running. */
+async function start(request: JobRequest): Promise<JobSnapshot> {
+  const snapshot = await api.jobsStart(request);
+  return new Promise<JobSnapshot>((resolve) => {
+    waiters.push({ id: snapshot.id, resolve });
+    adopt(snapshot, true);
+  });
+}
+
+/**
+ * Picks up the job the backend already has, so a reloaded or reopened UI shows
+ * it instead of losing it.
+ */
+async function resume() {
+  if (resuming || current()?.status === "running") return;
+  resuming = true;
+  try {
+    const latest = await api.jobsLatest();
+    if (!latest) return;
+    const shown = current();
+    if (shown?.status === "running") return;
+    if (shown?.id === latest.id && shown?.status === latest.status) return;
+    adopt(latest, shown?.id !== latest.id);
+  } catch {
+    // Nothing to resume when the backend cannot be reached; the app gate
+    // reports that itself.
+  } finally {
+    resuming = false;
+  }
+}
+
+function dismiss() {
+  const job = current();
+  if (!job) return;
+  setDismissed(job.id);
+  storeDismissed(job.id);
+}
+
+/** The one job the UI follows, wherever it was started. */
+export const jobs = {
+  current,
+  lines,
+  logOpen,
+  dismissed,
+  setLogOpen,
+  start,
+  resume,
+  dismiss,
+  running: () => current()?.status === "running",
+};

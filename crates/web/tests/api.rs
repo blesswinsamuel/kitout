@@ -137,7 +137,7 @@ fn the_api_plans_and_applies_the_example_repo() {
     let started = send(
         &server,
         "/api/jobs_start",
-        Some(r#"{"type":"apply","resolutions":{}}"#),
+        Some(r#"{"request":{"type":"apply","resolutions":{}}}"#),
     );
     assert_eq!(status(&started), "200", "{started}");
     let job: serde_json::Value = serde_json::from_str(body(&started)).unwrap();

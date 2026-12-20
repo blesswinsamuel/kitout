@@ -1,4 +1,4 @@
-import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 export type Action = "ok" | "create" | "update" | "remove" | "conflict" | "blocked";
 export type Resolution = "overwrite" | "adopt" | "skip";
@@ -62,11 +62,55 @@ export interface ApplyReport {
   backupDir: string | null;
 }
 
-/** What an apply is doing, streamed while it runs. */
+/** What a job is doing, streamed while it runs. */
 export type ApplyEvent =
   | { type: "stage"; label: string; total: number }
   | { type: "step"; index: number; text: string; command: boolean }
   | { type: "output"; stderr: boolean; text: string };
+
+export type JobStatus = "running" | "succeeded" | "failed" | "interrupted";
+
+export type JobKind =
+  | "apply"
+  | "applyPackages"
+  | "nix"
+  | "nixPlanSwitch"
+  | "nixSwitch"
+  | "maintenance";
+
+export interface JobProgress {
+  stage: string;
+  index: number;
+  total: number;
+  command: string | null;
+}
+
+/** An event as the job log numbers it, so a reader can ask for only the new ones. */
+export type JobEvent = ApplyEvent & { seq: number };
+
+export interface JobSnapshot {
+  id: string;
+  kind: JobKind;
+  label: string;
+  mutating: boolean;
+  status: JobStatus;
+  progress: JobProgress | null;
+  events: JobEvent[];
+  lastSeq: number;
+  result: unknown | null;
+  error: string | null;
+  startedAt: number;
+  finishedAt: number | null;
+}
+
+/** The operation to start; serialized as `{"type": ...}`. */
+export type JobRequest =
+  | { type: "apply"; resolutions: Record<string, Resolution> }
+  | { type: "applyPackages"; backend: PackageBackend }
+  | { type: "nix"; action: NixAction }
+  | { type: "nixPlanSwitch" }
+  | { type: "nixSwitch"; fingerprint: string }
+  | { type: "maintenance"; action: Maintenance };
 
 export type ProviderApi = "openai" | "openai-responses" | "anthropic" | "google";
 
@@ -450,58 +494,8 @@ async function request<T>(name: string, args?: unknown): Promise<T> {
   return (await response.json()) as T;
 }
 
-/**
- * Reads the server-sent events an apply streams: one frame per event, then
- * one carrying the result or the error.
- */
-async function stream<T>(
-  name: string,
-  args: unknown,
-  onEvent: (event: ApplyEvent) => void,
-): Promise<T> {
-  const response = await post(name, args);
-  if (!response.ok) throw await failure(response);
-  const body = response.body;
-  if (!body) throw new Error("kitout: the browser returned no response body");
-
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let pending = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    pending += decoder.decode(value, { stream: true });
-    for (let cut = pending.indexOf("\n\n"); cut >= 0; cut = pending.indexOf("\n\n")) {
-      const data = pending
-        .slice(0, cut)
-        .split("\n")
-        .filter((line) => line.startsWith("data: "))
-        .map((line) => line.slice(6))
-        .join("\n");
-      pending = pending.slice(cut + 2);
-      if (!data) continue;
-      const message = JSON.parse(data) as { event?: ApplyEvent; result?: T; error?: string };
-      if (message.error) throw new Error(message.error);
-      if (message.event) onEvent(message.event);
-      if ("result" in message) return message.result as T;
-    }
-  }
-  throw new Error("kitout: the response ended before the result");
-}
-
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   return inTauri ? invoke<T>(command, args) : request<T>(command, args);
-}
-
-function callStream<T>(
-  command: string,
-  args: Record<string, unknown>,
-  onEvent: (event: ApplyEvent) => void,
-): Promise<T> {
-  if (!inTauri) return stream<T>(command, args, onEvent);
-  const channel = new Channel<ApplyEvent>();
-  channel.onmessage = onEvent;
-  return invoke<T>(command, { ...args, onEvent: channel });
 }
 
 // --- the calls both shells make ---------------------------------------------
@@ -521,20 +515,13 @@ export const api = {
     call<SkillUpdateReport>("skills_update", { names, force }),
   /** Providers and models from models.dev, cached; `refresh` fetches a new snapshot. */
   models: (refresh = false) => call<ModelsCatalog>("models", { refresh }),
-  apply: (resolutions: Record<string, Resolution>, onEvent: (event: ApplyEvent) => void) =>
-    callStream<ApplyReport>("apply", { resolutions }, onEvent),
-  applyPackages: (backend: PackageBackend, onEvent: (event: ApplyEvent) => void) =>
-    callStream<ApplyReport>("apply_packages", { backend }, onEvent),
+  jobsStart: (request: JobRequest) => call<JobSnapshot>("jobs_start", { request }),
+  jobsCurrent: () => call<JobSnapshot | null>("jobs_current"),
+  jobsLatest: () => call<JobSnapshot | null>("jobs_latest"),
+  jobsGet: (id: string, after: number | null) =>
+    call<JobSnapshot>("jobs_get", { id, after }),
   nixStatus: () => call<NixStatus>("nix_status"),
-  runNix: (action: NixAction, onEvent: (event: ApplyEvent) => void) =>
-    callStream<void>("run_nix", { action }, onEvent),
-  nixPlanSwitch: (onEvent: (event: ApplyEvent) => void) =>
-    callStream<NixSwitchPlan>("nix_plan_switch", {}, onEvent),
-  nixSwitch: (fingerprint: string, onEvent: (event: ApplyEvent) => void) =>
-    callStream<void>("nix_switch", { fingerprint }, onEvent),
   maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
-  runMaintenance: (action: Maintenance, onEvent: (event: ApplyEvent) => void) =>
-    callStream<MaintenanceOutcome>("run_maintenance", { action }, onEvent),
 };
 
 // --- the web UI -------------------------------------------------------------

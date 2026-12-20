@@ -1,106 +1,47 @@
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, For, Show } from "solid-js";
 import { Loader2 } from "lucide-solid";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Banner } from "./banner";
 import { Button } from "./ui/button";
 import { cn } from "../lib/utils";
-import type { ApplyEvent, ApplyReport, ApplyResult } from "../lib/api";
+import type { ApplyReport, ApplyResult, JobProgress } from "../lib/api";
+import type { LogLine } from "../lib/jobs";
 
-const LOG_LIMIT = 2000;
-
-export interface LogLine {
-  kind: "stage" | "command" | "output" | "error";
-  text: string;
-}
-
-interface Progress {
-  label: string;
-  index: number;
-  total: number;
-  command: string;
-}
-
-/** Progress and log state for one apply, fed by the events core streams. */
-export function useApplyLog() {
-  const [log, setLog] = createSignal<LogLine[]>([]);
-  const [progress, setProgress] = createSignal<Progress | null>(null);
-  const [open, setOpen] = createSignal(false);
-
-  const push = (line: LogLine) =>
-    setLog((prev) => {
-      const next = [...prev, line];
-      return next.length > LOG_LIMIT ? next.slice(next.length - LOG_LIMIT) : next;
-    });
-
-  const begin = (label: string) => {
-    setLog([]);
-    setProgress({ label, index: 0, total: 0, command: "" });
-  };
-
-  const reset = () => {
-    setProgress(null);
-    setLog([]);
-  };
-
-  const onEvent = (event: ApplyEvent) => {
-    if (event.type === "stage") {
-      setProgress({ label: event.label, index: 0, total: event.total, command: "" });
-      push({
-        kind: "stage",
-        text: `${event.label} · ${event.total} step${event.total === 1 ? "" : "s"}`,
-      });
-    } else if (event.type === "step") {
-      setProgress((prev) => ({
-        label: prev?.label ?? "",
-        index: event.index,
-        total: prev?.total ?? event.index,
-        command: event.command ? event.text : "",
-      }));
-      push({ kind: event.command ? "command" : "output", text: event.text });
-    } else {
-      push({ kind: event.stderr ? "error" : "output", text: event.text });
-    }
-  };
-
-  return { log, progress, open, setOpen, begin, reset, onEvent, push };
-}
-
-/** A thin bar above the content: what the apply is doing right now. */
+/** A thin bar above the content: what the job is doing right now. */
 export function ApplyProgressBar(props: {
-  title: string;
-  progress: Progress | null;
+  label: string;
+  progress: JobProgress | null;
   onShowLog: () => void;
   class?: string;
 }) {
+  const p = (): JobProgress =>
+    props.progress ?? { stage: "", index: 0, total: 0, command: null };
   return (
-    <Show when={props.progress}>
-      {(p) => (
-        <button
-          type="button"
-          class={cn(
-            "flex w-full items-center gap-2 border-b bg-accent/40 px-4 py-2 text-left text-xs hover:bg-accent/70",
-            props.class,
-          )}
-          onClick={props.onShowLog}
-        >
-          <Loader2 class="size-3.5 shrink-0 animate-spin text-muted-foreground" />
-          <span class="shrink-0 font-medium">
-            {props.title} {p().label}
-          </span>
-          <span class="shrink-0 text-muted-foreground">
-            {p().index > 0
-              ? `step ${p().index} of ${p().total}`
-              : p().total > 0
-                ? `${p().total} step${p().total === 1 ? "" : "s"}`
-                : "starting…"}
-          </span>
-          <Show when={p().command}>
-            <span class="truncate font-mono text-xs text-muted-foreground">{p().command}</span>
-          </Show>
-          <span class="ml-auto shrink-0 text-muted-foreground underline">Show log</span>
-        </button>
+    <button
+      type="button"
+      class={cn(
+        "flex w-full items-center gap-2 border-b bg-accent/40 px-4 py-2 text-left text-xs hover:bg-accent/70",
+        props.class,
       )}
-    </Show>
+      onClick={props.onShowLog}
+    >
+      <Loader2 class="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+      <span class="shrink-0 font-medium">
+        {props.label}
+        <Show when={p().stage}> {p().stage}</Show>
+      </span>
+      <span class="shrink-0 text-muted-foreground">
+        {p().index > 0
+          ? `step ${p().index} of ${p().total}`
+          : p().total > 0
+            ? `${p().total} step${p().total === 1 ? "" : "s"}`
+            : "starting…"}
+      </span>
+      <Show when={p().command}>
+        <span class="truncate font-mono text-xs text-muted-foreground">{p().command}</span>
+      </Show>
+      <span class="ml-auto shrink-0 text-muted-foreground underline">Show log</span>
+    </button>
   );
 }
 

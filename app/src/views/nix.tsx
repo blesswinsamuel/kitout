@@ -1,12 +1,6 @@
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createEffect, createResource, createSignal, For, Show } from "solid-js";
 import { ArrowUpCircle, RefreshCcw, Snowflake, TriangleAlert } from "lucide-solid";
-import {
-  ApplyErrorBanner,
-  ApplyLogDialog,
-  ApplyProgressBar,
-  useApplyLog,
-} from "../components/apply-log";
-import { Banner } from "../components/banner";
+import { ApplyErrorBanner, ApplyProgressBar } from "../components/apply-log";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "../components/page";
 import { CommandBlock, RunCommandDialog } from "../components/run-command-dialog";
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -38,6 +32,7 @@ import {
   type NixStatus,
   type NixSwitchPlan,
 } from "../lib/api";
+import { jobs } from "../lib/jobs";
 
 const flavors: Record<NixFlavor, string> = {
   darwin: "nix-darwin",
@@ -141,10 +136,7 @@ export function NixView() {
   const statusError = () => state()?.error ?? null;
   const loading = () => state.loading;
   const [pending, setPending] = createSignal<NixAction | null>(null);
-  const [running, setRunning] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const [notice, setNotice] = createSignal<string | null>(null);
-  const applyLog = useApplyLog();
 
   const [switchOpen, setSwitchOpen] = createSignal(false);
   const [switchPhase, setSwitchPhase] = createSignal<
@@ -152,21 +144,30 @@ export function NixView() {
   >("idle");
   const [switchPlan, setSwitchPlan] = createSignal<NixSwitchPlan | null>(null);
   const [switchError, setSwitchError] = createSignal<string | null>(null);
-  const switchLog = useApplyLog();
   const switching = () => switchPhase() === "previewing" || switchPhase() === "switching";
 
+  // A finished nix job changed the system or its flake; read the status again.
+  createEffect(() => {
+    const job = jobs.current();
+    if (!job || job.status === "running") return;
+    if (job.kind === "nix" || job.kind === "nixSwitch") void refetch();
+  });
+
   const openSwitch = async () => {
-    setNotice(null);
     setError(null);
     setSwitchPlan(null);
     setSwitchError(null);
     setSwitchPhase("previewing");
     setSwitchOpen(true);
-    switchLog.begin("Preview switch");
     try {
-      const plan = await api.nixPlanSwitch(switchLog.onEvent);
-      setSwitchPlan(plan);
-      setSwitchPhase("preview");
+      const done = await jobs.start({ type: "nixPlanSwitch" });
+      if (done.status === "succeeded") {
+        setSwitchPlan(done.result as NixSwitchPlan);
+        setSwitchPhase("preview");
+      } else {
+        setSwitchError(done.error ?? "Previewing the switch failed.");
+        setSwitchPhase("error");
+      }
     } catch (e) {
       setSwitchError(errorMessage(e));
       setSwitchPhase("error");
@@ -178,17 +179,16 @@ export function NixView() {
     if (!plan) return;
     setSwitchError(null);
     setSwitchPhase("switching");
-    switchLog.begin("Switch system");
     try {
-      await api.nixSwitch(plan.fingerprint, switchLog.onEvent);
-      setSwitchOpen(false);
-      switchLog.reset();
-      setNotice(
-        plan.nextGeneration == null
-          ? "Switched to the system the repo builds."
-          : `Switched to generation ${plan.nextGeneration}.`,
-      );
-      await refetch();
+      const done = await jobs.start({ type: "nixSwitch", fingerprint: plan.fingerprint });
+      if (done.status === "succeeded") {
+        setSwitchPlan(null);
+        setSwitchPhase("idle");
+        setSwitchOpen(false);
+      } else {
+        setSwitchError(done.error ?? "Switching the system failed.");
+        setSwitchPhase("error");
+      }
     } catch (e) {
       setSwitchError(errorMessage(e));
       setSwitchPhase("error");
@@ -219,21 +219,11 @@ export function NixView() {
 
   const run = async (action: NixAction) => {
     setPending(null);
-    setRunning(true);
     setError(null);
-    setNotice(null);
-    applyLog.begin(actionOf(action)?.label ?? "Nix");
     try {
-      await api.runNix(action, applyLog.onEvent);
-      if (action === "updateFlake") {
-        setNotice("Flake inputs updated. Switch the system to apply them.");
-      }
-      await refetch();
+      await jobs.start({ type: "nix", action });
     } catch (e) {
-      applyLog.push({ kind: "error", text: errorMessage(e) });
       setError(errorMessage(e));
-    } finally {
-      setRunning(false);
     }
   };
 
@@ -250,33 +240,10 @@ export function NixView() {
           Refresh
         </Button>
       </PageHeader>
-      <Show when={running()}>
-        <ApplyProgressBar
-          title="Running"
-          progress={applyLog.progress()}
-          onShowLog={() => applyLog.setOpen(true)}
-        />
-      </Show>
       <Show when={error()}>
         {(message) => (
-          <ApplyErrorBanner
-            message={message()}
-            onShowLog={() => applyLog.setOpen(true)}
-            onDismiss={() => setError(null)}
-          />
+          <ApplyErrorBanner message={message()} onDismiss={() => setError(null)} />
         )}
-      </Show>
-      <Show when={notice()}>
-        <Banner
-          tone="success"
-          actions={
-            <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
-              Dismiss
-            </Button>
-          }
-        >
-          {notice()}
-        </Banner>
       </Show>
       <Show when={statusError()}>
         {(err) => (
@@ -319,7 +286,7 @@ export function NixView() {
                       <Show when={s().flavor !== "nix"}>
                         <Button
                           size="sm"
-                          disabled={running() || switching() || switchOpen()}
+                          disabled={jobs.running() || switching() || switchOpen()}
                           onClick={openSwitch}
                         >
                           <ArrowUpCircle />
@@ -331,7 +298,7 @@ export function NixView() {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={running() || switching()}
+                            disabled={jobs.running() || switching()}
                             onClick={() => setPending(a.id)}
                           >
                             {a.label}
@@ -490,9 +457,12 @@ export function NixView() {
           <Show when={switching()}>
             <ApplyProgressBar
               class="rounded-md border"
-              title={switchPhase() === "previewing" ? "Building" : "Switching"}
-              progress={switchLog.progress()}
-              onShowLog={() => switchLog.setOpen(true)}
+              label={
+                jobs.current()?.label ??
+                (switchPhase() === "previewing" ? "Preview switch" : "Switch system")
+              }
+              progress={jobs.current()?.progress ?? null}
+              onShowLog={() => jobs.setLogOpen(true)}
             />
           </Show>
           <div class="space-y-3 text-xs">
@@ -594,8 +564,8 @@ export function NixView() {
             </Show>
           </div>
           <DialogFooter>
-            <Show when={switchError() && switchLog.log().length > 0}>
-              <Button size="sm" variant="ghost" onClick={() => switchLog.setOpen(true)}>
+            <Show when={switchError() && jobs.lines().length > 0}>
+              <Button size="sm" variant="ghost" onClick={() => jobs.setLogOpen(true)}>
                 Log
               </Button>
             </Show>
@@ -622,19 +592,6 @@ export function NixView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      <ApplyLogDialog
-        open={applyLog.open()}
-        title={`${applyLog.progress()?.label ?? "Nix"} log`}
-        lines={applyLog.log()}
-        onClose={() => applyLog.setOpen(false)}
-      />
-      <ApplyLogDialog
-        open={switchLog.open()}
-        title={`${switchLog.progress()?.label ?? "Switch"} log`}
-        lines={switchLog.log()}
-        onClose={() => switchLog.setOpen(false)}
-      />
     </div>
   );
 }

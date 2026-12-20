@@ -1,14 +1,7 @@
 import { Package, RotateCw } from "lucide-solid";
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { ActionBadge } from "../components/action";
-import {
-  ApplyErrorBanner,
-  ApplyLogDialog,
-  ApplyProgressBar,
-  ApplyResultBanner,
-  useApplyLog,
-} from "../components/apply-log";
-import { Banner } from "../components/banner";
+import { ApplyErrorBanner } from "../components/apply-log";
 import { EmptyState, PageHeader } from "../components/page";
 import { RunCommandDialog } from "../components/run-command-dialog";
 import { Badge } from "../components/ui/badge";
@@ -19,14 +12,13 @@ import {
   api,
   errorMessage,
   type Action,
-  type ApplyEvent,
-  type ApplyReport,
   type MaintenanceInfo,
   type PackageBackend,
   type PackageItem,
   type PackageKind,
   type Plan,
 } from "../lib/api";
+import { jobs } from "../lib/jobs";
 import { cn } from "../lib/utils";
 
 const backends: { id: PackageBackend; label: string; kinds: PackageKind[] }[] = [
@@ -91,10 +83,6 @@ function PackageRow(props: { item: PackageItem }) {
 export function PackagesView(props: {
   plan: Plan | undefined;
   loading: boolean;
-  onReconcile: (
-    backend: PackageBackend,
-    onEvent: (event: ApplyEvent) => void,
-  ) => Promise<ApplyReport>;
   onRefresh: () => void;
 }) {
   const items = () => props.plan?.packages ?? [];
@@ -114,10 +102,15 @@ export function PackagesView(props: {
 
   const currentBackend = () => activeBackends().find((b) => b.id === backend());
 
-  const [applying, setApplying] = createSignal(false);
-  const [report, setReport] = createSignal<ApplyReport | null>(null);
   const [error, setError] = createSignal<string | null>(null);
-  const applyLog = useApplyLog();
+  const reconciling = () => {
+    const job = jobs.current();
+    return (
+      job?.status === "running" &&
+      job.kind === "applyPackages" &&
+      job.label === `Reconcile ${currentBackend()?.label}`
+    );
+  };
 
   const backendChanges = () => {
     const b = currentBackend();
@@ -127,17 +120,11 @@ export function PackagesView(props: {
   const reconcile = async () => {
     const b = currentBackend();
     if (!b) return;
-    setApplying(true);
     setError(null);
-    setReport(null);
-    applyLog.begin(b.label);
     try {
-      setReport(await props.onReconcile(b.id, applyLog.onEvent));
+      await jobs.start({ type: "applyPackages", backend: b.id });
     } catch (e) {
-      applyLog.push({ kind: "error", text: errorMessage(e) });
       setError(errorMessage(e));
-    } finally {
-      setApplying(false);
     }
   };
 
@@ -154,27 +141,14 @@ export function PackagesView(props: {
     },
   );
   const [pendingUpkeep, setPendingUpkeep] = createSignal<MaintenanceInfo | null>(null);
-  const [upkeepRunning, setUpkeepRunning] = createSignal(false);
-  const [upkeepResult, setUpkeepResult] = createSignal<string | null>(null);
 
   const runUpkeep = async (info: MaintenanceInfo) => {
     setPendingUpkeep(null);
-    setUpkeepRunning(true);
     setError(null);
-    setReport(null);
-    setUpkeepResult(null);
-    applyLog.begin(info.label);
     try {
-      const outcome = await api.runMaintenance(info.action, applyLog.onEvent);
-      setUpkeepResult(
-        outcome === "reported" ? `${info.label} reported findings.` : `${info.label} finished.`,
-      );
-      props.onRefresh();
+      await jobs.start({ type: "maintenance", action: info.action });
     } catch (e) {
-      applyLog.push({ kind: "error", text: errorMessage(e) });
       setError(errorMessage(e));
-    } finally {
-      setUpkeepRunning(false);
     }
   };
 
@@ -213,51 +187,14 @@ export function PackagesView(props: {
           <RotateCw class={cn(props.loading && "animate-spin")} />
         </Button>
         <Show when={backendChanges() > 0}>
-          <Button size="sm" onClick={reconcile} disabled={applying()}>
-            {applying() ? "Reconciling…" : `Reconcile ${currentBackend()?.label}`}
+          <Button size="sm" onClick={reconcile} disabled={jobs.running()}>
+            {reconciling() ? "Reconciling…" : `Reconcile ${currentBackend()?.label}`}
           </Button>
         </Show>
       </PageHeader>
-      <Show when={applying() || upkeepRunning()}>
-        <ApplyProgressBar
-          title={upkeepRunning() ? "Maintaining" : "Reconciling"}
-          progress={applyLog.progress()}
-          onShowLog={() => applyLog.setOpen(true)}
-        />
-      </Show>
-      <Show when={upkeepResult()}>
-        <Banner
-          tone="success"
-          actions={
-            <>
-              <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
-                Log
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => setUpkeepResult(null)}>
-                Dismiss
-              </Button>
-            </>
-          }
-        >
-          {upkeepResult()}
-        </Banner>
-      </Show>
-      <Show when={report()}>
-        {(r) => (
-          <ApplyResultBanner
-            report={r()}
-            onShowLog={() => applyLog.setOpen(true)}
-            onDismiss={() => setReport(null)}
-          />
-        )}
-      </Show>
       <Show when={error()}>
         {(message) => (
-          <ApplyErrorBanner
-            message={message()}
-            onShowLog={() => applyLog.setOpen(true)}
-            onDismiss={() => setError(null)}
-          />
+          <ApplyErrorBanner message={message()} onDismiss={() => setError(null)} />
         )}
       </Show>
       <Show
@@ -296,7 +233,7 @@ export function PackagesView(props: {
                     size="sm"
                     variant="outline"
                     title={m.description}
-                    disabled={applying() || upkeepRunning()}
+                    disabled={jobs.running()}
                     onClick={() => setPendingUpkeep(m)}
                   >
                     {m.label}
@@ -363,12 +300,6 @@ export function PackagesView(props: {
           const info = pendingUpkeep();
           if (info) void runUpkeep(info);
         }}
-      />
-      <ApplyLogDialog
-        open={applyLog.open()}
-        title={`${applyLog.progress()?.label ?? currentBackend()?.label ?? "Packages"} log`}
-        lines={applyLog.log()}
-        onClose={() => applyLog.setOpen(false)}
       />
     </div>
   );

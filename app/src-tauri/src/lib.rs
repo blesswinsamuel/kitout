@@ -165,6 +165,13 @@ async fn jobs_current(state: tauri::State<'_, WebState>) -> CmdResult<Option<Job
     blocking(move || Ok(jobs.current())).await
 }
 
+/// The running job, or else the last one; lets a reopened UI show it.
+#[tauri::command]
+async fn jobs_latest(state: tauri::State<'_, WebState>) -> CmdResult<Option<JobSnapshot>> {
+    let jobs = state.jobs.clone();
+    blocking(move || Ok(jobs.latest())).await
+}
+
 #[tauri::command]
 async fn jobs_get(
     id: String,
@@ -366,6 +373,7 @@ pub fn run() {
             plan,
             jobs_start,
             jobs_current,
+            jobs_latest,
             jobs_get,
             nix_status,
             agents_info,

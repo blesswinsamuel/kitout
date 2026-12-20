@@ -1,13 +1,7 @@
 import { CheckCircle2, ChevronLeft, RotateCw } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { ActionBadge, ActionIcon } from "../components/action";
-import {
-  ApplyErrorBanner,
-  ApplyLogDialog,
-  ApplyProgressBar,
-  ApplyResultBanner,
-  useApplyLog,
-} from "../components/apply-log";
+import { ApplyErrorBanner } from "../components/apply-log";
 import { DiffView } from "../components/diff-view";
 import { EmptyState, PageHeader } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -15,12 +9,11 @@ import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import {
   errorMessage,
   type Action,
-  type ApplyEvent,
-  type ApplyReport,
   type Mode,
   type Plan,
   type Resolution,
 } from "../lib/api";
+import { jobs } from "../lib/jobs";
 import { cn } from "../lib/utils";
 
 const order: Action[] = ["conflict", "create", "update", "remove", "blocked"];
@@ -113,17 +106,14 @@ export function ChangesView(props: {
   plan: Plan | undefined;
   loading: boolean;
   onRefresh: () => void;
-  onApply: (
-    r: Record<string, Resolution>,
-    onEvent: (event: ApplyEvent) => void,
-  ) => Promise<ApplyReport | undefined>;
 }) {
   const [selected, setSelected] = createSignal<string | null>(null);
   const [resolutions, setResolutions] = createSignal<Record<string, Resolution>>({});
-  const [applying, setApplying] = createSignal(false);
-  const [report, setReport] = createSignal<ApplyReport | null>(null);
   const [error, setError] = createSignal<string | null>(null);
-  const applyLog = useApplyLog();
+  const applying = () => {
+    const job = jobs.current();
+    return job?.status === "running" && job.kind === "apply";
+  };
 
   const pending = createMemo(() =>
     changesOf(props.plan)
@@ -147,22 +137,15 @@ export function ChangesView(props: {
   });
 
   const apply = async () => {
-    setApplying(true);
     setError(null);
-    setReport(null);
-    applyLog.begin("changes");
     try {
-      const r = await props.onApply(resolutions(), applyLog.onEvent);
-      if (r) {
-        setReport(r);
+      const done = await jobs.start({ type: "apply", resolutions: resolutions() });
+      if (done.status === "succeeded") {
         setResolutions({});
         setSelected(null);
       }
     } catch (e) {
-      applyLog.push({ kind: "error", text: errorMessage(e) });
       setError(errorMessage(e));
-    } finally {
-      setApplying(false);
     }
   };
 
@@ -172,36 +155,14 @@ export function ChangesView(props: {
         <Button variant="ghost" size="icon" title="Refresh" onClick={props.onRefresh} disabled={props.loading}>
           <RotateCw class={cn(props.loading && "animate-spin")} />
         </Button>
-        <Button onClick={apply} disabled={applying() || applyCount() === 0}>
+        <Button onClick={apply} disabled={applying() || jobs.running() || applyCount() === 0}>
           {applying() ? "Applying…" : `Apply ${applyCount()} change${applyCount() === 1 ? "" : "s"}`}
         </Button>
       </PageHeader>
 
-      <Show when={applying()}>
-        <ApplyProgressBar
-          title="Applying"
-          progress={applyLog.progress()}
-          onShowLog={() => applyLog.setOpen(true)}
-        />
-      </Show>
-
-      <Show when={report()}>
-        {(r) => (
-          <ApplyResultBanner
-            report={r()}
-            onShowLog={() => applyLog.setOpen(true)}
-            onDismiss={() => setReport(null)}
-          />
-        )}
-      </Show>
-
       <Show when={error()}>
         {(message) => (
-          <ApplyErrorBanner
-            message={message()}
-            onShowLog={() => applyLog.setOpen(true)}
-            onDismiss={() => setError(null)}
-          />
+          <ApplyErrorBanner message={message()} onDismiss={() => setError(null)} />
         )}
       </Show>
 
@@ -362,12 +323,6 @@ export function ChangesView(props: {
           </div>
         </div>
       </Show>
-      <ApplyLogDialog
-        open={applyLog.open()}
-        title="Apply log"
-        lines={applyLog.log()}
-        onClose={() => applyLog.setOpen(false)}
-      />
     </div>
   );
 }

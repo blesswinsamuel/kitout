@@ -234,11 +234,12 @@ fn api(request: Request, path: &str, state: &State) {
         "maintenance" => with_body::<BackendArgs, _>(request, |args| {
             Ok(json!(engine()?.maintenance(args.backend)))
         }),
-        "jobs_start" => with_body::<JobRequest, _>(request, |job_request| {
+        "jobs_start" => with_body::<JobStartArgs, _>(request, |args| {
             let ctx = KitoutContext::discover(None, None)?;
-            state.jobs.start(ctx, job_request)
+            state.jobs.start(ctx, args.request)
         }),
         "jobs_current" => reply(request, Ok(state.jobs.current())),
+        "jobs_latest" => reply(request, Ok(state.jobs.latest())),
         "jobs_get" => {
             with_body::<JobGetArgs, _>(request, |args| state.jobs.snapshot(&args.id, args.after))
         }
@@ -384,6 +385,11 @@ struct MachineArgs {
 #[derive(Deserialize)]
 struct BackendArgs {
     backend: PackageBackend,
+}
+
+#[derive(Deserialize)]
+struct JobStartArgs {
+    request: JobRequest,
 }
 
 #[derive(Deserialize)]

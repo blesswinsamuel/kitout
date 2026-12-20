@@ -405,6 +405,26 @@ impl Jobs {
         Some(snapshot_of(running, None))
     }
 
+    /// The most recent job: the one running now, or else the last one that
+    /// ran. Lets a reopened UI show the job that was interrupted or finished
+    /// while it was away.
+    pub fn latest(&self) -> Option<JobSnapshot> {
+        let dir = self.jobs_dir();
+        let mut entries = self.lock();
+        let id = entries
+            .values()
+            .max_by(|a, b| {
+                (a.record.status == JobStatus::Running)
+                    .cmp(&(b.record.status == JobStatus::Running))
+                    .then_with(|| a.record.started_at.cmp(&b.record.started_at))
+                    .then_with(|| a.record.id.cmp(&b.record.id))
+            })
+            .map(|e| e.record.id.clone())?;
+        let entry = entries.get_mut(&id)?;
+        entry.load_events(&dir);
+        Some(snapshot_of(entry, None))
+    }
+
     /// A job's state and the events after `after` (or its most recent events
     /// when `after` is `None`).
     pub fn snapshot(&self, id: &str, after: Option<u64>) -> Result<JobSnapshot> {
@@ -833,6 +853,10 @@ mod tests {
 
         let reloaded = Jobs::new(&ctx.state_dir).unwrap();
         assert!(reloaded.current().is_none());
+        let latest = reloaded.latest().unwrap();
+        assert_eq!(latest.id, started.id);
+        assert_eq!(latest.status, JobStatus::Succeeded);
+        assert!(!latest.events.is_empty());
         let snapshot = reloaded.snapshot(&started.id, None).unwrap();
         assert_eq!(snapshot.status, JobStatus::Succeeded);
         assert_eq!(snapshot.result, done.result);
@@ -873,6 +897,10 @@ mod tests {
 
         let jobs = Jobs::new(&ctx.state_dir).unwrap();
         assert!(jobs.current().is_none());
+        let latest = jobs.latest().unwrap();
+        assert_eq!(latest.id, record.id);
+        assert_eq!(latest.status, JobStatus::Interrupted);
+        assert_eq!(latest.events.len(), 1);
         let snapshot = jobs.snapshot(&record.id, None).unwrap();
         assert_eq!(snapshot.status, JobStatus::Interrupted);
         assert_eq!(snapshot.events.len(), 1);
