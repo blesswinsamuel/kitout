@@ -55,6 +55,7 @@ struct Entry<'a> {
     provider: &'a Provider,
     display: String,
     model: Option<&'a str>,
+    aliases: &'a BTreeMap<String, String>,
 }
 
 /// Plans the config edits for `harness` using every provider configured in
@@ -102,6 +103,7 @@ pub fn plan(
             provider,
             display: provider.name.clone().unwrap_or_else(|| id.clone()),
             model: configured.model.as_deref(),
+            aliases: &configured.aliases,
         });
     }
     let default = match settings.default.as_deref() {
@@ -192,6 +194,11 @@ fn claude_code(entry: &Entry) -> Vec<MergeOp> {
     }
     if let Some(model) = entry.model {
         ops.push(text(&["model"], model));
+    }
+    for (alias, env) in crate::agents::CLAUDE_CODE_MODEL_ALIASES {
+        if let Some(model) = entry.aliases.get(*alias) {
+            ops.push(text(&["env", env], model.clone()));
+        }
     }
     ops
 }
@@ -492,7 +499,11 @@ fn existing_claude_code(home: &Path, state: &State) -> Vec<ExistingProvider> {
     };
     let base_url = string_at(&cfg.doc, &["env", "ANTHROPIC_BASE_URL"]);
     let model = string_at(&cfg.doc, &["model"]);
-    if base_url.is_none() && model.is_none() {
+    let aliases: Vec<String> = crate::agents::CLAUDE_CODE_MODEL_ALIASES
+        .iter()
+        .filter_map(|(_, env)| string_at(&cfg.doc, &["env", env]))
+        .collect();
+    if base_url.is_none() && model.is_none() && aliases.is_empty() {
         return Vec::new();
     }
     let mut builder = ExistingBuilder {
@@ -501,11 +512,18 @@ fn existing_claude_code(home: &Path, state: &State) -> Vec<ExistingProvider> {
         ..ExistingBuilder::default()
     };
     add_model(&mut builder.models, model);
-    builder.record_state(cfg.state_for(&[
+    for alias in aliases {
+        add_model(&mut builder.models, Some(alias));
+    }
+    let mut prefixes = vec![
         p(&["env", "ANTHROPIC_BASE_URL"]),
         p(&["env", "ANTHROPIC_AUTH_TOKEN"]),
         p(&["model"]),
-    ]));
+    ];
+    for (_, env) in crate::agents::CLAUDE_CODE_MODEL_ALIASES {
+        prefixes.push(p(&["env", env]));
+    }
+    builder.record_state(cfg.state_for(&prefixes));
     vec![builder.finish("custom".into())]
 }
 
@@ -779,6 +797,7 @@ mod tests {
                         (*id).to_string(),
                         crate::config::HarnessProvider {
                             model: model.map(str::to_string),
+                            ..Default::default()
                         },
                     )
                 })
@@ -816,6 +835,41 @@ mod tests {
                 (p(&["model"]), MergeValue::Literal(json!("claude-sonnet"))),
             ]
         );
+    }
+
+    #[test]
+    fn claude_code_sets_alias_env_vars() {
+        let home = Path::new("/home/u");
+        let mut settings = harness(&[("acme", Some("deepseek-chat"))], None);
+        let configured = settings.providers.get_mut("acme").unwrap();
+        configured
+            .aliases
+            .insert("opus".into(), "deepseek-reasoner".into());
+        configured
+            .aliases
+            .insert("haiku".into(), "deepseek-chat".into());
+        let files = plan(
+            "claude-code",
+            &settings,
+            &providers(ProviderApi::Anthropic),
+            home,
+            &home.join(".config"),
+        )
+        .unwrap();
+        let ops = ops(&files[0]);
+        assert!(ops.contains(&(
+            p(&["env", "ANTHROPIC_DEFAULT_OPUS_MODEL"]),
+            MergeValue::Literal(json!("deepseek-reasoner"))
+        )));
+        assert!(ops.contains(&(
+            p(&["env", "ANTHROPIC_DEFAULT_HAIKU_MODEL"]),
+            MergeValue::Literal(json!("deepseek-chat"))
+        )));
+        assert!(!ops.iter().any(|(path, _)| {
+            path == &p(&["env", "ANTHROPIC_DEFAULT_SONNET_MODEL"])
+                || path == &p(&["env", "CLAUDE_CODE_SUBAGENT_MODEL"])
+        }));
+        assert!(ops.contains(&(p(&["model"]), MergeValue::Literal(json!("deepseek-chat")))));
     }
 
     #[test]
@@ -1258,6 +1312,55 @@ model = "other-model"
         assert_eq!(hermes.len(), 1);
         assert_eq!(hermes[0].base_url.as_deref(), Some("https://hermes.test"));
         assert_eq!(hermes[0].models, ["hm"]);
+    }
+
+    #[test]
+    fn existing_claude_code_reads_alias_models_and_tracks_drift() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let config_home = home.join(".config");
+        let path = home.join(".claude/settings.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = r#"{
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://claude.test",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "opus-model"
+  },
+  "model": "claude-x"
+}"#;
+        std::fs::write(&path, text).unwrap();
+
+        let unmanaged = existing("claude-code", home, &config_home, &State::default());
+        assert_eq!(unmanaged.len(), 1);
+        assert_eq!(unmanaged[0].models, ["claude-x", "opus-model"]);
+        assert_eq!(unmanaged[0].state, HarnessEntryState::Unmanaged);
+
+        let doc = merge::parse_doc(text, MergeFormat::Jsonc).unwrap();
+        let mut keys = BTreeMap::new();
+        for path in [
+            p(&["env", "ANTHROPIC_BASE_URL"]),
+            p(&["env", "ANTHROPIC_DEFAULT_OPUS_MODEL"]),
+            p(&["model"]),
+        ] {
+            let value = merge::get_path(&doc, &path).unwrap();
+            keys.insert(merge::path_key(&path), merge::value_hash(&value));
+        }
+        let state = State {
+            files: BTreeMap::from([(
+                home.join(".claude/settings.json"),
+                StateEntry::Merged {
+                    format: MergeFormat::Jsonc,
+                    keys,
+                    created: false,
+                },
+            )]),
+        };
+        let managed = existing("claude-code", home, &config_home, &state);
+        assert_eq!(managed[0].state, HarnessEntryState::Managed);
+
+        std::fs::write(&path, text.replace("opus-model", "changed-model")).unwrap();
+        let drifted = existing("claude-code", home, &config_home, &state);
+        assert_eq!(drifted[0].state, HarnessEntryState::Conflict);
     }
 
     #[test]

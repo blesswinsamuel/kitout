@@ -93,13 +93,23 @@ export function OverviewTab() {
                             <For each={sortedProviderIds(h.providers)}>
                               {(pid) => {
                                 const isDefault = () => isDefaultFor(h.providers, h.default, pid);
+                                const provider = () => h.providers[pid];
+                                const title = () =>
+                                  [
+                                    isDefault() ? "Default provider" : null,
+                                    ...Object.entries(provider()?.aliases ?? {}).map(
+                                      ([alias, model]) => `${alias}: ${model}`,
+                                    ),
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ") || undefined;
                                 return (
                                   <ToneBadge
                                     tone={isDefault() ? "success" : "neutral"}
-                                    title={isDefault() ? "Default provider" : undefined}
+                                    title={title()}
                                   >
                                     {a.providerLabel(pid)}
-                                    {h.providers[pid]?.model ? ` · ${h.providers[pid].model}` : ""}
+                                    {provider()?.model ? ` · ${provider()?.model}` : ""}
                                     {isDefault() ? " · default" : ""}
                                   </ToneBadge>
                                 );

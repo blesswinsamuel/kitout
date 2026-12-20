@@ -237,6 +237,19 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
       return { ...h, providers };
     });
 
+  const setHarnessAlias = (id: string, providerId: string, alias: string, value: string) =>
+    setHarness(id, (h) => {
+      const providers = { ...(h.providers ?? {}) };
+      const entry = { ...(providers[providerId] ?? {}) };
+      const aliases = { ...(entry.aliases ?? {}) };
+      if (value.trim()) aliases[alias] = value;
+      else delete aliases[alias];
+      if (Object.keys(aliases).length > 0) entry.aliases = aliases;
+      else delete entry.aliases;
+      providers[providerId] = entry;
+      return { ...h, providers };
+    });
+
   const setHarnessDefault = (id: string, providerId: string) =>
     setHarness(id, (h) => (h.providers?.[providerId] ? { ...h, default: providerId } : h));
 
@@ -554,6 +567,7 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     addHarnessProvider,
     removeHarnessProvider,
     setHarnessModel,
+    setHarnessAlias,
     setHarnessDefault,
     harnessProviderIds,
     removeHarness,

@@ -1,6 +1,8 @@
 import { Plus, Trash2 } from "lucide-solid";
 import { For, Show } from "solid-js";
 import type { CatalogModel } from "../../lib/api";
+import { CLAUDE_CODE_ALIASES } from "../../lib/agents";
+import { cn } from "../../lib/utils";
 import { OptionSelect } from "../option-select";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -25,8 +27,12 @@ import { useAgents } from "./state";
 function ModelCombobox(props: {
   harnessId: string;
   providerId: string;
+  field: string;
   value: string;
   models: CatalogModel[];
+  placeholder?: string;
+  title?: string;
+  inputClass?: string;
   onChange: (value: string) => void;
 }) {
   const selected = () => props.models.find((model) => model.id === props.value);
@@ -52,13 +58,14 @@ function ModelCombobox(props: {
       <ComboboxValueSync value={props.value} />
       <ComboboxInput
         placeholder={
-          props.models.length > 0
-            ? `Default model (${props.models.length} available)`
-            : "Default model (optional)"
+          props.placeholder ??
+          (props.models.length > 0
+            ? `Model (${props.models.length} available)`
+            : "Model (optional)")
         }
-        aria-label={`${props.harnessId} ${props.providerId} default model`}
-        title="Default model used when this provider is the harness's default"
-        class="min-w-36 flex-1 font-mono sm:max-w-72"
+        aria-label={`${props.harnessId} ${props.providerId} ${props.field}`}
+        title={props.title}
+        class={cn("min-w-36 flex-1 font-mono sm:max-w-72", props.inputClass)}
       />
       <ComboboxContent />
     </Combobox>
@@ -290,8 +297,15 @@ export function HarnessesTab() {
                                   <ModelCombobox
                                     harnessId={id()}
                                     providerId={pid}
+                                    field="default model"
                                     value={settings()?.providers?.[pid]?.model ?? ""}
                                     models={a.modelsFor(pid)}
+                                    placeholder={
+                                      a.modelsFor(pid).length > 0
+                                        ? `Default model (${a.modelsFor(pid).length} available)`
+                                        : "Default model (optional)"
+                                    }
+                                    title="Default model used when this provider is the harness's default"
                                     onChange={(value) => a.setHarnessModel(id(), pid, value)}
                                   />
                                   <Button
@@ -302,6 +316,34 @@ export function HarnessesTab() {
                                   >
                                     <Trash2 />
                                   </Button>
+                                  <Show when={id() === "claude-code"}>
+                                    <div class="grid w-full gap-2 border-t pt-2 sm:grid-cols-2 sm:pl-6">
+                                      <For each={CLAUDE_CODE_ALIASES}>
+                                        {(alias) => (
+                                          <div class="flex items-center gap-1.5">
+                                            <span class="w-14 shrink-0 text-xs text-muted-foreground">
+                                              {alias.label}
+                                            </span>
+                                            <ModelCombobox
+                                              harnessId={id()}
+                                              providerId={pid}
+                                              field={`${alias.key} alias model`}
+                                              value={
+                                                settings()?.providers?.[pid]?.aliases?.[alias.key] ??
+                                                ""
+                                              }
+                                              models={a.modelsFor(pid)}
+                                              title={`${alias.env}: model used for the ${alias.label} alias`}
+                                              inputClass="min-w-0 sm:max-w-none"
+                                              onChange={(value) =>
+                                                a.setHarnessAlias(id(), pid, alias.key, value)
+                                              }
+                                            />
+                                          </div>
+                                        )}
+                                      </For>
+                                    </div>
+                                  </Show>
                                 </div>
                               )}
                             </For>

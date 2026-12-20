@@ -742,7 +742,18 @@ fn print_agents(info: &kitout_core::agents::AgentsInfo) {
                 } else {
                     " "
                 };
-                println!("    {marker} {provider_id}  model: {model}");
+                let aliases = configured
+                    .aliases
+                    .iter()
+                    .map(|(alias, model)| format!("{alias}={model}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let aliases = if aliases.is_empty() {
+                    String::new()
+                } else {
+                    format!("  aliases: {aliases}")
+                };
+                println!("    {marker} {provider_id}  model: {model}{aliases}");
             }
             for entry in &harness.entries {
                 let state = match entry.state {

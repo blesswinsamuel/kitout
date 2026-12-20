@@ -38,6 +38,15 @@ const CLAUDE_APIS: &[ProviderApi] = &[Anthropic];
 const CODEX_APIS: &[ProviderApi] = &[OpenAi, OpenAiResponses];
 const HERMES_APIS: &[ProviderApi] = &[OpenAi, OpenAiResponses, Anthropic];
 
+/// Claude Code model alias slots: config key → env var in
+/// `~/.claude/settings.json`.
+pub const CLAUDE_CODE_MODEL_ALIASES: &[(&str, &str)] = &[
+    ("opus", "ANTHROPIC_DEFAULT_OPUS_MODEL"),
+    ("sonnet", "ANTHROPIC_DEFAULT_SONNET_MODEL"),
+    ("haiku", "ANTHROPIC_DEFAULT_HAIKU_MODEL"),
+    ("subagent", "CLAUDE_CODE_SUBAGENT_MODEL"),
+];
+
 /// Built-in harnesses with their skills directory and provider config.
 pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
     HarnessSpec {
@@ -194,6 +203,9 @@ pub fn merge(into: &mut Agents, from: &Agents) {
             let target = entry.providers.entry(provider.clone()).or_default();
             if configured.model.is_some() {
                 target.model = configured.model.clone();
+            }
+            for (alias, model) in &configured.aliases {
+                target.aliases.insert(alias.clone(), model.clone());
             }
         }
         if settings.default.is_some() {
@@ -559,6 +571,18 @@ mod tests {
                     "claude-code".to_string(),
                     Harness {
                         skills_dir: Some("~/one".into()),
+                        providers: [(
+                            "acme".to_string(),
+                            HarnessProvider {
+                                model: None,
+                                aliases: [
+                                    ("opus".to_string(), "old-opus".to_string()),
+                                    ("sonnet".to_string(), "old-sonnet".to_string()),
+                                ]
+                                .into(),
+                            },
+                        )]
+                        .into(),
                         ..Harness::default()
                     },
                 )]
@@ -591,6 +615,7 @@ mod tests {
                                 "acme".to_string(),
                                 HarnessProvider {
                                     model: Some("m".into()),
+                                    aliases: [("opus".to_string(), "new-opus".to_string())].into(),
                                 },
                             )]
                             .into(),
@@ -632,6 +657,9 @@ mod tests {
                 .as_deref(),
             Some("m")
         );
+        let aliases = &into.harnesses["claude-code"].providers["acme"].aliases;
+        assert_eq!(aliases["opus"], "new-opus");
+        assert_eq!(aliases["sonnet"], "old-sonnet");
         assert!(into.harnesses.contains_key("codex"));
         assert_eq!(into.providers["acme"].base_url, "https://b.test");
         assert_eq!(into.providers["acme"].api, ProviderApi::Anthropic);
@@ -657,6 +685,7 @@ mod tests {
                             "acme".to_string(),
                             HarnessProvider {
                                 model: Some("m".into()),
+                                ..Default::default()
                             },
                         )]
                         .into(),

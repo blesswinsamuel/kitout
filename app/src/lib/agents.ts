@@ -24,6 +24,13 @@ export const entryMeta: Record<HarnessEntryState, { label: string; tone: Tone }>
   unmanaged: { label: "Unmanaged", tone: "warning" },
 };
 
+export const CLAUDE_CODE_ALIASES = [
+  { key: "opus", label: "Opus", env: "ANTHROPIC_DEFAULT_OPUS_MODEL" },
+  { key: "sonnet", label: "Sonnet", env: "ANTHROPIC_DEFAULT_SONNET_MODEL" },
+  { key: "haiku", label: "Haiku", env: "ANTHROPIC_DEFAULT_HAIKU_MODEL" },
+  { key: "subagent", label: "Subagent", env: "CLAUDE_CODE_SUBAGENT_MODEL" },
+] as const;
+
 export type TabId = "overview" | "harnesses" | "providers" | "skills";
 
 export const tabIds: TabId[] = ["overview", "harnesses", "providers", "skills"];
@@ -61,6 +68,12 @@ export function cleanAgents(agents: Agents): Agents {
       const entry: HarnessProvider = {};
       const model = ps.model?.trim();
       if (model) entry.model = model;
+      const aliases: Record<string, string> = {};
+      for (const [alias, value] of Object.entries(ps.aliases ?? {})) {
+        const trimmed = value?.trim();
+        if (trimmed) aliases[alias] = trimmed;
+      }
+      if (Object.keys(aliases).length > 0) entry.aliases = aliases;
       configured[name] = entry;
     }
     if (Object.keys(configured).length > 0) {

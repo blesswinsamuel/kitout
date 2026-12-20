@@ -100,6 +100,11 @@ pub struct HarnessProvider {
     /// Model name written to the harness config; optional per provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Harness model alias → model id. Only Claude Code defines aliases
+    /// (`opus`, `sonnet`, `haiku`, `subagent`); see
+    /// [`crate::agents::CLAUDE_CODE_MODEL_ALIASES`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub aliases: BTreeMap<String, String>,
 }
 
 /// Wire protocol a provider speaks.
@@ -484,6 +489,31 @@ fn validate_agents(profile: &str, agents: &Agents) -> Result<()> {
                     "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: model must not be empty"
                 );
             }
+            if !configured.aliases.is_empty() && harness != "claude-code" {
+                bail!(
+                    "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: model aliases are only supported for claude-code"
+                );
+            }
+            for (alias, model) in &configured.aliases {
+                if !crate::agents::CLAUDE_CODE_MODEL_ALIASES
+                    .iter()
+                    .any(|(key, _)| key == alias)
+                {
+                    let known: Vec<_> = crate::agents::CLAUDE_CODE_MODEL_ALIASES
+                        .iter()
+                        .map(|(key, _)| *key)
+                        .collect();
+                    bail!(
+                        "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: unknown model alias {alias:?} (known: {})",
+                        known.join(", ")
+                    );
+                }
+                if model.trim().is_empty() {
+                    bail!(
+                        "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}.aliases.{alias}: model must not be empty"
+                    );
+                }
+            }
         }
         if let Some(default) = &settings.default
             && !settings.providers.contains_key(default)
@@ -637,6 +667,33 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn claude_code_model_aliases_are_validated() {
+        let body = |harness: &str, fields: &str| {
+            format!(
+                "agents: {{ providers: {{ p: {{ api: anthropic, baseUrl: https://api.example.com }} }}, harnesses: {{ {harness}: {{ providers: {{ p: {{ {fields} }} }} }} }} }}"
+            )
+        };
+        let ok = with_profile(&body(
+            "claude-code",
+            "model: deepseek-chat, aliases: { opus: deepseek-reasoner, haiku: deepseek-chat }",
+        ))
+        .unwrap();
+        let aliases = &ok.profiles["p"].agents.harnesses["claude-code"].providers["p"].aliases;
+        assert_eq!(aliases["opus"], "deepseek-reasoner");
+        assert_eq!(aliases["haiku"], "deepseek-chat");
+
+        let unknown = error(&body("claude-code", "aliases: { fast: deepseek-chat }"));
+        assert!(unknown.contains("unknown model alias"), "{unknown}");
+        let empty = error(&body("claude-code", "aliases: { opus: \"  \" }"));
+        assert!(
+            empty.contains("aliases.opus: model must not be empty"),
+            "{empty}"
+        );
+        let other = error(&body("codex", "aliases: { opus: deepseek-chat }"));
+        assert!(other.contains("only supported for claude-code"), "{other}");
     }
 
     #[test]

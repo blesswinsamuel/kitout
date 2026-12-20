@@ -131,7 +131,12 @@ left alone; an entry where the repo wants a skill is a conflict.
 optional `name` and `apiKey`), merged by id across the host's profiles. A
 harness configures one or more of them under `harnesses.<id>.providers`,
 each entry with an optional default `model` (used when that provider is the
-harness's default), and marks the active one with
+harness's default) and optional `aliases` mapping harness model slots to
+model ids. Claude Code defines four aliases, written as env vars in
+`~/.claude/settings.json`: `opus` (`ANTHROPIC_DEFAULT_OPUS_MODEL`), `sonnet`
+(`ANTHROPIC_DEFAULT_SONNET_MODEL`), `haiku` (`ANTHROPIC_DEFAULT_HAIKU_MODEL`)
+and `subagent` (`CLAUDE_CODE_SUBAGENT_MODEL`); other harnesses reject
+aliases. The harness marks the active provider with
 `harnesses.<id>.default` (a sole configured provider is the default
 without it; with several and no default, only the endpoints and profiles are
 written and nothing is selected at the top level). Multi-provider harnesses
@@ -354,7 +359,9 @@ profiles:
       harnesses:
         claude-code:
           providers:
-            anthropic: { model: claude-opus-5-5 }
+            anthropic:
+              model: claude-opus-5-5
+              aliases: { sonnet: claude-sonnet-5-5, haiku: claude-haiku-5-5 }
           default: anthropic
         codex: { skillsDir: ~/.codex/skills }   # overrides the built-in default
         opencode:

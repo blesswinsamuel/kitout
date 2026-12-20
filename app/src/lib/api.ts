@@ -165,6 +165,8 @@ export interface ModelsCatalog {
 export interface HarnessProvider {
   /** Model name written to the harness config; optional. */
   model?: string;
+  /** Harness model alias → model id (Claude Code: opus, sonnet, haiku, subagent). */
+  aliases?: Record<string, string>;
 }
 
 export interface Harness {
