@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { Loader2 } from "lucide-solid";
-import { Dialog } from "./ui/dialog";
-import { cn } from "../lib/cn";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { cn } from "../lib/utils";
 import type { ApplyEvent } from "../lib/api";
 
 const LOG_LIMIT = 2000;
@@ -68,13 +68,17 @@ export function ApplyProgressBar(props: {
   title: string;
   progress: Progress | null;
   onShowLog: () => void;
+  class?: string;
 }) {
   return (
     <Show when={props.progress}>
       {(p) => (
         <button
           type="button"
-          class="flex w-full items-center gap-2 border-b bg-accent/40 px-4 py-2 text-left text-xs hover:bg-accent/70"
+          class={cn(
+            "flex w-full items-center gap-2 border-b bg-accent/40 px-4 py-2 text-left text-xs hover:bg-accent/70",
+            props.class,
+          )}
           onClick={props.onShowLog}
         >
           <Loader2 class="size-3.5 shrink-0 animate-spin text-muted-foreground" />
@@ -116,32 +120,42 @@ export function ApplyLogDialog(props: {
   });
 
   return (
-    <Dialog open={props.open} title={props.title} onClose={props.onClose}>
-      <div
-        ref={(el) => (box = el)}
-        class="selectable max-h-[60vh] overflow-auto bg-muted/40 px-4 py-3 font-mono text-[11px] leading-5"
-      >
-        <Show
-          when={props.lines.length > 0}
-          fallback={<div class="text-muted-foreground">No output yet.</div>}
+    <Dialog
+      open={props.open}
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
+      }}
+    >
+      <DialogContent class="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{props.title}</DialogTitle>
+        </DialogHeader>
+        <div
+          ref={(el) => (box = el)}
+          class="selectable max-h-[60vh] overflow-auto rounded-md bg-muted/40 px-3 py-2 font-mono text-[11px] leading-5"
         >
-          <For each={props.lines}>
-            {(line) => (
-              <div
-                class={cn(
-                  "whitespace-pre-wrap break-words",
-                  line.kind === "stage" &&
-                    "mt-3 border-b pb-1 font-sans text-[11px] font-medium uppercase tracking-wide text-muted-foreground first:mt-0",
-                  line.kind === "command" && "mt-2 font-medium text-foreground first:mt-0",
-                  line.kind === "error" && "text-danger",
-                )}
-              >
-                {line.kind === "command" ? `$ ${line.text}` : line.text}
-              </div>
-            )}
-          </For>
-        </Show>
-      </div>
+          <Show
+            when={props.lines.length > 0}
+            fallback={<div class="text-muted-foreground">No output yet.</div>}
+          >
+            <For each={props.lines}>
+              {(line) => (
+                <div
+                  class={cn(
+                    "whitespace-pre-wrap break-words",
+                    line.kind === "stage" &&
+                      "mt-3 border-b pb-1 font-sans text-[11px] font-medium uppercase tracking-wide text-muted-foreground first:mt-0",
+                    line.kind === "command" && "mt-2 font-medium text-foreground first:mt-0",
+                    line.kind === "error" && "text-destructive",
+                  )}
+                >
+                  {line.kind === "command" ? `$ ${line.text}` : line.text}
+                </div>
+              )}
+            </For>
+          </Show>
+        </div>
+      </DialogContent>
     </Dialog>
   );
 }

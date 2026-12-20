@@ -10,7 +10,7 @@ import {
   Snowflake,
 } from "lucide-solid";
 import { createSignal, For, Show, type JSX } from "solid-js";
-import { cn } from "../lib/cn";
+import { cn } from "../lib/utils";
 
 /**
  * Below `md` the sidebar is covered by the content, so it slides in as a

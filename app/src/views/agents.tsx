@@ -12,11 +12,31 @@ import {
   type JSX,
 } from "solid-js";
 import { PageHeader } from "../components/page";
+import { Banner } from "../components/banner";
+import { OptionSelect } from "../components/option-select";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Card, CardHeader } from "../components/ui/card";
-import { Dialog } from "../components/ui/dialog";
-import { Tabs } from "../components/ui/tabs";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "../components/ui/card";
+import { Checkbox } from "../components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
+import { Input } from "../components/ui/input";
+import { RadioGroup, RadioGroupItem } from "../components/ui/radio-group";
+import { Switch as ToggleSwitch } from "../components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import {
   api,
   errorMessage,
@@ -31,7 +51,7 @@ import {
   type SkillUpdateStatus,
   type Skills,
 } from "../lib/api";
-import { cn } from "../lib/cn";
+import { cn } from "../lib/utils";
 
 const DEFAULT_SOURCE = "agents/skills";
 
@@ -42,17 +62,52 @@ const PROVIDER_APIS: { value: ProviderApi; label: string }[] = [
   { value: "google", label: "Google Gemini" },
 ];
 
+type Tone = "neutral" | "success" | "warning" | "danger" | "primary" | "conflict";
+
+const toneVariants: Record<
+  Tone,
+  "secondary" | "success-light" | "warning-light" | "destructive-light" | "primary-light" | "outline"
+> = {
+  neutral: "secondary",
+  success: "success-light",
+  warning: "warning-light",
+  danger: "destructive-light",
+  primary: "primary-light",
+  conflict: "outline",
+};
+
+function ToneBadge(props: {
+  tone: Tone;
+  children: JSX.Element;
+  title?: string;
+  class?: string;
+}) {
+  return (
+    <Badge
+      variant={toneVariants[props.tone]}
+      title={props.title}
+      class={cn(
+        props.tone === "conflict" && "border-conflict/20 bg-conflict/10 text-conflict",
+        props.class,
+      )}
+    >
+      {props.children}
+    </Badge>
+  );
+}
+
+function TabsCount(props: { value: number }) {
+  return <Badge variant="secondary">{props.value}</Badge>;
+}
+
 const entryMeta: Record<
   HarnessEntryState,
-  { label: string; tone: "success" | "conflict" | "warning" }
+  { label: string; tone: Tone }
 > = {
   managed: { label: "Managed", tone: "success" },
   conflict: { label: "Conflict", tone: "conflict" },
   unmanaged: { label: "Unmanaged", tone: "warning" },
 };
-
-const inputClass =
-  "h-7 w-full rounded-md border bg-background px-2 text-[12px] outline-none placeholder:text-muted-foreground/60 focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base";
 
 type TabId = "overview" | "harnesses" | "providers" | "skills";
 
@@ -155,13 +210,13 @@ function apiLabel(api: ProviderApi): string {
 
 function Field(props: { label: string; hint?: JSX.Element; children: JSX.Element; class?: string }) {
   return (
-    <label class={cn("block space-y-1", props.class)}>
+    <div class={cn("space-y-1.5", props.class)}>
       <span class="block text-[11px] font-medium text-muted-foreground">{props.label}</span>
       {props.children}
       <Show when={props.hint}>
         <span class="block text-[11px] text-muted-foreground">{props.hint}</span>
       </Show>
-    </label>
+    </div>
   );
 }
 
@@ -172,30 +227,14 @@ function Toggle(props: {
   disabled?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={props.checked}
-      aria-label={props.label}
+    <ToggleSwitch
+      size="sm"
+      checked={props.checked}
+      onChange={props.onChange}
       disabled={props.disabled}
-      onClick={(e) => {
-        e.stopPropagation();
-        props.onChange(!props.checked);
-      }}
-      class={cn(
-        "relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50",
-        props.checked ? "border-primary bg-primary" : "border-border bg-muted",
-      )}
-    >
-      <span
-        class={cn(
-          "block size-3 rounded-full shadow-xs transition-transform",
-          props.checked
-            ? "translate-x-[16px] bg-primary-foreground"
-            : "translate-x-[2px] bg-background",
-        )}
-      />
-    </button>
+      aria-label={props.label}
+      onClick={(e) => e.stopPropagation()}
+    />
   );
 }
 
@@ -209,7 +248,7 @@ function StatCard(props: {
     <button
       type="button"
       onClick={props.onClick}
-      class="rounded-lg border bg-background px-4 py-3 text-left shadow-xs transition-colors outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-primary/40"
+      class="rounded-lg bg-card px-4 py-3 text-left text-card-foreground ring-1 ring-foreground/10 transition-colors outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div class="text-xs text-muted-foreground">{props.label}</div>
       <div class="text-2xl font-semibold tabular-nums">{props.value}</div>
@@ -679,17 +718,6 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
     }
   };
 
-  const tabs = createMemo(() => [
-    { id: "overview", label: "Overview" },
-    {
-      id: "harnesses",
-      label: "Harnesses",
-      count: enabledCount(),
-      alert: conflicts().length > 0,
-    },
-    { id: "providers", label: "Providers", count: providerIds().length },
-    { id: "skills", label: "Skills", count: allSkills().length },
-  ]);
 
   return (
     <div class="flex h-full flex-col">
@@ -697,25 +725,20 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
         <Show when={profiles().length > 1}>
           <label class="flex items-center gap-1.5">
             <span class="text-xs text-muted-foreground max-sm:hidden">Profile</span>
-            <select
-              value={profile() ?? ""}
-              onChange={(e) => selectProfile(e.currentTarget.value)}
-              aria-label="Profile"
-              class="h-6 rounded-md border bg-background px-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-8 max-sm:text-[13px]"
-            >
-              <For each={profiles()}>
-                {(p) => (
-                  <option value={p.profile}>
-                    {p.profile}
-                    {hasAgents(p.agents) ? " · configured" : ""}
-                  </option>
-                )}
-              </For>
-            </select>
+            <OptionSelect
+              size="sm"
+              value={profile()}
+              onChange={selectProfile}
+              ariaLabel="Profile"
+              options={profiles().map((p) => ({
+                value: p.profile,
+                label: `${p.profile}${hasAgents(p.agents) ? " · configured" : ""}`,
+              }))}
+            />
           </label>
         </Show>
         <Show when={dirty()}>
-          <Badge tone="warning" class="max-sm:hidden">
+          <Badge variant="warning-light" class="max-sm:hidden">
             Unsaved
           </Badge>
         </Show>
@@ -733,43 +756,47 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
       </PageHeader>
 
       <Show when={error()}>
-        <div class="flex items-center justify-between gap-4 border-b bg-danger/10 px-4 py-2 text-xs text-danger">
-          <span class="selectable">{error()}</span>
-          <Button variant="ghost" size="sm" onClick={() => setError(null)}>
-            Dismiss
-          </Button>
-        </div>
+        <Banner
+          tone="destructive"
+          actions={
+            <Button variant="ghost" size="sm" onClick={() => setError(null)}>
+              Dismiss
+            </Button>
+          }
+        >
+          {error()}
+        </Banner>
       </Show>
       <Show when={notice()}>
-        <div class="flex items-center justify-between gap-4 border-b bg-success/10 px-4 py-2 text-xs text-success">
-          <span class="selectable">{notice()}</span>
-          <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
-            Dismiss
-          </Button>
-        </div>
+        <Banner
+          tone="success"
+          actions={
+            <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
+              Dismiss
+            </Button>
+          }
+        >
+          {notice()}
+        </Banner>
       </Show>
       <Show when={info()?.blocked}>
         {(blocked) => (
-          <div class="flex items-start gap-2 border-b bg-danger/10 px-4 py-2 text-xs text-danger">
-            <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
-            <span class="selectable">{blocked()}</span>
-          </div>
+          <Banner tone="destructive" icon={<TriangleAlert />}>
+            {blocked()}
+          </Banner>
         )}
       </Show>
       <Show when={conflicts().length > 0}>
-        <div class="flex items-start gap-2 border-b bg-conflict/10 px-4 py-2 text-xs text-conflict">
-          <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
-          <span class="selectable">
-            Already on disk, not managed by loadout: {conflicts().join(", ")}. Applying will ask you
-            to overwrite, adopt or skip each one in Changes; nothing is replaced automatically.
-          </span>
-        </div>
+        <Banner tone="conflict" icon={<TriangleAlert />}>
+          Already on disk, not managed by loadout: {conflicts().join(", ")}. Applying will ask you
+          to overwrite, adopt or skip each one in Changes; nothing is replaced automatically.
+        </Banner>
       </Show>
       <Show when={info.error}>
         {(err) => (
-          <div class="p-4 text-xs text-danger">
+          <Banner tone="destructive">
             <span class="selectable font-mono">{errorMessage(err())}</span>
-          </div>
+          </Banner>
         )}
       </Show>
 
@@ -784,12 +811,30 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
             {(current) => (
               <>
                 <Tabs
-                  tabs={tabs()}
                   value={tab()}
                   onChange={(id) => {
                     if (tabIds.includes(id as TabId)) setTab(id as TabId);
                   }}
-                />
+                >
+                  <TabsList class="mx-4 mt-3 self-start">
+                    <TabsTrigger value="overview">Overview</TabsTrigger>
+                    <TabsTrigger value="harnesses">
+                      Harnesses
+                      <TabsCount value={enabledCount()} />
+                      <Show when={conflicts().length > 0}>
+                        <span class="size-1.5 rounded-full bg-destructive" title="Has conflicts" />
+                      </Show>
+                    </TabsTrigger>
+                    <TabsTrigger value="providers">
+                      Providers
+                      <TabsCount value={providerIds().length} />
+                    </TabsTrigger>
+                    <TabsTrigger value="skills">
+                      Skills
+                      <TabsCount value={allSkills().length} />
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
                 <div class="min-h-0 flex-1">
                   <Switch>
                     <Match when={tab() === "overview"}>
@@ -822,11 +867,14 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                             />
                           </div>
 
-                          <Card>
-                            <CardHeader
-                              title="On this host"
-                              description="Effective harnesses after all of this host's profiles are merged, with what is on disk."
-                            />
+                          <Card class="gap-0">
+                            <CardHeader class="border-b">
+                              <CardTitle>On this host</CardTitle>
+                              <CardDescription>
+                                Effective harnesses after all of this host's profiles are merged,
+                                with what is on disk.
+                              </CardDescription>
+                            </CardHeader>
                             <Show
                               when={data().activeHarnesses.length > 0}
                               fallback={
@@ -867,7 +915,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                   const isDefault = () =>
                                                     isDefaultFor(h.providers, h.default, pid);
                                                   return (
-                                                    <Badge
+                                                    <ToneBadge
                                                       tone={isDefault() ? "success" : "neutral"}
                                                       title={isDefault() ? "Default provider" : undefined}
                                                     >
@@ -876,7 +924,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                         ? ` · ${h.providers[pid].model}`
                                                         : ""}
                                                       {isDefault() ? " · default" : ""}
-                                                    </Badge>
+                                                    </ToneBadge>
                                                   );
                                                 }}
                                               </For>
@@ -902,9 +950,9 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                     <span class="w-40 truncate font-mono">
                                                       {entry.name}
                                                     </span>
-                                                    <Badge tone={entryMeta[entry.state].tone}>
+                                                    <ToneBadge tone={entryMeta[entry.state].tone}>
                                                       {entryMeta[entry.state].label}
-                                                    </Badge>
+                                                    </ToneBadge>
                                                     <span class="min-w-0 flex-1 truncate text-muted-foreground">
                                                       {entry.kind}
                                                     </span>
@@ -927,9 +975,9 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                       {provider.id}
                                                       {provider.isDefault ? " (default)" : ""}
                                                     </span>
-                                                    <Badge tone={entryMeta[provider.state].tone}>
+                                                    <ToneBadge tone={entryMeta[provider.state].tone}>
                                                       {entryMeta[provider.state].label}
-                                                    </Badge>
+                                                    </ToneBadge>
                                                     <span class="min-w-0 flex-1 truncate font-mono text-muted-foreground">
                                                       {[provider.baseUrl, provider.models.join(", ")]
                                                         .filter(Boolean)
@@ -1014,21 +1062,16 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                         </aside>
 
                         <div class="flex items-center gap-2 border-b p-3 md:hidden">
-                          <select
-                            value={selectedHarness() ?? ""}
-                            onChange={(e) => setSelectedHarness(e.currentTarget.value)}
-                            aria-label="Harness"
-                            class={cn(inputClass, "min-w-0 flex-1")}
-                          >
-                            <For each={allHarnessIds()}>
-                              {(id) => (
-                                <option value={id}>
-                                  {knownById().get(id)?.label ?? id}
-                                  {enabled(id) ? "" : " (disabled)"}
-                                </option>
-                              )}
-                            </For>
-                          </select>
+                          <OptionSelect
+                            value={selectedHarness()}
+                            onChange={(id) => setSelectedHarness(id)}
+                            ariaLabel="Harness"
+                            options={allHarnessIds().map((id) => ({
+                              value: id,
+                              label: `${knownById().get(id)?.label ?? id}${enabled(id) ? "" : " (disabled)"}`,
+                            }))}
+                            class="min-w-0 flex-1"
+                          />
                           <Button
                             size="sm"
                             variant="outline"
@@ -1065,7 +1108,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                           {knownEntry()?.label ?? id()}
                                         </h2>
                                         <Show when={!knownEntry()}>
-                                          <Badge tone="neutral">custom</Badge>
+                                          <Badge variant="secondary">custom</Badge>
                                         </Show>
                                       </div>
                                       <div class="font-mono text-[11px] text-muted-foreground">
@@ -1141,7 +1184,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                           )
                                         }
                                       >
-                                        <input
+                                        <Input
                                           value={settings()?.skillsDir ?? ""}
                                           onInput={(e) =>
                                             setSkillsDir(id(), e.currentTarget.value)
@@ -1151,7 +1194,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                             "~/.my-agent/skills"
                                           }
                                           aria-label={`${id()} skills directory`}
-                                          class={cn(inputClass, "font-mono")}
+                                          class="font-mono"
                                         />
                                       </Field>
                                     </section>
@@ -1181,28 +1224,25 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                             </div>
                                           </div>
                                           <Show when={configuredIds().length > 0}>
-                                            <div class="space-y-2">
+                                            <RadioGroup
+                                              value={
+                                                settings()?.default ??
+                                                (configuredIds().length === 1
+                                                  ? configuredIds()[0]
+                                                  : "")
+                                              }
+                                              onChange={(pid) => setHarnessDefault(id(), pid)}
+                                              class="space-y-2"
+                                            >
                                               <For each={configuredIds()}>
                                                 {(pid) => {
-                                                  const isDefault = () =>
-                                                    isDefaultFor(
-                                                      settings()?.providers,
-                                                      settings()?.default,
-                                                      pid,
-                                                    );
                                                   return (
                                                     <div class="flex flex-wrap items-center gap-2 rounded-md border bg-background px-2.5 py-2">
                                                       <Show when={knownEntry()?.multiProvider}>
-                                                        <input
-                                                          type="radio"
-                                                          name={`default-${id()}`}
-                                                          checked={isDefault()}
-                                                          onChange={() =>
-                                                            setHarnessDefault(id(), pid)
-                                                          }
+                                                        <RadioGroupItem
+                                                          value={pid}
                                                           aria-label={`${id()}: default provider ${pid}`}
                                                           title="Default provider"
-                                                          class="size-3.5 accent-primary"
                                                         />
                                                       </Show>
                                                       <span
@@ -1211,7 +1251,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                       >
                                                         {providerLabel(pid)}
                                                       </span>
-                                                      <input
+                                                      <Input
                                                         list={`models-${id()}-${pid}`}
                                                         value={
                                                           settings()?.providers?.[pid]?.model ?? ""
@@ -1229,10 +1269,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                             : "Model (optional)"
                                                         }
                                                         aria-label={`${id()} ${pid} model`}
-                                                        class={cn(
-                                                          inputClass,
-                                                          "min-w-36 flex-1 font-mono sm:max-w-72",
-                                                        )}
+                                                        class="min-w-36 flex-1 font-mono sm:max-w-72"
                                                       />
                                                       <datalist id={`models-${id()}-${pid}`}>
                                                         <For each={modelsFor(pid)}>
@@ -1257,7 +1294,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                   );
                                                 }}
                                               </For>
-                                            </div>
+                                            </RadioGroup>
                                           </Show>
                                           <Show
                                             when={
@@ -1292,30 +1329,19 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                   </span>
                                                 }
                                               >
-                                                <select
-                                                  value=""
-                                                  onChange={(e) => {
-                                                    addHarnessProvider(
-                                                      id(),
-                                                      e.currentTarget.value,
-                                                    );
-                                                    e.currentTarget.value = "";
-                                                  }}
-                                                  aria-label={`${id()} add provider`}
-                                                  class={cn(
-                                                    inputClass,
-                                                    "w-auto min-w-40 sm:max-w-64",
-                                                  )}
-                                                >
-                                                  <option value="">Add provider…</option>
-                                                  <For each={availableProviders()}>
-                                                    {(pid) => (
-                                                      <option value={pid}>
-                                                        {providerLabel(pid)}
-                                                      </option>
-                                                    )}
-                                                  </For>
-                                                </select>
+                                                <OptionSelect
+                                                  value={null}
+                                                  placeholder="Add provider…"
+                                                  onChange={(pid) =>
+                                                    addHarnessProvider(id(), pid)
+                                                  }
+                                                  ariaLabel={`${id()} add provider`}
+                                                  options={availableProviders().map((pid) => ({
+                                                    value: pid,
+                                                    label: providerLabel(pid),
+                                                  }))}
+                                                  class="w-auto min-w-40 sm:max-w-64"
+                                                />
                                               </Show>
                                               <Show
                                                 when={
@@ -1365,9 +1391,9 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                         <span class="w-40 truncate font-mono">
                                                           {entry.name}
                                                         </span>
-                                                        <Badge tone={entryMeta[entry.state].tone}>
+                                                        <ToneBadge tone={entryMeta[entry.state].tone}>
                                                           {entryMeta[entry.state].label}
-                                                        </Badge>
+                                                        </ToneBadge>
                                                         <span class="min-w-0 flex-1 truncate text-muted-foreground">
                                                           {entry.kind}
                                                         </span>
@@ -1397,11 +1423,11 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                           {provider.id}
                                                           {provider.isDefault ? " (default)" : ""}
                                                         </span>
-                                                        <Badge
+                                                        <ToneBadge
                                                           tone={entryMeta[provider.state].tone}
                                                         >
                                                           {entryMeta[provider.state].label}
-                                                        </Badge>
+                                                        </ToneBadge>
                                                         <span class="min-w-0 flex-1 truncate font-mono text-muted-foreground">
                                                           {[
                                                             provider.baseUrl,
@@ -1442,26 +1468,33 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                     <Match when={tab() === "providers"}>
                       <div class="h-full overflow-y-auto p-4 sm:p-5">
                         <div class="mx-auto max-w-4xl space-y-4">
-                          <Card>
-                            <CardHeader
-                              title="Providers"
-                              description="Endpoints harnesses can use. Keys are secret refs, resolved only at apply time."
-                            >
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => void loadCatalog(true)}
-                                disabled={catalogLoading()}
-                              >
-                                <RefreshCcw class={catalogLoading() ? "animate-spin" : ""} />
-                                Update catalog
-                              </Button>
+                          <Card class="gap-0">
+                            <CardHeader class="border-b">
+                              <CardTitle>Providers</CardTitle>
+                              <CardDescription>
+                                Endpoints harnesses can use. Keys are secret refs, resolved only at
+                                apply time.
+                              </CardDescription>
+                              <CardAction>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void loadCatalog(true)}
+                                  disabled={catalogLoading()}
+                                >
+                                  <RefreshCcw class={catalogLoading() ? "animate-spin" : ""} />
+                                  Update catalog
+                                </Button>
+                              </CardAction>
                             </CardHeader>
                             <Show when={catalogError()}>
-                              <div class="border-b bg-danger/10 px-4 py-2 text-[11px] text-danger">
-                                <span class="selectable">
-                                  models.dev catalog unavailable: {catalogError()}
-                                </span>
+                              <div class="border-b px-4 py-2">
+                                <Alert variant="destructive">
+                                  <TriangleAlert />
+                                  <AlertDescription class="selectable">
+                                    models.dev catalog unavailable: {catalogError()}
+                                  </AlertDescription>
+                                </Alert>
                               </div>
                             </Show>
                             <Show
@@ -1492,12 +1525,12 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                               </span>
                                               <Show when={entry()}>
                                                 {(c) => (
-                                                  <Badge
+                                                  <ToneBadge
                                                     tone="neutral"
                                                     title={`${c().models.length} models in models.dev`}
                                                   >
                                                     {c().models.length} models
-                                                  </Badge>
+                                                  </ToneBadge>
                                                 )}
                                               </Show>
                                               <Show when={usage().length > 0}>
@@ -1518,7 +1551,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                             </div>
                                             <div class="grid gap-3 sm:grid-cols-2">
                                               <Field label="Display name">
-                                                <input
+                                                <Input
                                                   value={p().name ?? ""}
                                                   onInput={(e) =>
                                                     setProvider(id, {
@@ -1527,29 +1560,23 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                   }
                                                   placeholder={id}
                                                   aria-label={`${id} display name`}
-                                                  class={inputClass}
                                                 />
                                               </Field>
                                               <Field label="API">
-                                                <select
+                                                <OptionSelect
                                                   value={p().api}
-                                                  onChange={(e) =>
+                                                  onChange={(api) =>
                                                     setProvider(id, {
-                                                      api: e.currentTarget.value as ProviderApi,
+                                                      api: api as ProviderApi,
                                                     })
                                                   }
-                                                  aria-label={`${id} API`}
-                                                  class={inputClass}
-                                                >
-                                                  <For each={PROVIDER_APIS}>
-                                                    {(api) => (
-                                                      <option value={api.value}>{api.label}</option>
-                                                    )}
-                                                  </For>
-                                                </select>
+                                                  ariaLabel={`${id} API`}
+                                                  options={PROVIDER_APIS}
+                                                  class="w-full"
+                                                />
                                               </Field>
                                               <Field label="Base URL">
-                                                <input
+                                                <Input
                                                   value={p().baseUrl}
                                                   onInput={(e) =>
                                                     setProvider(id, {
@@ -1558,11 +1585,11 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                   }
                                                   placeholder="https://api.example.com/v1"
                                                   aria-label={`${id} base URL`}
-                                                  class={cn(inputClass, "font-mono")}
+                                                  class="font-mono"
                                                 />
                                               </Field>
                                               <Field label="API key ref">
-                                                <input
+                                                <Input
                                                   value={p().apiKey ?? ""}
                                                   onInput={(e) =>
                                                     setProvider(id, {
@@ -1571,7 +1598,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                                   }
                                                   placeholder="dotenv://~/.env#MY_API_KEY"
                                                   aria-label={`${id} API key reference`}
-                                                  class={cn(inputClass, "font-mono")}
+                                                  class="font-mono"
                                                 />
                                               </Field>
                                             </div>
@@ -1588,7 +1615,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                 Add provider
                               </div>
                               <div class="flex flex-wrap items-center gap-2">
-                                <input
+                                <Input
                                   list="models-dev-providers"
                                   value={newProvider()}
                                   onInput={(e) => setNewProvider(e.currentTarget.value)}
@@ -1597,10 +1624,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                   }}
                                   placeholder="models.dev provider id or custom id"
                                   aria-label="New provider id"
-                                  class={cn(
-                                    inputClass,
-                                    "w-auto min-w-52 flex-1 font-mono sm:max-w-80",
-                                  )}
+                                  class="w-auto min-w-52 flex-1 font-mono sm:max-w-80"
                                 />
                                 <datalist id="models-dev-providers">
                                   <For each={addableProviders()}>
@@ -1639,12 +1663,14 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                     <Match when={tab() === "skills"}>
                       <div class="h-full overflow-y-auto p-4 sm:p-5">
                         <div class="mx-auto max-w-4xl space-y-4">
-                          <Card>
-                            <CardHeader
-                              title="Skills source"
-                              description="Directory in the repo whose subdirectories hold SKILL.md files."
-                            />
-                            <div class="space-y-2 p-4">
+                          <Card class="gap-0">
+                            <CardHeader class="border-b">
+                              <CardTitle>Skills source</CardTitle>
+                              <CardDescription>
+                                Directory in the repo whose subdirectories hold SKILL.md files.
+                              </CardDescription>
+                            </CardHeader>
+                            <CardContent class="space-y-2 pt-4">
                               <Field
                                 label="Source directory"
                                 hint={
@@ -1654,34 +1680,35 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                   </>
                                 }
                               >
-                                <input
+                                <Input
                                   value={source()}
                                   onInput={(e) => setSource(e.currentTarget.value)}
                                   placeholder={DEFAULT_SOURCE}
                                   aria-label="Skills source"
-                                  class={cn(inputClass, "font-mono")}
+                                  class="font-mono"
                                 />
                               </Field>
                               <Show when={(source().trim() || DEFAULT_SOURCE) !== data().source}>
-                                <div class="text-[11px] text-warning">
+                                <div class="text-[11px] text-warning-foreground">
                                   Save and refresh to rescan the new source.
                                 </div>
                               </Show>
-                            </div>
+                            </CardContent>
                           </Card>
 
-                          <Card>
-                            <CardHeader
-                              title="Skills"
-                              description={
-                                include().length > 0
+                          <Card class="gap-0">
+                            <CardHeader class="border-b">
+                              <CardTitle>Skills</CardTitle>
+                              <CardDescription>
+                                {include().length > 0
                                   ? "Only the checked skills are linked into enabled harnesses."
-                                  : "Every skill is linked into enabled harnesses except the unchecked ones."
-                              }
-                            >
-                              <Badge tone="neutral">
-                                {linkedSkills().length} of {allSkills().length} linked
-                              </Badge>
+                                  : "Every skill is linked into enabled harnesses except the unchecked ones."}
+                              </CardDescription>
+                              <CardAction>
+                                <Badge variant="secondary">
+                                  {linkedSkills().length} of {allSkills().length} linked
+                                </Badge>
+                              </CardAction>
                             </CardHeader>
                             <Show
                               when={allSkills().length > 0}
@@ -1704,21 +1731,20 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                   {(skill) => {
                                     const pinned = () =>
                                       pinnedSkills().some((p) => p.name === skill.name);
+                                    const inputId = () => `skill-${skill.name}`;
                                     return (
-                                      <label class="flex cursor-pointer items-start gap-3 px-4 py-2.5 hover:bg-accent/40">
-                                        <input
-                                          type="checkbox"
+                                      <div class="flex items-start gap-3 px-4 py-2.5 hover:bg-accent/40">
+                                        <Checkbox
+                                          id={inputId()}
+                                          class="mt-0.5"
                                           checked={isSelected(skill.name)}
-                                          onChange={(e) =>
-                                            toggleSkill(skill.name, e.currentTarget.checked)
-                                          }
-                                          class="mt-0.5 size-3.5 accent-primary"
+                                          onChange={(on) => toggleSkill(skill.name, on)}
                                         />
-                                        <span class="min-w-0 flex-1">
+                                        <label for={inputId()} class="min-w-0 flex-1 cursor-pointer">
                                           <span class="flex flex-wrap items-center gap-1.5">
                                             <span class="font-mono text-[12px]">{skill.name}</span>
                                             <Show when={pinned()}>
-                                              <Badge tone="neutral">upstream</Badge>
+                                              <Badge variant="secondary">upstream</Badge>
                                             </Show>
                                           </span>
                                           <Show when={skill.description}>
@@ -1726,8 +1752,8 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                               {skill.description}
                                             </span>
                                           </Show>
-                                        </span>
-                                      </label>
+                                        </label>
+                                      </div>
                                     );
                                   }}
                                 </For>
@@ -1735,12 +1761,13 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                             </Show>
                           </Card>
 
-                          <Card>
-                            <CardHeader
-                              title="Upstream skills"
-                              description="Skills pinned to upstream git repositories in loadout.lock."
-                            >
-                              <div class="flex flex-wrap items-center gap-1.5">
+                          <Card class="gap-0">
+                            <CardHeader class="border-b">
+                              <CardTitle>Upstream skills</CardTitle>
+                              <CardDescription>
+                                Skills pinned to upstream git repositories in loadout.lock.
+                              </CardDescription>
+                              <CardAction class="flex flex-wrap justify-end gap-1.5">
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -1768,7 +1795,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                       : `Update all (${updatable().length})`}
                                   </Button>
                                 </Show>
-                              </div>
+                              </CardAction>
                             </CardHeader>
                             <Show
                               when={pinnedSkills().length > 0}
@@ -1797,36 +1824,36 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                           </span>
                                         </span>
                                         <span class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                                          <Badge tone={skill.present ? "neutral" : "warning"}>
+                                          <ToneBadge tone={skill.present ? "neutral" : "warning"}>
                                             {skill.present ? "in repo" : "not in repo"}
-                                          </Badge>
+                                          </ToneBadge>
                                           <Show when={skill.dirty}>
-                                            <Badge tone="warning">uncommitted</Badge>
+                                            <ToneBadge tone="warning">uncommitted</ToneBadge>
                                           </Show>
-                                          <Badge tone={skill.commit ? "neutral" : "warning"}>
+                                          <ToneBadge tone={skill.commit ? "neutral" : "warning"}>
                                             {shortCommit(skill.commit)}
-                                          </Badge>
+                                          </ToneBadge>
                                           <Show when={status()}>
                                             {(current) => (
                                               <>
                                                 <Show when={current().state === "up-to-date"}>
-                                                  <Badge tone="success">up to date</Badge>
+                                                  <ToneBadge tone="success">up to date</ToneBadge>
                                                 </Show>
                                                 <Show
                                                   when={current().state === "update-available"}
                                                 >
-                                                  <Badge tone="primary">
+                                                  <ToneBadge tone="primary">
                                                     {shortCommit(current().pinned)} →{" "}
                                                     {shortCommit(current().latest)}
-                                                  </Badge>
+                                                  </ToneBadge>
                                                 </Show>
                                                 <Show when={current().state === "unpinned"}>
-                                                  <Badge tone="warning">
+                                                  <ToneBadge tone="warning">
                                                     unpinned · {shortCommit(current().latest)}
-                                                  </Badge>
+                                                  </ToneBadge>
                                                 </Show>
                                                 <Show when={current().state === "error"}>
-                                                  <Badge tone="danger">check failed</Badge>
+                                                  <ToneBadge tone="danger">check failed</ToneBadge>
                                                 </Show>
                                               </>
                                             )}
@@ -1834,7 +1861,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                           <Show when={status()?.error}>
                                             {(message) => (
                                               <span
-                                                class="selectable min-w-0 flex-1 truncate text-[11px] text-danger"
+                                                class="selectable min-w-0 flex-1 truncate text-[11px] text-destructive"
                                                 title={message()}
                                               >
                                                 {message()}
@@ -1884,47 +1911,50 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
 
       <Dialog
         open={addHarnessOpen()}
-        title="Add custom harness"
-        onClose={closeAddHarness}
+        onOpenChange={(open) => {
+          if (!open) closeAddHarness();
+        }}
       >
-        <div class="space-y-3 p-4">
-          <Field
-            label="Harness id"
-            hint="Short identifier written to loadout.yaml."
-          >
-            <input
-              value={newHarness()}
-              onInput={(e) => setNewHarness(e.currentTarget.value)}
-              placeholder="another-harness"
-              aria-label="New harness name"
-              class={cn(inputClass, "font-mono")}
-            />
-          </Field>
-          <Field
-            label="Skills directory"
-            hint="Required for custom harnesses: a ~/… or absolute path."
-          >
-            <input
-              value={newDir()}
-              onInput={(e) => setNewDir(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && canAddHarness()) {
-                  addHarness();
-                  setAddHarnessOpen(false);
-                }
-              }}
-              placeholder="~/.another-agent/skills"
-              aria-label="New harness skills directory"
-              class={cn(inputClass, "font-mono")}
-            />
-          </Field>
-          <Show when={newHarness().trim() && allHarnessIds().includes(newHarness().trim())}>
-            <div class="text-[11px] text-danger">
-              A harness with this id already exists.
-            </div>
-          </Show>
-          <div class="flex justify-end gap-2 pt-1">
-            <Button size="sm" variant="ghost" onClick={closeAddHarness}>
+        <DialogContent class="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add custom harness</DialogTitle>
+          </DialogHeader>
+          <div class="space-y-3">
+            <Field label="Harness id" hint="Short identifier written to loadout.yaml.">
+              <Input
+                value={newHarness()}
+                onInput={(e) => setNewHarness(e.currentTarget.value)}
+                placeholder="another-harness"
+                aria-label="New harness name"
+                class="font-mono"
+              />
+            </Field>
+            <Field
+              label="Skills directory"
+              hint="Required for custom harnesses: a ~/… or absolute path."
+            >
+              <Input
+                value={newDir()}
+                onInput={(e) => setNewDir(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && canAddHarness()) {
+                    addHarness();
+                    setAddHarnessOpen(false);
+                  }
+                }}
+                placeholder="~/.another-agent/skills"
+                aria-label="New harness skills directory"
+                class="font-mono"
+              />
+            </Field>
+            <Show when={newHarness().trim() && allHarnessIds().includes(newHarness().trim())}>
+              <div class="text-[11px] text-destructive">
+                A harness with this id already exists.
+              </div>
+            </Show>
+          </div>
+          <DialogFooter>
+            <Button size="sm" variant="outline" onClick={closeAddHarness}>
               Cancel
             </Button>
             <Button
@@ -1937,8 +1967,8 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
             >
               <Plus /> Add harness
             </Button>
-          </div>
-        </div>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
     </div>
   );

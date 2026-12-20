@@ -1,11 +1,27 @@
 import { createResource, createSignal, For, Show } from "solid-js";
 import { ArrowUpCircle, RefreshCcw, Snowflake, TriangleAlert } from "lucide-solid";
 import { ApplyLogDialog, ApplyProgressBar, useApplyLog } from "../components/apply-log";
+import { Banner } from "../components/banner";
 import { EmptyState, PageHeader } from "../components/page";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Card, CardHeader } from "../components/ui/card";
-import { Dialog } from "../components/ui/dialog";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "../components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
 import {
   api,
   errorMessage,
@@ -63,10 +79,10 @@ function date(unix: number | null): string | null {
   });
 }
 
-const changeTones: Record<ClosureChangeKind, "success" | "danger" | "warning"> = {
-  added: "success",
-  removed: "danger",
-  changed: "warning",
+const changeBadges: Record<ClosureChangeKind, "success-light" | "destructive-light" | "warning-light"> = {
+  added: "success-light",
+  removed: "destructive-light",
+  changed: "warning-light",
 };
 
 const changeLabels: Record<ClosureChangeKind, string> = {
@@ -221,20 +237,28 @@ export function NixView() {
         />
       </Show>
       <Show when={error()}>
-        <div class="flex items-center justify-between gap-4 border-b bg-danger/10 px-4 py-2 text-xs text-danger">
-          <span class="selectable">{error()}</span>
-          <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
-            Log
-          </Button>
-        </div>
+        <Banner
+          tone="destructive"
+          actions={
+            <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
+              Log
+            </Button>
+          }
+        >
+          {error()}
+        </Banner>
       </Show>
       <Show when={notice()}>
-        <div class="flex items-center justify-between gap-4 border-b bg-success/10 px-4 py-2 text-xs text-success">
-          <span class="selectable">{notice()}</span>
-          <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
-            Dismiss
-          </Button>
-        </div>
+        <Banner
+          tone="success"
+          actions={
+            <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
+              Dismiss
+            </Button>
+          }
+        >
+          {notice()}
+        </Banner>
       </Show>
       <Show when={status.error}>
         {(err) => (
@@ -255,12 +279,14 @@ export function NixView() {
             }
           >
             <div class="flex-1 space-y-4 overflow-auto p-4">
-              <Card>
-                <CardHeader
-                  title="System"
-                  description={`Installed by ${flavors[s().flavor]} from the repo's flake; loadout reads it, it does not write it.`}
-                >
-                  <div class="flex shrink-0 gap-1.5 max-sm:w-full max-sm:flex-wrap">
+              <Card class="gap-0">
+                <CardHeader class="border-b">
+                  <CardTitle>System</CardTitle>
+                  <CardDescription>
+                    Installed by {flavors[s().flavor]} from the repo's flake; loadout reads it, it
+                    does not write it.
+                  </CardDescription>
+                  <CardAction class="flex flex-wrap justify-end gap-1.5">
                     <Show when={s().flavor !== "nix"}>
                       <Button
                         size="sm"
@@ -283,9 +309,9 @@ export function NixView() {
                         </Button>
                       )}
                     </For>
-                  </div>
+                  </CardAction>
                 </CardHeader>
-                <div class="grid grid-cols-2 gap-x-6 gap-y-2 px-4 py-3 text-xs sm:grid-cols-4">
+                <CardContent class="grid grid-cols-2 gap-x-6 gap-y-2 text-xs sm:grid-cols-4">
                   <Stat label="Version">{s().version}</Stat>
                   <Stat label="Generation">
                     {system()?.generation == null
@@ -294,15 +320,17 @@ export function NixView() {
                   </Stat>
                   <Stat label="Closure size">{system()?.size}</Stat>
                   <Stat label="Updated">{date(system()?.created ?? null)}</Stat>
-                </div>
+                </CardContent>
               </Card>
 
               <Show when={s().generations.length > 0}>
-                <Card>
-                  <CardHeader
-                    title="User profile generations"
-                    description="From nix-env. The current one is what “Delete old generations” keeps."
-                  />
+                <Card class="gap-0">
+                  <CardHeader class="border-b">
+                    <CardTitle>User profile generations</CardTitle>
+                    <CardDescription>
+                      From nix-env. The current one is what “Delete old generations” keeps.
+                    </CardDescription>
+                  </CardHeader>
                   <table class="w-full text-left">
                     <thead class="text-[11px] text-muted-foreground">
                       <tr class="border-b">
@@ -321,7 +349,7 @@ export function NixView() {
                             <td class="px-4 py-1.5 text-xs text-muted-foreground">{g.date}</td>
                             <td class="px-4 py-1.5">
                               <Show when={g.current}>
-                                <Badge tone="success">current</Badge>
+                                <Badge variant="success-light">current</Badge>
                               </Show>
                             </td>
                           </tr>
@@ -333,11 +361,11 @@ export function NixView() {
               </Show>
 
               <Show when={s().packages.length > 0}>
-                <Card>
-                  <CardHeader
-                    title="Profile packages"
-                    description="Installed with nix profile, outside the repo's flake."
-                  />
+                <Card class="gap-0">
+                  <CardHeader class="border-b">
+                    <CardTitle>Profile packages</CardTitle>
+                    <CardDescription>Installed with nix profile, outside the repo's flake.</CardDescription>
+                  </CardHeader>
                   <table class="w-full text-left">
                     <thead class="text-[11px] text-muted-foreground">
                       <tr class="border-b">
@@ -356,7 +384,7 @@ export function NixView() {
                             </td>
                             <td class="px-4 py-1.5">
                               <Show when={!p.active}>
-                                <Badge tone="warning">inactive</Badge>
+                                <Badge variant="warning-light">inactive</Badge>
                               </Show>
                             </td>
                           </tr>
@@ -368,11 +396,11 @@ export function NixView() {
               </Show>
 
               <Show when={(s().flake?.inputs.length ?? 0) > 0}>
-                <Card>
-                  <CardHeader
-                    title="Flake inputs"
-                    description={`Locked versions in ${s().flake!.path}/flake.lock.`}
-                  />
+                <Card class="gap-0">
+                  <CardHeader class="border-b">
+                    <CardTitle>Flake inputs</CardTitle>
+                    <CardDescription>Locked versions in {s().flake!.path}/flake.lock.</CardDescription>
+                  </CardHeader>
                   <table class="w-full text-left">
                     <thead class="text-[11px] text-muted-foreground">
                       <tr class="border-b">
@@ -406,14 +434,20 @@ export function NixView() {
 
       <Dialog
         open={pending() !== null}
-        title={actionOf(pending())?.label ?? "Nix"}
-        onClose={() => setPending(null)}
+        onOpenChange={(open) => {
+          if (!open) setPending(null);
+        }}
       >
-        <div class="space-y-3 p-4 text-xs">
-          <p>{actionOf(pending())?.description}</p>
-          <p class="font-mono text-[11px] text-muted-foreground">{commandOf(pending())}</p>
-          <div class="flex justify-end gap-2 pt-1">
-            <Button size="sm" variant="ghost" onClick={() => setPending(null)}>
+        <DialogContent class="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{actionOf(pending())?.label ?? "Nix"}</DialogTitle>
+            <DialogDescription>{actionOf(pending())?.description}</DialogDescription>
+          </DialogHeader>
+          <p class="selectable rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
+            {commandOf(pending())}
+          </p>
+          <DialogFooter>
+            <Button size="sm" variant="outline" onClick={() => setPending(null)}>
               Cancel
             </Button>
             <Button
@@ -426,117 +460,129 @@ export function NixView() {
             >
               Run
             </Button>
-          </div>
-        </div>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
 
-      <Dialog open={switchOpen()} title="Switch system" onClose={closeSwitch}>
-        <Show when={switching()}>
-          <ApplyProgressBar
-            title={switchPhase() === "previewing" ? "Building" : "Switching"}
-            progress={switchLog.progress()}
-            onShowLog={() => switchLog.setOpen(true)}
-          />
-        </Show>
-        <div class="space-y-3 p-4 text-xs">
-          <Show when={switchPhase() === "previewing"}>
-            <p class="text-muted-foreground">
-              Building the system from the repo's flake and comparing it with the running one…
-            </p>
+      <Dialog
+        open={switchOpen()}
+        onOpenChange={(open) => {
+          if (!open) closeSwitch();
+        }}
+      >
+        <DialogContent class="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Switch system</DialogTitle>
+          </DialogHeader>
+          <Show when={switching()}>
+            <ApplyProgressBar
+              class="rounded-md border"
+              title={switchPhase() === "previewing" ? "Building" : "Switching"}
+              progress={switchLog.progress()}
+              onShowLog={() => switchLog.setOpen(true)}
+            />
           </Show>
-          <Show when={switchError()}>
-            <p class="selectable rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger">
-              {switchError()}
-            </p>
-          </Show>
-          <Show when={switchPlan()}>
-            {(plan) => (
-              <>
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-                  <span class="selectable font-mono">{plan().flake}</span>
-                  <Show
-                    when={
-                      plan().currentGeneration != null && plan().nextGeneration != null
-                    }
-                  >
-                    <span>
-                      generation {plan().currentGeneration} → {plan().nextGeneration}
-                    </span>
-                  </Show>
-                  <Show when={plan().sizeBefore && plan().sizeAfter}>
-                    <span>
-                      closure {plan().sizeBefore} → {plan().sizeAfter}
-                    </span>
-                  </Show>
-                </div>
-                <p class="selectable font-mono text-[11px] text-muted-foreground">
-                  {plan().command}
-                </p>
-                <Show when={plan().warnings.length > 0}>
-                  <div class="space-y-1 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-warning">
-                    <For each={plan().warnings}>
-                      {(warning) => (
-                        <div class="flex items-start gap-1.5">
-                          <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
-                          <span class="selectable">{warning}</span>
-                        </div>
-                      )}
-                    </For>
-                  </div>
-                </Show>
-                <Show
-                  when={plan().upToDate}
-                  fallback={
+          <div class="space-y-3 text-xs">
+            <Show when={switchPhase() === "previewing"}>
+              <p class="text-muted-foreground">
+                Building the system from the repo's flake and comparing it with the running one…
+              </p>
+            </Show>
+            <Show when={switchError()}>
+              <Alert variant="destructive" class="selectable">
+                <TriangleAlert />
+                <AlertDescription>{switchError()}</AlertDescription>
+              </Alert>
+            </Show>
+            <Show when={switchPlan()}>
+              {(plan) => (
+                <>
+                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                    <span class="selectable font-mono">{plan().flake}</span>
                     <Show
-                      when={plan().changes.length > 0}
-                      fallback={
-                        <p class="text-muted-foreground">No package changes in the closure.</p>
+                      when={
+                        plan().currentGeneration != null && plan().nextGeneration != null
                       }
                     >
-                      <div class="overflow-hidden rounded-md border">
-                        <div class="flex flex-wrap items-center gap-1.5 border-b bg-muted/40 px-2 py-1.5">
-                          <For each={changeOrder}>
-                            {(kind) => (
-                              <Show when={countChanges(plan(), kind) > 0}>
-                                <Badge tone={changeTones[kind]}>
-                                  {countChanges(plan(), kind)} {changeLabels[kind]}
-                                </Badge>
-                              </Show>
-                            )}
-                          </For>
-                        </div>
-                        <div class="max-h-56 divide-y overflow-auto">
-                          <For each={orderedChanges(plan())}>
-                            {(change) => (
-                              <div class="flex items-baseline gap-2 px-2 py-1">
-                                <div class="min-w-0 flex-1">
-                                  <span class="font-mono text-[12px]">{change.name}</span>
-                                  <span class="ml-2 text-muted-foreground">
-                                    {changeVersions(change.from, change.to)}
+                      <span>
+                        generation {plan().currentGeneration} → {plan().nextGeneration}
+                      </span>
+                    </Show>
+                    <Show when={plan().sizeBefore && plan().sizeAfter}>
+                      <span>
+                        closure {plan().sizeBefore} → {plan().sizeAfter}
+                      </span>
+                    </Show>
+                  </div>
+                  <p class="selectable font-mono text-[11px] text-muted-foreground">
+                    {plan().command}
+                  </p>
+                  <Show when={plan().warnings.length > 0}>
+                    <div class="space-y-1 rounded-md border border-warning-foreground/25 bg-warning px-3 py-2 text-warning-foreground">
+                      <For each={plan().warnings}>
+                        {(warning) => (
+                          <div class="flex items-start gap-1.5">
+                            <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
+                            <span class="selectable">{warning}</span>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                  <Show
+                    when={plan().upToDate}
+                    fallback={
+                      <Show
+                        when={plan().changes.length > 0}
+                        fallback={
+                          <p class="text-muted-foreground">No package changes in the closure.</p>
+                        }
+                      >
+                        <div class="overflow-hidden rounded-md border">
+                          <div class="flex flex-wrap items-center gap-1.5 border-b bg-muted/40 px-2 py-1.5">
+                            <For each={changeOrder}>
+                              {(kind) => (
+                                <Show when={countChanges(plan(), kind) > 0}>
+                                  <Badge variant={changeBadges[kind]}>
+                                    {countChanges(plan(), kind)} {changeLabels[kind]}
+                                  </Badge>
+                                </Show>
+                              )}
+                            </For>
+                          </div>
+                          <div class="max-h-56 divide-y overflow-auto">
+                            <For each={orderedChanges(plan())}>
+                              {(change) => (
+                                <div class="flex items-baseline gap-2 px-2 py-1">
+                                  <div class="min-w-0 flex-1">
+                                    <span class="font-mono text-[12px]">{change.name}</span>
+                                    <span class="ml-2 text-muted-foreground">
+                                      {changeVersions(change.from, change.to)}
+                                    </span>
+                                  </div>
+                                  <Badge variant={changeBadges[change.kind]}>
+                                    {changeLabels[change.kind]}
+                                  </Badge>
+                                  <span class="w-20 shrink-0 text-right font-mono text-[11px] tabular-nums text-muted-foreground">
+                                    {change.sizeDelta ?? ""}
                                   </span>
                                 </div>
-                                <Badge tone={changeTones[change.kind]}>
-                                  {changeLabels[change.kind]}
-                                </Badge>
-                                <span class="w-20 shrink-0 text-right font-mono text-[11px] tabular-nums text-muted-foreground">
-                                  {change.sizeDelta ?? ""}
-                                </span>
-                              </div>
-                            )}
-                          </For>
+                              )}
+                            </For>
+                          </div>
                         </div>
-                      </div>
-                    </Show>
-                  }
-                >
-                  <p class="text-muted-foreground">
-                    Already running the system this repo builds.
-                  </p>
-                </Show>
-              </>
-            )}
-          </Show>
-          <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+                      </Show>
+                    }
+                  >
+                    <p class="text-muted-foreground">
+                      Already running the system this repo builds.
+                    </p>
+                  </Show>
+                </>
+              )}
+            </Show>
+          </div>
+          <DialogFooter>
             <Show when={switchError() && switchLog.log().length > 0}>
               <Button size="sm" variant="ghost" onClick={() => switchLog.setOpen(true)}>
                 Log
@@ -562,8 +608,8 @@ export function NixView() {
                   : `Switch to generation ${switchPlan()!.nextGeneration}`}
               </Button>
             </Show>
-          </div>
-        </div>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
 
       <ApplyLogDialog

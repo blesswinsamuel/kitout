@@ -1,93 +1,107 @@
-import { For, Show } from "solid-js";
-import { cn } from "../../lib/cn";
+import type { PolymorphicProps } from "@kobalte/core";
+import {
+  Content,
+  List,
+  Root,
+  type TabsContentProps as TabsContentPrimitiveProps,
+  type TabsListProps as TabsListPrimitiveProps,
+  type TabsRootProps,
+  type TabsTriggerProps as TabsTriggerPrimitiveProps,
+  Trigger,
+} from "@kobalte/core/tabs";
+import { cva, type VariantProps } from "class-variance-authority";
+import { type ComponentProps, mergeProps, splitProps, type ValidComponent } from "solid-js";
+import { cn } from "@/lib/utils";
 
-export interface Tab {
-  id: string;
-  label: string;
-  count?: number;
-  /** Highlights the count when the tab holds something that needs attention. */
-  alert?: boolean;
-}
+type TabsProps<T extends ValidComponent = "div"> = PolymorphicProps<T, TabsRootProps<T>> &
+  Pick<ComponentProps<T>, "class" | "children">;
 
-/** A second-level tab strip: smaller, segmented, sits under the main tabs. */
-export function SegmentedTabs(props: { tabs: Tab[]; value: string | null; onChange: (id: string) => void }) {
+const Tabs = <T extends ValidComponent = "div">(props: TabsProps<T>) => {
+  const mergedProps = mergeProps({ orientation: "horizontal" }, props);
+  const [local, others] = splitProps(mergedProps, ["class", "orientation"]);
   return (
-    <div class="flex shrink-0 items-center overflow-x-auto border-b px-2 py-1.5">
-      <div role="tablist" class="flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5">
-        <For each={props.tabs}>
-          {(tab) => {
-            const selected = () => props.value === tab.id;
-            return (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selected()}
-                onClick={() => props.onChange(tab.id)}
-                class={cn(
-                  "flex h-6 items-center gap-1 rounded px-2 text-xs whitespace-nowrap transition-colors max-sm:h-8 max-sm:px-3",
-                  selected()
-                    ? "bg-background font-medium text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {tab.label}
-                <Show when={tab.count !== undefined}>
-                  <span
-                    class={cn(
-                      "text-[11px] tabular-nums",
-                      tab.alert ? "text-warning" : "text-muted-foreground",
-                    )}
-                  >
-                    {tab.count}
-                  </span>
-                </Show>
-              </button>
-            );
-          }}
-        </For>
-      </div>
-    </div>
+    <Root
+      data-slot="tabs"
+      data-orientation={local.orientation}
+      orientation={local.orientation}
+      class={cn("group/tabs z-tabs flex data-[orientation=horizontal]:flex-col", local.class)}
+      {...others}
+    />
   );
-}
+};
 
-export function Tabs(props: { tabs: Tab[]; value: string | null; onChange: (id: string) => void }) {
+const tabsListVariants = cva(
+  "group/tabs-list z-tabs-list inline-flex w-fit items-center justify-center text-muted-foreground group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col",
+  {
+    variants: {
+      variant: {
+        default: "z-tabs-list-variant-default bg-muted",
+        line: "z-tabs-list-variant-line gap-1 bg-transparent",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
+    },
+  },
+);
+
+type TabsListProps<T extends ValidComponent = "div"> = PolymorphicProps<
+  T,
+  TabsListPrimitiveProps<T>
+> &
+  VariantProps<typeof tabsListVariants> &
+  Pick<ComponentProps<T>, "class" | "children">;
+
+const TabsList = <T extends ValidComponent = "div">(props: TabsListProps<T>) => {
+  const [local, others] = splitProps(props as TabsListProps, ["variant", "class"]);
   return (
-    <div role="tablist" class="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b px-2">
-      <For each={props.tabs}>
-        {(tab) => {
-          const selected = () => props.value === tab.id;
-          return (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={selected()}
-              onClick={() => props.onChange(tab.id)}
-              class={cn(
-                "-mb-px flex h-9 shrink-0 items-center gap-1.5 border-b-2 px-2 text-[13px] whitespace-nowrap transition-colors max-sm:h-10 max-sm:px-3",
-                selected()
-                  ? "border-primary font-medium text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {tab.label}
-              <Show when={tab.count !== undefined}>
-                <span
-                  class={cn(
-                    "rounded px-1 text-[11px] leading-[16px] font-medium tabular-nums",
-                    tab.alert
-                      ? "bg-warning/15 text-warning"
-                      : selected()
-                        ? "bg-accent text-foreground"
-                        : "bg-muted text-muted-foreground",
-                  )}
-                >
-                  {tab.count}
-                </span>
-              </Show>
-            </button>
-          );
-        }}
-      </For>
-    </div>
+    <List
+      class={cn(tabsListVariants({ variant: local.variant }), local.class)}
+      data-slot="tabs-list"
+      data-variant={local.variant}
+      {...others}
+    />
   );
-}
+};
+
+type TabTriggerProps<T extends ValidComponent = "button"> = PolymorphicProps<
+  T,
+  TabsTriggerPrimitiveProps<T>
+> &
+  Pick<ComponentProps<T>, "class" | "children">;
+
+const TabsTrigger = <T extends ValidComponent = "button">(props: TabTriggerProps<T>) => {
+  const [local, others] = splitProps(props as TabTriggerProps, ["class"]);
+  return (
+    <Trigger
+      data-slot="tabs-trigger"
+      class={cn(
+        "relative z-tabs-trigger inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center whitespace-nowrap text-foreground/60 transition-all hover:text-foreground focus-visible:border-ring focus-visible:outline-1 focus-visible:outline-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start dark:text-muted-foreground dark:hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-selected:bg-transparent dark:group-data-[variant=line]/tabs-list:data-selected:border-transparent dark:group-data-[variant=line]/tabs-list:data-selected:bg-transparent",
+        "data-selected:bg-background data-selected:text-foreground dark:data-selected:border-input dark:data-selected:bg-input/30 dark:data-selected:text-foreground",
+        "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-[orientation=horizontal]/tabs:after:inset-x-0 group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=vertical]/tabs:after:-right-1 group-data-[orientation=horizontal]/tabs:after:-bottom-1.25 group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=vertical]/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-selected:after:opacity-100",
+        local.class,
+      )}
+      {...others}
+    />
+  );
+};
+
+type TabsContentProps<T extends ValidComponent = "div"> = PolymorphicProps<
+  T,
+  TabsContentPrimitiveProps<T>
+> &
+  Pick<ComponentProps<T>, "class" | "children">;
+
+const TabsContent = <T extends ValidComponent = "div">(props: TabsContentProps<T>) => {
+  const [local, others] = splitProps(props as TabsContentProps, ["class"]);
+  return (
+    <Content
+      data-slot="tabs-content"
+      class={cn("z-tabs-content flex-1 outline-none", local.class)}
+      {...others}
+    />
+  );
+};
+
+export { Tabs, TabsContent, TabsList, TabsTrigger, tabsListVariants };

@@ -1,11 +1,20 @@
+import { Package } from "lucide-solid";
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { ActionBadge } from "../components/action";
 import { ApplyLogDialog, ApplyProgressBar, useApplyLog } from "../components/apply-log";
-import { PageHeader } from "../components/page";
+import { Banner } from "../components/banner";
+import { EmptyState, PageHeader } from "../components/page";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Dialog } from "../components/ui/dialog";
-import { SegmentedTabs, Tabs } from "../components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import {
   api,
   errorMessage,
@@ -18,7 +27,7 @@ import {
   type PackageKind,
   type Plan,
 } from "../lib/api";
-import { cn } from "../lib/cn";
+import { cn } from "../lib/utils";
 
 const backends: { id: PackageBackend; label: string; kinds: PackageKind[] }[] = [
   { id: "brew", label: "Homebrew", kinds: ["formula", "cask", "tap"] },
@@ -44,7 +53,7 @@ function PackageRow(props: { item: PackageItem }) {
       ? `${props.item.version} → ${props.item.latest}`
       : (props.item.version ?? props.item.latest);
   return (
-    <tr class={cn("hover:bg-accent/40", pruned() && "bg-danger/5 hover:bg-danger/10")}>
+    <tr class={cn("hover:bg-accent/40", pruned() && "bg-destructive/5 hover:bg-destructive/10")}>
       <td class="selectable px-4 py-1.5">
         <Show
           when={props.item.displayName}
@@ -72,7 +81,7 @@ function PackageRow(props: { item: PackageItem }) {
           when={outdated()}
           fallback={<ActionBadge action={props.item.action} />}
         >
-          <Badge tone="warning">Outdated</Badge>
+          <Badge variant="warning-light">Outdated</Badge>
         </Show>
       </td>
     </tr>
@@ -184,7 +193,7 @@ export function PackagesView(props: {
         subtitle={pending() > 0 ? `${pending()} pending of ${items().length}` : `${items().length} managed`}
       >
         <Show when={removals().length > 0}>
-          <Badge tone="danger">{removals().length} to prune</Badge>
+          <Badge variant="destructive-light">{removals().length} to prune</Badge>
         </Show>
         <Show when={backendChanges() > 0}>
           <Button size="sm" onClick={reconcile} disabled={applying()}>
@@ -200,128 +209,162 @@ export function PackagesView(props: {
         />
       </Show>
       <Show when={upkeepResult()}>
-        <div class="flex items-center justify-between gap-4 border-b bg-success/10 px-4 py-2 text-xs">
-          <span>{upkeepResult()}</span>
-          <div class="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
-              Log
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setUpkeepResult(null)}>
-              Dismiss
-            </Button>
-          </div>
-        </div>
-      </Show>
-      <Show when={report()}>
-        {(r) => (
-          <div class="flex items-center justify-between gap-4 border-b bg-success/10 px-4 py-2 text-xs">
-            <span>
-              Applied {r().results.filter((x) => x.outcome === "applied").length}, skipped{" "}
-              {r().results.filter((x) => x.outcome === "skipped").length}, failed{" "}
-              {r().results.filter((x) => x.outcome === "failed").length}.
-            </span>
-            <div class="flex items-center gap-2">
+        <Banner
+          tone="success"
+          actions={
+            <>
               <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
                 Log
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => setReport(null)}>
+              <Button variant="ghost" size="sm" onClick={() => setUpkeepResult(null)}>
                 Dismiss
               </Button>
-            </div>
-          </div>
+            </>
+          }
+        >
+          {upkeepResult()}
+        </Banner>
+      </Show>
+      <Show when={report()}>
+        {(r) => (
+          <Banner
+            tone="success"
+            actions={
+              <>
+                <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
+                  Log
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setReport(null)}>
+                  Dismiss
+                </Button>
+              </>
+            }
+          >
+            Applied {r().results.filter((x) => x.outcome === "applied").length}, skipped{" "}
+            {r().results.filter((x) => x.outcome === "skipped").length}, failed{" "}
+            {r().results.filter((x) => x.outcome === "failed").length}.
+          </Banner>
         )}
       </Show>
       <Show when={error()}>
-        <div class="flex items-center justify-between gap-4 border-b bg-danger/10 px-4 py-2 text-xs text-danger">
-          <span class="selectable">{error()}</span>
-          <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
-            Log
-          </Button>
-        </div>
+        <Banner
+          tone="destructive"
+          actions={
+            <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
+              Log
+            </Button>
+          }
+        >
+          {error()}
+        </Banner>
       </Show>
       <Show
         when={activeBackends().length > 0}
         fallback={
-          <div class="px-4 py-6 text-xs text-muted-foreground">
-            No packages yet. Add <span class="font-mono">packages.brew</span> or{" "}
+          <EmptyState icon={<Package />} title="No packages yet">
+            Add <span class="font-mono">packages.brew</span> or{" "}
             <span class="font-mono">packages.mise</span> to a profile in loadout.yaml.
-          </div>
+          </EmptyState>
         }
       >
         <Tabs
-          value={backend()}
+          value={backend() ?? ""}
           onChange={(id) => setBackend(id as PackageBackend)}
-          tabs={activeBackends().map((b) => ({
-            id: b.id,
-            label: b.label,
-            count: rowsOf(b.kinds).length,
-            alert: alertOf(b.kinds),
-          }))}
-        />
-        <Show when={(upkeep()?.length ?? 0) > 0}>
-          <div class="flex flex-wrap items-center gap-1.5 border-b px-4 py-1.5">
-            <span class="mr-1 text-[11px] font-medium text-muted-foreground">Maintenance</span>
-            <For each={upkeep()}>
-              {(m) => (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  title={m.description}
-                  disabled={applying() || upkeepRunning()}
-                  onClick={() => setPendingUpkeep(m)}
-                >
-                  {m.label}
-                </Button>
+          class="gap-0"
+        >
+          <TabsList class="mx-4 mt-3 self-start">
+            <For each={activeBackends()}>
+              {(b) => (
+                <TabsTrigger value={b.id}>
+                  {b.label}
+                  <Badge variant="secondary">{rowsOf(b.kinds).length}</Badge>
+                  <Show when={alertOf(b.kinds)}>
+                    <span class="size-1.5 rounded-full bg-destructive" title="Has pending changes" />
+                  </Show>
+                </TabsTrigger>
               )}
             </For>
-          </div>
-        </Show>
-        <Show when={subTabs().length > 1}>
-          <SegmentedTabs
-            value={kind()}
-            onChange={(id) => setKind(id as PackageKind)}
-            tabs={subTabs().map((t) => ({
-              id: t.kind,
-              label: kindLabels[t.kind],
-              count: t.rows.length,
-              alert: t.rows.some((i) => i.action !== "ok"),
-            }))}
-          />
-        </Show>
-        <div class="flex-1 overflow-auto">
-          <table class="w-full text-left">
-            <thead class="sticky top-0 bg-background text-[11px] text-muted-foreground">
-              <tr class="border-b">
-                <th class="px-4 py-2 font-medium">Name</th>
-                <th class="px-4 py-2 font-medium max-md:hidden">Version</th>
-                <th class="px-4 py-2 font-medium max-md:hidden">Profile</th>
-                <th class="px-4 py-2 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y">
-              <For each={declared()}>{(i) => <PackageRow item={i} />}</For>
-              <Show when={pruned().length > 0}>
-                <tr class="bg-danger/5">
-                  <td colspan={4} class="px-4 py-1.5 text-[11px] font-medium text-danger">
-                    Installed but not listed · {pruned().length} will be pruned
-                  </td>
+          </TabsList>
+          <Show when={(upkeep()?.length ?? 0) > 0}>
+            <div class="mt-3 flex flex-wrap items-center gap-1.5 border-y px-4 py-1.5">
+              <span class="mr-1 text-[11px] font-medium text-muted-foreground">Maintenance</span>
+              <For each={upkeep()}>
+                {(m) => (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    title={m.description}
+                    disabled={applying() || upkeepRunning()}
+                    onClick={() => setPendingUpkeep(m)}
+                  >
+                    {m.label}
+                  </Button>
+                )}
+              </For>
+            </div>
+          </Show>
+          <Show when={subTabs().length > 1}>
+            <Tabs
+              value={kind() ?? ""}
+              onChange={(id) => setKind(id as PackageKind)}
+              class="mt-2"
+            >
+              <TabsList variant="line" class="px-4">
+                <For each={subTabs()}>
+                  {(t) => (
+                    <TabsTrigger value={t.kind}>
+                      {kindLabels[t.kind]}
+                      <Badge variant="secondary">{t.rows.length}</Badge>
+                      <Show when={t.rows.some((i) => i.action !== "ok")}>
+                        <span class="size-1.5 rounded-full bg-destructive" title="Has pending changes" />
+                      </Show>
+                    </TabsTrigger>
+                  )}
+                </For>
+              </TabsList>
+            </Tabs>
+          </Show>
+          <div class="flex-1 overflow-auto">
+            <table class="w-full text-left">
+              <thead class="sticky top-0 bg-background text-[11px] text-muted-foreground">
+                <tr class="border-b">
+                  <th class="px-4 py-2 font-medium">Name</th>
+                  <th class="px-4 py-2 font-medium max-md:hidden">Version</th>
+                  <th class="px-4 py-2 font-medium max-md:hidden">Profile</th>
+                  <th class="px-4 py-2 font-medium">Status</th>
                 </tr>
-                <For each={pruned()}>{(i) => <PackageRow item={i} />}</For>
-              </Show>
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody class="divide-y">
+                <For each={declared()}>{(i) => <PackageRow item={i} />}</For>
+                <Show when={pruned().length > 0}>
+                  <tr class="bg-destructive/5">
+                    <td colspan={4} class="px-4 py-1.5 text-[11px] font-medium text-destructive">
+                      Installed but not listed · {pruned().length} will be pruned
+                    </td>
+                  </tr>
+                  <For each={pruned()}>{(i) => <PackageRow item={i} />}</For>
+                </Show>
+              </tbody>
+            </table>
+          </div>
+        </Tabs>
       </Show>
       <Dialog
         open={pendingUpkeep() !== null}
-        title={pendingUpkeep()?.label ?? "Maintenance"}
-        onClose={() => setPendingUpkeep(null)}
+        onOpenChange={(open) => {
+          if (!open) setPendingUpkeep(null);
+        }}
       >
-        <div class="space-y-3 p-4 text-xs">
-          <p>{pendingUpkeep()?.description}</p>
-          <p class="font-mono text-[11px] text-muted-foreground">{pendingUpkeep()?.command}</p>
-          <div class="flex justify-end gap-2 pt-1">
-            <Button size="sm" variant="ghost" onClick={() => setPendingUpkeep(null)}>
+        <DialogContent class="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{pendingUpkeep()?.label ?? "Maintenance"}</DialogTitle>
+            <DialogDescription>{pendingUpkeep()?.description}</DialogDescription>
+          </DialogHeader>
+          <p class="selectable rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
+            {pendingUpkeep()?.command}
+          </p>
+          <DialogFooter>
+            <Button size="sm" variant="outline" onClick={() => setPendingUpkeep(null)}>
               Cancel
             </Button>
             <Button
@@ -333,8 +376,8 @@ export function PackagesView(props: {
             >
               Run
             </Button>
-          </div>
-        </div>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
       <ApplyLogDialog
         open={applyLog.open()}

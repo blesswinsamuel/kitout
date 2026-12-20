@@ -3,9 +3,19 @@ import type { JSX } from "solid-js";
 import type { Action } from "../lib/api";
 import { Badge } from "./ui/badge";
 
+type Tone = "neutral" | "success" | "warning" | "danger" | "conflict";
+
+const badgeVariants: Record<Tone, "secondary" | "success-light" | "warning-light" | "destructive-light" | "outline"> = {
+  neutral: "secondary",
+  success: "success-light",
+  warning: "warning-light",
+  danger: "destructive-light",
+  conflict: "outline",
+};
+
 export const actionMeta: Record<
   Action,
-  { label: string; tone: "neutral" | "success" | "warning" | "danger" | "conflict"; icon: () => JSX.Element }
+  { label: string; tone: Tone; icon: () => JSX.Element }
 > = {
   conflict: { label: "Conflict", tone: "conflict", icon: () => <CircleAlert /> },
   create: { label: "Create", tone: "success", icon: () => <Plus /> },
@@ -16,7 +26,15 @@ export const actionMeta: Record<
 };
 
 export function ActionBadge(props: { action: Action }) {
-  return <Badge tone={actionMeta[props.action].tone}>{actionMeta[props.action].label}</Badge>;
+  const meta = () => actionMeta[props.action];
+  return (
+    <Badge
+      variant={badgeVariants[meta().tone]}
+      class={meta().tone === "conflict" ? "border-conflict/20 bg-conflict/10 text-conflict" : undefined}
+    >
+      {meta().label}
+    </Badge>
+  );
 }
 
 export function ActionIcon(props: { action: Action }) {
@@ -25,10 +43,10 @@ export function ActionIcon(props: { action: Action }) {
     <span
       class="flex size-5 shrink-0 items-center justify-center rounded [&_svg]:size-3"
       classList={{
-        "bg-conflict/15 text-conflict": tone() === "conflict",
-        "bg-success/15 text-success": tone() === "success",
-        "bg-warning/15 text-warning": tone() === "warning",
-        "bg-danger/15 text-danger": tone() === "danger",
+        "bg-conflict/10 text-conflict": tone() === "conflict",
+        "bg-success text-success-foreground": tone() === "success",
+        "bg-warning text-warning-foreground": tone() === "warning",
+        "bg-destructive/10 text-destructive": tone() === "danger",
         "bg-muted text-muted-foreground": tone() === "neutral",
       }}
     >

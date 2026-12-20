@@ -1,9 +1,19 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { ExternalLink, FolderOpen, GitBranch } from "lucide-solid";
+import { ExternalLink, FolderOpen, GitBranch, TriangleAlert } from "lucide-solid";
 import { createEffect, createResource, createSignal, For, Show } from "solid-js";
 import { PageHeader } from "../components/page";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Card, CardHeader } from "../components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "../components/ui/card";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+import { Switch } from "../components/ui/switch";
 import {
   api,
   errorMessage,
@@ -13,7 +23,7 @@ import {
   type HostSummary,
   type MachineInfo,
 } from "../lib/api";
-import { cn } from "../lib/cn";
+import { cn } from "../lib/utils";
 
 /** Offered on a machine that has not been pointed at a repo yet. */
 const DEFAULT_REPO = "~/dotfiles";
@@ -70,37 +80,34 @@ function WebCard() {
     });
 
   return (
-    <Card>
-      <CardHeader
-        title="Web UI"
-        description="Serve this UI to a browser on this machine, and through devyard."
-      />
-      <div class="space-y-3 p-4">
-        <label class="flex items-center justify-between gap-4 text-[13px]">
-          Serve in a browser
-          <input
-            type="checkbox"
-            checked={enabled()}
-            onChange={(e) => setEnabled(e.currentTarget.checked)}
-            class="size-3.5 accent-primary"
-          />
-        </label>
-        <label class="flex items-center justify-between gap-4 text-[13px]">
-          Port
-          <input
+    <Card class="gap-0">
+      <CardHeader class="border-b">
+        <CardTitle>Web UI</CardTitle>
+        <CardDescription>Serve this UI to a browser on this machine, and through devyard.</CardDescription>
+      </CardHeader>
+      <CardContent class="space-y-3 pt-4">
+        <div class="flex items-center justify-between gap-4">
+          <Label for="web-enabled">Serve in a browser</Label>
+          <Switch id="web-enabled" size="sm" checked={enabled()} onChange={setEnabled} />
+        </div>
+        <div class="flex items-center justify-between gap-4">
+          <Label for="web-port">Port</Label>
+          <Input
+            id="web-port"
             value={port()}
             onInput={(e) => setPort(e.currentTarget.value)}
-            class="h-7 w-20 rounded-md border bg-background px-2 text-right font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:w-24 max-sm:text-base"
+            class="w-20 text-right font-mono max-sm:w-24"
           />
-        </label>
+        </div>
         <div class="flex gap-2">
-          <input
+          <Input
             type="password"
             value={password()}
             onInput={(e) => setPassword(e.currentTarget.value)}
             placeholder={status()?.hasPassword ? "A password is set" : "No password"}
             autocomplete="new-password"
-            class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+            aria-label="Password"
+            class="min-w-0 flex-1"
           />
           <Show when={status()?.hasPassword}>
             <Button variant="outline" onClick={removePassword} disabled={busy()}>
@@ -113,9 +120,10 @@ function WebCard() {
           machine only; devyard proxies it. Changing the password signs browsers out.
         </div>
         <Show when={error()}>
-          <div class="selectable rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-            {error()}
-          </div>
+          <Alert variant="destructive" class="selectable">
+            <TriangleAlert />
+            <AlertDescription>{error()}</AlertDescription>
+          </Alert>
         </Show>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="min-w-0 truncate font-mono text-[11px] text-muted-foreground">
@@ -130,7 +138,7 @@ function WebCard() {
             </Button>
           </div>
         </div>
-      </div>
+      </CardContent>
     </Card>
   );
 }
@@ -219,53 +227,64 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
           <Show when={props.firstRun}>
             <div class="space-y-1 pb-2">
               <div class="text-lg font-semibold">Welcome to loadout</div>
-              <div class="text-muted-foreground">
+              <div class="text-xs text-muted-foreground">
                 Point loadout at the repo that holds your <span class="font-mono">loadout.yaml</span>, then pick which
                 host this machine is. Nothing is changed until you review and apply.
               </div>
             </div>
           </Show>
 
-          <Card>
-            <CardHeader title="Repo" description="Your dotfiles repo, cloned on this machine." />
-            <div class="flex gap-2 p-4">
-              <input
-                value={repo()}
-                onChange={(e) => {
-                  setRepo(e.currentTarget.value);
-                  void loadHosts(e.currentTarget.value);
-                }}
-                placeholder="~/dotfiles"
-                class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
-              />
-              <Button variant="outline" onClick={pick}>
-                <FolderOpen /> Choose…
-              </Button>            </div>
-            <Show when={missing()}>
-              <div class="space-y-2 border-t p-4">
-                <div class="text-xs text-muted-foreground">
-                  <span class="font-mono">{repo()}</span> does not exist yet. Clone your repo into it.
-                </div>
-                <div class="flex gap-2">
-                  <input
-                    value={gitUrl()}
-                    onInput={(e) => setGitUrl(e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void clone();
-                    }}
-                    placeholder="git@github.com:you/dotfiles.git"
-                    class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
-                  />
-                  <Button onClick={() => void clone()} disabled={!gitUrl().trim() || cloning()}>
-                    <GitBranch /> {cloning() ? "Cloning…" : "Clone"}
-                  </Button>
-                </div>
+          <Card class="gap-0">
+            <CardHeader class="border-b">
+              <CardTitle>Repo</CardTitle>
+              <CardDescription>Your dotfiles repo, cloned on this machine.</CardDescription>
+            </CardHeader>
+            <CardContent class="space-y-3 pt-4">
+              <div class="flex gap-2">
+                <Input
+                  value={repo()}
+                  onChange={(e) => {
+                    setRepo(e.currentTarget.value);
+                    void loadHosts(e.currentTarget.value);
+                  }}
+                  placeholder="~/dotfiles"
+                  aria-label="Repo path"
+                  class="min-w-0 flex-1 font-mono"
+                />
+                <Button variant="outline" onClick={pick}>
+                  <FolderOpen /> Choose…
+                </Button>
               </div>
-            </Show>
+              <Show when={missing()}>
+                <div class="space-y-2 border-t pt-3">
+                  <div class="text-xs text-muted-foreground">
+                    <span class="font-mono">{repo()}</span> does not exist yet. Clone your repo into it.
+                  </div>
+                  <div class="flex gap-2">
+                    <Input
+                      value={gitUrl()}
+                      onInput={(e) => setGitUrl(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void clone();
+                      }}
+                      placeholder="git@github.com:you/dotfiles.git"
+                      aria-label="Git URL"
+                      class="min-w-0 flex-1 font-mono"
+                    />
+                    <Button onClick={() => void clone()} disabled={!gitUrl().trim() || cloning()}>
+                      <GitBranch /> {cloning() ? "Cloning…" : "Clone"}
+                    </Button>
+                  </div>
+                </div>
+              </Show>
+            </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader title="Host" description="Which machine in the repo this is." />
+          <Card class="gap-0">
+            <CardHeader class="border-b">
+              <CardTitle>Host</CardTitle>
+              <CardDescription>Which machine in the repo this is.</CardDescription>
+            </CardHeader>
             <div class="space-y-1 p-2">
               <Show when={hosts().length > 0} fallback={<div class="p-2 text-xs text-muted-foreground">Choose a repo first.</div>}>
                 <For each={hosts()}>
@@ -292,7 +311,10 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
           </Show>
 
           <Show when={error()}>
-            <div class="selectable rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">{error()}</div>
+            <Alert variant="destructive" class="selectable">
+              <TriangleAlert />
+              <AlertDescription>{error()}</AlertDescription>
+            </Alert>
           </Show>
 
           <div class="flex flex-wrap items-center justify-between gap-2">

@@ -2,9 +2,11 @@ import { CheckCircle2, ChevronLeft, RotateCw } from "lucide-solid";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { ActionBadge, ActionIcon } from "../components/action";
 import { ApplyLogDialog, ApplyProgressBar, useApplyLog } from "../components/apply-log";
+import { Banner } from "../components/banner";
 import { DiffView } from "../components/diff-view";
 import { EmptyState, PageHeader } from "../components/page";
 import { Button } from "../components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import {
   errorMessage,
   type Action,
@@ -14,7 +16,7 @@ import {
   type Plan,
   type Resolution,
 } from "../lib/api";
-import { cn } from "../lib/cn";
+import { cn } from "../lib/utils";
 
 const order: Action[] = ["conflict", "create", "update", "remove", "blocked"];
 const groupLabel: Record<Action, string> = {
@@ -25,6 +27,12 @@ const groupLabel: Record<Action, string> = {
   blocked: "Blocked",
   ok: "Up to date",
 };
+
+const resolutionOptions: readonly (readonly [Resolution, string, string])[] = [
+  ["overwrite", "Overwrite", "Back up the file on disk, then write the repo version."],
+  ["adopt", "Adopt", "Copy the file on disk into the repo, then manage it."],
+  ["skip", "Skip", "Leave it alone for now."],
+];
 
 /** One row of the change list, whatever section it came from. */
 interface Change {
@@ -169,32 +177,38 @@ export function ChangesView(props: {
 
       <Show when={report()}>
         {(r) => (
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b bg-success/10 px-4 py-2 text-xs">
-            <span>
-              Applied {r().results.filter((x) => x.outcome === "applied").length}, skipped{" "}
-              {r().results.filter((x) => x.outcome === "skipped").length}, failed{" "}
-              {r().results.filter((x) => x.outcome === "failed").length}.
-              {r().backupDir && <span class="text-muted-foreground"> Backups in {r().backupDir}</span>}
-            </span>
-            <div class="flex items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
-                Log
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => setReport(null)}>
-                Dismiss
-              </Button>
-            </div>
-          </div>
+          <Banner
+            tone="success"
+            actions={
+              <>
+                <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
+                  Log
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setReport(null)}>
+                  Dismiss
+                </Button>
+              </>
+            }
+          >
+            Applied {r().results.filter((x) => x.outcome === "applied").length}, skipped{" "}
+            {r().results.filter((x) => x.outcome === "skipped").length}, failed{" "}
+            {r().results.filter((x) => x.outcome === "failed").length}.
+            {r().backupDir && <span class="opacity-80"> Backups in {r().backupDir}</span>}
+          </Banner>
         )}
       </Show>
 
       <Show when={error()}>
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b bg-danger/10 px-4 py-2 text-xs text-danger">
-          <span class="selectable">{error()}</span>
-          <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
-            Log
-          </Button>
-        </div>
+        <Banner
+          tone="destructive"
+          actions={
+            <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
+              Log
+            </Button>
+          }
+        >
+          {error()}
+        </Banner>
       </Show>
 
       <Show
@@ -299,32 +313,27 @@ export function ChangesView(props: {
                   <Show when={i().action === "conflict" && i().resolvable}>
                     <div class="space-y-2 rounded-lg border p-3">
                       <div class="text-xs font-medium">How should loadout handle this file?</div>
-                      <div class="inline-flex rounded-md border bg-muted p-0.5">
-                        <For
-                          each={
-                            [
-                              ["overwrite", "Overwrite", "Back up the file on disk, then write the repo version."],
-                              ["adopt", "Adopt", "Copy the file on disk into the repo, then manage it."],
-                              ["skip", "Skip", "Leave it alone for now."],
-                            ] as const
-                          }
-                        >
-                          {([value, label, hint]) => (
-                            <button
-                              type="button"
-                              title={hint}
-                              disabled={value === "adopt" && !i().canAdopt}
-                              onClick={() => setResolutions({ ...resolutions(), [i().id]: value })}
-                              class={cn(
-                                "h-6 rounded px-3 text-xs font-medium disabled:opacity-40",
-                                resolutionOf(i()) === value ? "bg-background shadow-sm" : "text-muted-foreground",
-                              )}
-                            >
-                              {label}
-                            </button>
-                          )}
-                        </For>
-                      </div>
+                      <Tabs
+                        value={resolutionOf(i())}
+                        onChange={(value) => {
+                          const next = resolutionOptions.find(([id]) => id === value);
+                          if (next) setResolutions({ ...resolutions(), [i().id]: next[0] });
+                        }}
+                      >
+                        <TabsList>
+                          <For each={resolutionOptions}>
+                            {([value, label, hint]) => (
+                              <TabsTrigger
+                                value={value}
+                                title={hint}
+                                disabled={value === "adopt" && !i().canAdopt}
+                              >
+                                {label}
+                              </TabsTrigger>
+                            )}
+                          </For>
+                        </TabsList>
+                      </Tabs>
                       <div class="text-[11px] text-muted-foreground">
                         {resolutionOf(i()) === "overwrite"
                           ? "The current file is moved to the backups folder before writing."

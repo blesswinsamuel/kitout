@@ -23,7 +23,7 @@ export function PlannedView(props: { id: keyof typeof planned }) {
       <PageHeader title={p().title} />
       <EmptyState icon={p().icon()} title={p().title}>
         <div class="space-y-3">
-          <Badge tone="primary">Planned</Badge>
+          <Badge variant="primary-light">Planned</Badge>
           <p>{p().body}</p>
         </div>
       </EmptyState>

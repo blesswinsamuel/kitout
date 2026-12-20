@@ -1,3 +1,4 @@
+import path from "node:path";
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 import tailwindcss from "@tailwindcss/vite";
@@ -11,6 +12,11 @@ const WEB_UI_PORT = 1421;
 
 export default defineConfig({
   plugins: [solid(), tailwindcss()],
+  resolve: {
+    alias: {
+      "@": path.resolve(import.meta.dirname, "./src"),
+    },
+  },
   clearScreen: false,
   server: {
     // Bind IPv4 loopback explicitly: devyard proxies to 127.0.0.1, while Vite's
