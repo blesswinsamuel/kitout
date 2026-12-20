@@ -19,6 +19,8 @@ pub trait Executor: Send + Sync {
     fn available(&self, program: &str) -> bool;
     /// Runs `program`, returning its stdout. Errors carry stderr.
     fn output(&self, program: &str, args: &[&str]) -> Result<String>;
+    /// Like [`Executor::output`], with extra environment variables set.
+    fn output_env(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<String>;
     /// Runs `program`, handing each output line to `on_line` as it arrives.
     /// Errors carry the tail of stderr.
     fn run(&self, program: &str, args: &[&str], on_line: &mut dyn FnMut(Line<'_>)) -> Result<()>;
@@ -70,8 +72,12 @@ impl Command {
         process
     }
 
-    fn spawn(program: &str, args: &[&str]) -> Result<std::process::Output> {
-        Command::process(program, args)
+    fn spawn(program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<std::process::Output> {
+        let mut process = Command::process(program, args);
+        for (key, value) in env {
+            process.env(key, value);
+        }
+        process
             .output()
             .with_context(|| format!("runner: {program} {}", args.join(" ")))
     }
@@ -101,7 +107,11 @@ impl Executor for Command {
     }
 
     fn output(&self, program: &str, args: &[&str]) -> Result<String> {
-        let out = Command::spawn(program, args)?;
+        self.output_env(program, args, &[])
+    }
+
+    fn output_env(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<String> {
+        let out = Command::spawn(program, args, env)?;
         if !out.status.success() {
             return Err(Command::failure(
                 program,
@@ -381,6 +391,15 @@ pub(crate) mod fake {
                 .get(&key)
                 .cloned()
                 .ok_or_else(|| anyhow!("no canned output for {key:?}"))
+        }
+
+        fn output_env(
+            &self,
+            program: &str,
+            args: &[&str],
+            _env: &[(&str, &str)],
+        ) -> Result<String> {
+            self.output(program, args)
         }
 
         fn run(

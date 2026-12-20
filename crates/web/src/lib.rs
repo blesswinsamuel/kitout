@@ -220,6 +220,10 @@ fn api(request: Request, path: &str, state: &State) {
         "overview" => reply(request, engine().and_then(|engine| engine.overview())),
         "plan" => reply(request, engine().and_then(|engine| engine.plan())),
         "agents_info" => reply(request, engine().and_then(|engine| engine.agents_info())),
+        "skills_check" => reply(request, engine().and_then(|engine| engine.skills_check())),
+        "skills_update" => with_body::<SkillsUpdateArgs, _>(request, |args| {
+            engine()?.skills_update(&args.names, args.force)
+        }),
         "models" => with_body::<ModelsArgs, _>(request, |args| engine()?.models(args.refresh)),
         "save_agents" => with_body::<SaveAgentsArgs, _>(request, |args| {
             engine()?.save_agents(&args.profile, &args.agents)?;
@@ -376,6 +380,14 @@ struct ModelsArgs {
 struct SaveAgentsArgs {
     profile: String,
     agents: loadout_core::config::Agents,
+}
+
+#[derive(Deserialize)]
+struct SkillsUpdateArgs {
+    #[serde(default)]
+    names: Vec<String>,
+    #[serde(default)]
+    force: bool,
 }
 
 #[derive(Deserialize)]

@@ -11,6 +11,7 @@ use loadout_core::maintenance::{Maintenance, MaintenanceOutcome};
 use loadout_core::models::{self, Catalog, CatalogModel, CatalogProvider};
 use loadout_core::nix::{ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
 use loadout_core::packages::{PackageBackend, PackageKind};
+use loadout_core::skills::{SkillCheckState, SkillUpdateState};
 use loadout_core::{
     Action, ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Outcome, Plan, PlanItem,
     Resolution, paths, repo,
@@ -60,6 +61,11 @@ enum Command {
     Status,
     /// Show the agent harnesses and skills configured for this host
     Agents,
+    /// Check or update skills pinned in loadout.lock
+    Skills {
+        #[command(subcommand)]
+        action: SkillsCommand,
+    },
     /// List providers and models from models.dev
     Models {
         #[command(subcommand)]
@@ -95,6 +101,21 @@ enum Command {
         /// Which tool to maintain
         #[arg(value_enum)]
         action: MaintainArg,
+    },
+}
+
+#[derive(Subcommand)]
+enum SkillsCommand {
+    /// Check each pinned skill's upstream branch for new commits
+    Check,
+    /// Copy selected pinned skills from upstream and move their pins
+    Update {
+        /// Skill names from loadout.lock; default is every pinned skill
+        #[arg(value_name = "NAME")]
+        names: Vec<String>,
+        /// Replace skills even when they have uncommitted changes
+        #[arg(long)]
+        force: bool,
     },
 }
 
@@ -288,6 +309,46 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 ExitCode::SUCCESS
             })
+        }
+        Command::Skills { action } => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            match action {
+                SkillsCommand::Check => {
+                    let statuses = engine.skills_check()?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&statuses)?);
+                    } else {
+                        print_skill_statuses(&statuses);
+                    }
+                    let outdated = statuses
+                        .iter()
+                        .any(|status| status.state != SkillCheckState::UpToDate);
+                    Ok(if outdated {
+                        ExitCode::from(2)
+                    } else {
+                        ExitCode::SUCCESS
+                    })
+                }
+                SkillsCommand::Update { names, force } => {
+                    let report = engine.skills_update(&names, force)?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&report)?);
+                    } else {
+                        print_skill_report(&report);
+                    }
+                    Ok(
+                        if report
+                            .outcomes
+                            .iter()
+                            .any(|outcome| outcome.state == SkillUpdateState::Error)
+                        {
+                            ExitCode::FAILURE
+                        } else {
+                            ExitCode::SUCCESS
+                        },
+                    )
+                }
+            }
         }
         Command::Models { action } => {
             let state_dir = paths::state_dir()?;
@@ -543,6 +604,66 @@ fn print_models_provider(provider: &CatalogProvider) {
     }
 }
 
+fn short_commit(commit: &str) -> &str {
+    &commit[..commit.len().min(7)]
+}
+
+fn print_skill_statuses(statuses: &[loadout_core::skills::SkillUpdateStatus]) {
+    if statuses.is_empty() {
+        println!("No pinned skills in loadout.lock.");
+        return;
+    }
+    for status in statuses {
+        let label = match status.state {
+            SkillCheckState::UpToDate => "up to date",
+            SkillCheckState::UpdateAvailable => "update available",
+            SkillCheckState::Unpinned => "unpinned",
+            SkillCheckState::Error => "error",
+        };
+        let at = if status.path.is_empty() {
+            String::new()
+        } else {
+            format!(" · {}", status.path)
+        };
+        println!(
+            "{:<30} {:<17} {}@{}{at}",
+            status.name, label, status.source, status.reference
+        );
+        if status.state == SkillCheckState::UpdateAvailable {
+            let pinned = status.pinned.as_deref().map(short_commit).unwrap_or("?");
+            let latest = status.latest.as_deref().map(short_commit).unwrap_or("?");
+            println!("  {pinned} -> {latest}");
+        }
+        if let Some(error) = &status.error {
+            println!("  {error}");
+        }
+    }
+}
+
+fn print_skill_report(report: &loadout_core::skills::SkillUpdateReport) {
+    for outcome in &report.outcomes {
+        match outcome.state {
+            SkillUpdateState::Updated => {
+                let previous = outcome
+                    .previous
+                    .as_deref()
+                    .map(short_commit)
+                    .unwrap_or("unpinned");
+                let commit = outcome.commit.as_deref().map(short_commit).unwrap_or("?");
+                println!("{:<30} updated {previous} -> {commit}", outcome.name);
+            }
+            SkillUpdateState::UpToDate => {
+                let commit = outcome.commit.as_deref().map(short_commit).unwrap_or("?");
+                println!("{:<30} up to date {commit}", outcome.name);
+            }
+            SkillUpdateState::Error => {
+                let error = outcome.error.as_deref().unwrap_or("failed");
+                println!("{:<30} error: {error}", outcome.name);
+            }
+        }
+    }
+}
+
 fn print_agents(info: &loadout_core::agents::AgentsInfo) {
     println!("host: {}", info.host);
     if info.active_harnesses.is_empty() {
@@ -602,6 +723,37 @@ fn print_agents(info: &loadout_core::agents::AgentsInfo) {
                 Some(description) => println!("  {:<30} {description}", skill.name),
                 None => println!("  {}", skill.name),
             }
+        }
+    }
+    if !info.skill_sources.is_empty() {
+        println!("pinned skills:");
+        for skill in &info.skill_sources {
+            let commit = skill
+                .commit
+                .as_deref()
+                .map(short_commit)
+                .unwrap_or("unpinned");
+            let at = if skill.path.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", skill.path)
+            };
+            let mut flags = Vec::new();
+            if !skill.present {
+                flags.push("not in repo");
+            }
+            if skill.dirty {
+                flags.push("uncommitted");
+            }
+            let flags = if flags.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", flags.join(", "))
+            };
+            println!(
+                "  {:<30} {}@{}{at} {commit}{flags}",
+                skill.name, skill.source, skill.reference
+            );
         }
     }
 }

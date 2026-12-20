@@ -176,6 +176,46 @@ export interface ActiveHarness {
   entries: HarnessEntry[];
 }
 
+export interface LockedSkill {
+  name: string;
+  source: string;
+  ref: string;
+  path: string;
+  commit: string | null;
+  exclude: string[];
+  /** Whether the skill directory exists in the repo's skills source. */
+  present: boolean;
+  /** Whether the skill directory has uncommitted changes in git. */
+  dirty: boolean;
+}
+
+export type SkillCheckState = "up-to-date" | "update-available" | "unpinned" | "error";
+
+export interface SkillUpdateStatus {
+  name: string;
+  source: string;
+  ref: string;
+  path: string;
+  pinned: string | null;
+  latest: string | null;
+  state: SkillCheckState;
+  error: string | null;
+}
+
+export type SkillUpdateState = "updated" | "up-to-date" | "error";
+
+export interface SkillUpdateOutcome {
+  name: string;
+  previous: string | null;
+  commit: string | null;
+  state: SkillUpdateState;
+  error: string | null;
+}
+
+export interface SkillUpdateReport {
+  outcomes: SkillUpdateOutcome[];
+}
+
 export interface AgentsInfo {
   host: string;
   profiles: ProfileAgents[];
@@ -185,6 +225,7 @@ export interface AgentsInfo {
   providers: Record<string, Provider>;
   activeHarnesses: ActiveHarness[];
   blocked: string | null;
+  skillSources: LockedSkill[];
 }
 
 export interface HostSummary {
@@ -475,6 +516,9 @@ export const api = {
   plan: () => call<Plan>("plan"),
   agentsInfo: () => call<AgentsInfo>("agents_info"),
   saveAgents: (profile: string, agents: Agents) => call<void>("save_agents", { profile, agents }),
+  skillsCheck: () => call<SkillUpdateStatus[]>("skills_check"),
+  skillsUpdate: (names: string[], force = false) =>
+    call<SkillUpdateReport>("skills_update", { names, force }),
   /** Providers and models from models.dev, cached; `refresh` fetches a new snapshot. */
   models: (refresh = false) => call<ModelsCatalog>("models", { refresh }),
   apply: (resolutions: Record<string, Resolution>, onEvent: (event: ApplyEvent) => void) =>

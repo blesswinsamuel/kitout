@@ -222,6 +222,21 @@ async fn save_agents(profile: String, agents: loadout_core::config::Agents) -> C
     blocking(move || engine()?.save_agents(&profile, &agents)).await
 }
 
+/// Checks each skill pinned in loadout.lock against its upstream branch.
+#[tauri::command]
+async fn skills_check() -> CmdResult<Vec<loadout_core::skills::SkillUpdateStatus>> {
+    blocking(|| engine()?.skills_check()).await
+}
+
+/// Copies selected pinned skills from upstream and moves their pins.
+#[tauri::command]
+async fn skills_update(
+    names: Vec<String>,
+    force: bool,
+) -> CmdResult<loadout_core::skills::SkillUpdateReport> {
+    blocking(move || engine()?.skills_update(&names, force)).await
+}
+
 /// Providers and models from models.dev (cached; `refresh` fetches again).
 #[tauri::command]
 async fn models(refresh: bool) -> CmdResult<loadout_core::models::Catalog> {
@@ -394,6 +409,8 @@ pub fn run() {
             nix_switch,
             agents_info,
             save_agents,
+            skills_check,
+            skills_update,
             models,
             maintenance,
             run_maintenance,

@@ -1,4 +1,4 @@
-import { Plus, RefreshCcw, Trash2, TriangleAlert } from "lucide-solid";
+import { Download, Plus, RefreshCcw, Trash2, TriangleAlert } from "lucide-solid";
 import {
   createEffect,
   createMemo,
@@ -23,6 +23,7 @@ import {
   type ModelsCatalog,
   type Provider,
   type ProviderApi,
+  type SkillUpdateStatus,
   type Skills,
 } from "../lib/api";
 import { cn } from "../lib/cn";
@@ -123,6 +124,9 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
   const [catalog, setCatalog] = createSignal<ModelsCatalog | null>(null);
   const [catalogError, setCatalogError] = createSignal<string | null>(null);
   const [catalogLoading, setCatalogLoading] = createSignal(false);
+  const [checking, setChecking] = createSignal(false);
+  const [updating, setUpdating] = createSignal<string | null>(null);
+  const [skillStatuses, setSkillStatuses] = createSignal<Record<string, SkillUpdateStatus>>({});
 
   const loadCatalog = async (refresh: boolean) => {
     setCatalogLoading(true);
@@ -399,6 +403,83 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
     setError(null);
     setNotice(null);
     await refetch();
+  };
+
+  const pinnedSkills = () => info()?.skillSources ?? [];
+  const statusFor = (name: string) => skillStatuses()[name];
+  const needsUpdate = (name: string) => {
+    const state = statusFor(name)?.state;
+    return state === "update-available" || state === "unpinned";
+  };
+  const updatable = () =>
+    pinnedSkills()
+      .filter((skill) => !skill.dirty && needsUpdate(skill.name))
+      .map((skill) => skill.name);
+  const shortCommit = (commit: string | null | undefined) =>
+    commit ? commit.slice(0, 7) : "unpinned";
+
+  const checkSkills = async () => {
+    setChecking(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const statuses = await api.skillsCheck();
+      setSkillStatuses(Object.fromEntries(statuses.map((status) => [status.name, status])));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const updateSkills = async (names: string[]) => {
+    if (names.length === 0) return;
+    setUpdating(names.length === 1 ? names[0] : "all");
+    setError(null);
+    setNotice(null);
+    try {
+      const report = await api.skillsUpdate(names);
+      const updated = report.outcomes.filter((outcome) => outcome.state === "updated").length;
+      const errors = report.outcomes.filter((outcome) => outcome.state === "error");
+      await refetch();
+      await props.onSaved();
+      setSkillStatuses((previous) => {
+        const next = { ...previous };
+        for (const outcome of report.outcomes) {
+          const current = next[outcome.name];
+          if (!current) continue;
+          if (outcome.state === "updated") {
+            next[outcome.name] = {
+              ...current,
+              pinned: outcome.commit,
+              latest: outcome.commit,
+              state: "up-to-date",
+              error: null,
+            };
+          } else if (outcome.state === "up-to-date") {
+            next[outcome.name] = { ...current, state: "up-to-date", error: null };
+          }
+        }
+        return next;
+      });
+      if (errors.length > 0) {
+        setError(
+          `${updated} updated; ${errors
+            .map((outcome) => `${outcome.name}: ${outcome.error ?? "failed"}`)
+            .join("; ")}`,
+        );
+      } else if (updated > 0) {
+        setNotice(
+          `Updated ${updated} skill${updated === 1 ? "" : "s"} in the repo. Review and commit the git diff.`,
+        );
+      } else {
+        setNotice("Skills are already up to date.");
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setUpdating(null);
+    }
   };
 
   return (
@@ -894,6 +975,128 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                           </label>
                         )}
                       </For>
+                    </div>
+                  </Show>
+                </Card>
+
+                <Card>
+                  <CardHeader
+                    title="Upstream skills"
+                    description="Skills pinned to upstream git repositories in loadout.lock."
+                  >
+                    <div class="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void checkSkills()}
+                        disabled={checking() || updating() !== null || pinnedSkills().length === 0}
+                      >
+                        <RefreshCcw class={checking() ? "animate-spin" : ""} />
+                        Check for updates
+                      </Button>
+                      <Show when={updatable().length > 0}>
+                        <Button
+                          size="sm"
+                          onClick={() => void updateSkills(updatable())}
+                          disabled={updating() !== null}
+                        >
+                          <Download class={updating() === "all" ? "animate-pulse" : ""} />
+                          {updating() === "all" ? "Updating…" : `Update all (${updatable().length})`}
+                        </Button>
+                      </Show>
+                    </div>
+                  </CardHeader>
+                  <Show
+                    when={pinnedSkills().length > 0}
+                    fallback={
+                      <div class="p-4 text-xs text-muted-foreground">
+                        No upstream skills pinned in <span class="font-mono">loadout.lock</span>.
+                        Local skills are managed directly in the repo.
+                      </div>
+                    }
+                  >
+                    <div class="divide-y">
+                      <For each={pinnedSkills()}>
+                        {(skill) => {
+                          const status = () => statusFor(skill.name);
+                          const canUpdate = () => !skill.dirty && needsUpdate(skill.name);
+                          return (
+                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+                              <span class="min-w-0 w-48 shrink-0">
+                                <span class="block truncate font-mono text-[12px]">{skill.name}</span>
+                                <span class="block truncate font-mono text-[11px] text-muted-foreground">
+                                  {skill.source}@{skill.ref}
+                                  {skill.path ? ` · ${skill.path}` : ""}
+                                </span>
+                              </span>
+                              <span class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                                <Badge tone={skill.present ? "neutral" : "warning"}>
+                                  {skill.present ? "in repo" : "not in repo"}
+                                </Badge>
+                                <Show when={skill.dirty}>
+                                  <Badge tone="warning">uncommitted</Badge>
+                                </Show>
+                                <Badge tone={skill.commit ? "neutral" : "warning"}>
+                                  {shortCommit(skill.commit)}
+                                </Badge>
+                                <Show when={status()}>
+                                  {(current) => (
+                                    <>
+                                      <Show when={current().state === "up-to-date"}>
+                                        <Badge tone="success">up to date</Badge>
+                                      </Show>
+                                      <Show when={current().state === "update-available"}>
+                                        <Badge tone="primary">
+                                          {shortCommit(current().pinned)} → {shortCommit(current().latest)}
+                                        </Badge>
+                                      </Show>
+                                      <Show when={current().state === "unpinned"}>
+                                        <Badge tone="warning">
+                                          unpinned · {shortCommit(current().latest)}
+                                        </Badge>
+                                      </Show>
+                                      <Show when={current().state === "error"}>
+                                        <Badge tone="danger">check failed</Badge>
+                                      </Show>
+                                    </>
+                                  )}
+                                </Show>
+                                <Show when={status()?.error}>
+                                  {(message) => (
+                                    <span
+                                      class="selectable min-w-0 flex-1 truncate text-[11px] text-danger"
+                                      title={message()}
+                                    >
+                                      {message()}
+                                    </span>
+                                  )}
+                                </Show>
+                              </span>
+                              <Show when={status() && needsUpdate(skill.name)}>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={!canUpdate() || updating() !== null}
+                                  title={
+                                    skill.dirty
+                                      ? "Commit or discard local changes before updating"
+                                      : undefined
+                                  }
+                                  onClick={() => void updateSkills([skill.name])}
+                                >
+                                  <Download />
+                                  {updating() === skill.name ? "Updating…" : "Update"}
+                                </Button>
+                              </Show>
+                            </div>
+                          );
+                        }}
+                      </For>
+                    </div>
+                    <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
+                      Checking asks git for each branch head. Updating copies the skill from
+                      upstream into this host's skills source and moves its pin; review and commit
+                      the git diff. Skills with uncommitted changes are not replaced.
                     </div>
                   </Show>
                 </Card>

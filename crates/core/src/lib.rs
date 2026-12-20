@@ -18,6 +18,7 @@ pub mod repo;
 pub mod resolve;
 pub mod runner;
 pub mod secrets;
+pub mod skills;
 pub mod state;
 pub mod template;
 
@@ -288,6 +289,8 @@ impl Engine {
         }
         let source_dir = self.ctx.repo.join(&resolved.agents.source);
         let skills = agents::scan_skills(&source_dir)?.unwrap_or_default();
+        let skill_sources =
+            skills::locked_skills(&self.ctx.repo, &resolved.agents.source, self.exec.as_ref())?;
         let state = state::State::load(&self.ctx.state_dir)?;
         let config_home = paths::config_home(&self.ctx.home);
         let mut active_harnesses = Vec::new();
@@ -334,7 +337,30 @@ impl Engine {
             providers: merged.providers,
             active_harnesses,
             blocked: resolved.agents.blocked.clone(),
+            skill_sources,
         })
+    }
+
+    /// Checks each skill pinned in `loadout.lock` against its upstream branch.
+    pub fn skills_check(&self) -> Result<Vec<skills::SkillUpdateStatus>> {
+        skills::check(&self.ctx.repo, self.exec.as_ref())
+    }
+
+    /// Copies selected pinned skills from upstream into this host's skills
+    /// source and moves their pins in `loadout.lock`.
+    pub fn skills_update(
+        &self,
+        names: &[String],
+        force: bool,
+    ) -> Result<skills::SkillUpdateReport> {
+        let resolved = self.resolve()?;
+        skills::update(
+            &self.ctx.repo,
+            &resolved.agents.source,
+            self.exec.as_ref(),
+            names,
+            force,
+        )
     }
 
     /// Writes one profile's agents config back to `loadout.yaml`.

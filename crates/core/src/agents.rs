@@ -361,6 +361,8 @@ pub struct AgentsInfo {
     pub active_harnesses: Vec<ActiveHarness>,
     /// Why skills or provider config cannot be planned, when something is wrong.
     pub blocked: Option<String>,
+    /// Skills pinned to upstream repositories in `loadout.lock`.
+    pub skill_sources: Vec<crate::skills::LockedSkill>,
 }
 
 #[derive(Debug, Clone, Serialize)]

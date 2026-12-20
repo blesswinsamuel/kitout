@@ -117,6 +117,9 @@ loadout apply                      # asks about each conflict, then confirms
 loadout apply --package brew       # only Homebrew packages (brew, mas or mise)
 loadout status                     # only what differs; exit code 2 if anything does
 loadout hosts                      # hosts in the repo
+loadout agents                     # harnesses, skills and pinned upstream skills
+loadout skills check               # check loadout.lock pins upstream (exit 2 if updates exist)
+loadout skills update [name...]    # copy pinned skills from upstream and move pins
 ```
 
 Try the example without touching your real home directory:
