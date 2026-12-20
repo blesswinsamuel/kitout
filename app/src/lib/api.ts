@@ -165,8 +165,12 @@ export interface ModelsCatalog {
 export interface HarnessProvider {
   /** Model name written to the harness config; optional. */
   model?: string;
-  /** Harness model alias → model id (Claude Code: opus, sonnet, haiku, subagent). */
-  aliases?: Record<string, string>;
+  /** Harness-defined model slots → model id (Claude Code: opus, sonnet, haiku, subagent; OpenCode: small). */
+  slots?: Record<string, string>;
+  /** Per-agent model overrides → model id. */
+  agents?: Record<string, string>;
+  /** Ordered fallback models after the default model (OpenClaw). */
+  fallbacks?: string[];
 }
 
 export interface Harness {
@@ -201,6 +205,13 @@ export interface ProfileAgents {
   agents: Agents;
 }
 
+export interface ModelSlotSpec {
+  key: string;
+  label: string;
+  /** Where kitout writes the slot, e.g. `env.ANTHROPIC_DEFAULT_OPUS_MODEL`. */
+  target: string;
+}
+
 export interface KnownHarness {
   id: string;
   label: string;
@@ -210,6 +221,12 @@ export interface KnownHarness {
   providerApis: ProviderApi[];
   /** Whether the harness config can hold more than one provider at once. */
   multiProvider: boolean;
+  /** Harness-defined named model slots . */
+  modelSlots: ModelSlotSpec[];
+  /** Config path template for per-agent model overrides; null when unsupported. */
+  agentModelPath: string | null;
+  /** Config path for ordered fallbacks after the default model; null when unsupported. */
+  fallbacksPath: string | null;
 }
 
 export type HarnessEntryState = "managed" | "conflict" | "unmanaged";

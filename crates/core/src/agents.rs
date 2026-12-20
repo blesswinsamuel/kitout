@@ -14,6 +14,18 @@ use crate::config::{
 use crate::paths;
 use crate::state::{Entry, State, sha256};
 
+/// A named model slot a harness understands, e.g. Claude Code's `opus` alias
+/// or OpenCode's `small_model`.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelSlotSpec {
+    pub key: &'static str,
+    pub label: &'static str,
+    /// Where kitout writes the slot, such as `env.ANTHROPIC_DEFAULT_OPUS_MODEL`
+    /// or `small_model`.
+    pub target: &'static str,
+}
+
 /// A harness kitout knows about: where it reads skills and whether its
 /// provider config can be managed.
 #[derive(Debug, Clone, Copy)]
@@ -29,6 +41,14 @@ pub struct HarnessSpec {
     pub provider_apis: &'static [ProviderApi],
     /// Whether the harness config can hold more than one provider at once.
     pub multi_provider: bool,
+    /// Named model slots the harness understands beyond its default model.
+    pub model_slots: &'static [ModelSlotSpec],
+    /// Config key template for per-agent model overrides, e.g.
+    /// `agents.{name}.model`; `None` when the harness has no such overrides.
+    pub agent_model_path: Option<&'static str>,
+    /// Config key for ordered fallbacks after the default model; `None` when
+    /// the harness does not support fallbacks.
+    pub fallbacks_path: Option<&'static str>,
 }
 
 use ProviderApi::{Anthropic, Google, OpenAi, OpenAiResponses};
@@ -38,14 +58,36 @@ const CLAUDE_APIS: &[ProviderApi] = &[Anthropic];
 const CODEX_APIS: &[ProviderApi] = &[OpenAi, OpenAiResponses];
 const HERMES_APIS: &[ProviderApi] = &[OpenAi, OpenAiResponses, Anthropic];
 
-/// Claude Code model alias slots: config key → env var in
-/// `~/.claude/settings.json`.
-pub const CLAUDE_CODE_MODEL_ALIASES: &[(&str, &str)] = &[
-    ("opus", "ANTHROPIC_DEFAULT_OPUS_MODEL"),
-    ("sonnet", "ANTHROPIC_DEFAULT_SONNET_MODEL"),
-    ("haiku", "ANTHROPIC_DEFAULT_HAIKU_MODEL"),
-    ("subagent", "CLAUDE_CODE_SUBAGENT_MODEL"),
+/// Claude Code model slots: alias key → env var in `~/.claude/settings.json`.
+pub const CLAUDE_CODE_MODEL_SLOTS: &[ModelSlotSpec] = &[
+    ModelSlotSpec {
+        key: "opus",
+        label: "Opus",
+        target: "env.ANTHROPIC_DEFAULT_OPUS_MODEL",
+    },
+    ModelSlotSpec {
+        key: "sonnet",
+        label: "Sonnet",
+        target: "env.ANTHROPIC_DEFAULT_SONNET_MODEL",
+    },
+    ModelSlotSpec {
+        key: "haiku",
+        label: "Haiku",
+        target: "env.ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    },
+    ModelSlotSpec {
+        key: "subagent",
+        label: "Subagent",
+        target: "env.CLAUDE_CODE_SUBAGENT_MODEL",
+    },
 ];
+
+/// OpenCode model slots: `small` writes the lightweight-task model.
+pub const OPENCODE_MODEL_SLOTS: &[ModelSlotSpec] = &[ModelSlotSpec {
+    key: "small",
+    label: "Small",
+    target: "small_model",
+}];
 
 /// Built-in harnesses with their skills directory and provider config.
 pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
@@ -56,6 +98,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: Some("~/.claude/settings.json"),
         provider_apis: CLAUDE_APIS,
         multi_provider: false,
+        model_slots: CLAUDE_CODE_MODEL_SLOTS,
+        agent_model_path: None,
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "codex",
@@ -64,6 +109,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: Some("~/.codex/config.toml"),
         provider_apis: CODEX_APIS,
         multi_provider: true,
+        model_slots: &[],
+        agent_model_path: None,
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "opencode",
@@ -72,6 +120,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: Some("~/.config/opencode/opencode.json"),
         provider_apis: OPENCODE_APIS,
         multi_provider: true,
+        model_slots: OPENCODE_MODEL_SLOTS,
+        agent_model_path: Some("agents.{name}.model"),
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "pi",
@@ -80,6 +131,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: Some("~/.pi/agent/models.json"),
         provider_apis: OPENCODE_APIS,
         multi_provider: true,
+        model_slots: &[],
+        agent_model_path: None,
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "hermes",
@@ -88,6 +142,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: Some("~/.hermes/config.yaml"),
         provider_apis: HERMES_APIS,
         multi_provider: false,
+        model_slots: &[],
+        agent_model_path: None,
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "openclaw",
@@ -96,6 +153,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: Some("~/.openclaw/openclaw.json"),
         provider_apis: OPENCODE_APIS,
         multi_provider: true,
+        model_slots: &[],
+        agent_model_path: Some("agents.entries.{name}.model"),
+        fallbacks_path: Some("agents.defaults.model.fallbacks"),
     },
     HarnessSpec {
         id: "antigravity",
@@ -104,6 +164,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: None,
         provider_apis: &[],
         multi_provider: false,
+        model_slots: &[],
+        agent_model_path: None,
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "gemini-cli",
@@ -112,6 +175,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: None,
         provider_apis: &[],
         multi_provider: false,
+        model_slots: &[],
+        agent_model_path: None,
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "cursor",
@@ -120,6 +186,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: None,
         provider_apis: &[],
         multi_provider: false,
+        model_slots: &[],
+        agent_model_path: None,
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "vscode",
@@ -128,6 +197,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: None,
         provider_apis: &[],
         multi_provider: false,
+        model_slots: &[],
+        agent_model_path: None,
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "zed",
@@ -136,6 +208,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: None,
         provider_apis: &[],
         multi_provider: false,
+        model_slots: &[],
+        agent_model_path: None,
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "cline",
@@ -144,6 +219,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: None,
         provider_apis: &[],
         multi_provider: false,
+        model_slots: &[],
+        agent_model_path: None,
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "qwen",
@@ -152,6 +230,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: None,
         provider_apis: &[],
         multi_provider: false,
+        model_slots: &[],
+        agent_model_path: None,
+        fallbacks_path: None,
     },
     HarnessSpec {
         id: "windsurf",
@@ -160,6 +241,9 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         provider_config: None,
         provider_apis: &[],
         multi_provider: false,
+        model_slots: &[],
+        agent_model_path: None,
+        fallbacks_path: None,
     },
 ];
 
@@ -204,8 +288,14 @@ pub fn merge(into: &mut Agents, from: &Agents) {
             if configured.model.is_some() {
                 target.model = configured.model.clone();
             }
-            for (alias, model) in &configured.aliases {
-                target.aliases.insert(alias.clone(), model.clone());
+            for (slot, model) in &configured.slots {
+                target.slots.insert(slot.clone(), model.clone());
+            }
+            for (agent, model) in &configured.agents {
+                target.agents.insert(agent.clone(), model.clone());
+            }
+            if !configured.fallbacks.is_empty() {
+                target.fallbacks = configured.fallbacks.clone();
             }
         }
         if settings.default.is_some() {
@@ -395,6 +485,11 @@ pub struct KnownHarness {
     pub provider_config: Option<String>,
     pub provider_apis: Vec<String>,
     pub multi_provider: bool,
+    pub model_slots: Vec<ModelSlotSpec>,
+    /// Config key template for per-agent model overrides.
+    pub agent_model_path: Option<String>,
+    /// Config key for ordered fallbacks after the default model.
+    pub fallbacks_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -574,12 +669,14 @@ mod tests {
                         providers: [(
                             "acme".to_string(),
                             HarnessProvider {
-                                model: None,
-                                aliases: [
+                                slots: [
                                     ("opus".to_string(), "old-opus".to_string()),
                                     ("sonnet".to_string(), "old-sonnet".to_string()),
                                 ]
                                 .into(),
+                                agents: [("plan".to_string(), "old-plan".to_string())].into(),
+                                fallbacks: vec!["old-fallback".into()],
+                                ..Default::default()
                             },
                         )]
                         .into(),
@@ -615,7 +712,9 @@ mod tests {
                                 "acme".to_string(),
                                 HarnessProvider {
                                     model: Some("m".into()),
-                                    aliases: [("opus".to_string(), "new-opus".to_string())].into(),
+                                    slots: [("opus".to_string(), "new-opus".to_string())].into(),
+                                    agents: [("plan".to_string(), "new-plan".to_string())].into(),
+                                    fallbacks: vec!["new-fallback".into()],
                                 },
                             )]
                             .into(),
@@ -657,9 +756,15 @@ mod tests {
                 .as_deref(),
             Some("m")
         );
-        let aliases = &into.harnesses["claude-code"].providers["acme"].aliases;
-        assert_eq!(aliases["opus"], "new-opus");
-        assert_eq!(aliases["sonnet"], "old-sonnet");
+        let slots = &into.harnesses["claude-code"].providers["acme"].slots;
+        assert_eq!(slots["opus"], "new-opus");
+        assert_eq!(slots["sonnet"], "old-sonnet");
+        let agents = &into.harnesses["claude-code"].providers["acme"].agents;
+        assert_eq!(agents["plan"], "new-plan");
+        assert_eq!(
+            into.harnesses["claude-code"].providers["acme"].fallbacks,
+            ["new-fallback"]
+        );
         assert!(into.harnesses.contains_key("codex"));
         assert_eq!(into.providers["acme"].base_url, "https://b.test");
         assert_eq!(into.providers["acme"].api, ProviderApi::Anthropic);

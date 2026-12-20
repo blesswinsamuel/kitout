@@ -100,11 +100,18 @@ pub struct HarnessProvider {
     /// Model name written to the harness config; optional per provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// Harness model alias → model id. Only Claude Code defines aliases
-    /// (`opus`, `sonnet`, `haiku`, `subagent`); see
-    /// [`crate::agents::CLAUDE_CODE_MODEL_ALIASES`].
+    /// Harness-defined model slots → model id. Claude Code has `opus`,
+    /// `sonnet`, `haiku` and `subagent`; OpenCode has `small`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub aliases: BTreeMap<String, String>,
+    pub slots: BTreeMap<String, String>,
+    /// Per-agent model overrides → model id. OpenCode writes
+    /// `agents.<id>.model`; OpenClaw writes `agents.entries.<id>.model`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agents: BTreeMap<String, String>,
+    /// Ordered fallback models after `model`. Only OpenClaw's default
+    /// provider supports fallbacks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallbacks: Vec<String>,
 }
 
 /// Wire protocol a provider speaks.
@@ -473,6 +480,23 @@ fn validate_agents(profile: &str, agents: &Agents) -> Result<()> {
             }
             None => {}
         }
+        if let Some(default) = &settings.default
+            && !settings.providers.contains_key(default)
+        {
+            bail!(
+                "profile {profile:?}: agents.harnesses.{harness}: default {default:?} must be one of its providers"
+            );
+        }
+        let spec = crate::agents::harness_spec(harness);
+        let default_provider = match &settings.default {
+            Some(default) => Some(default.as_str()),
+            None if settings.providers.len() == 1 => {
+                settings.providers.keys().next().map(String::as_str)
+            }
+            None => None,
+        };
+        let mut slot_owner: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut agent_owner: BTreeMap<&str, &str> = BTreeMap::new();
         for (provider, configured) in &settings.providers {
             if provider.trim().is_empty()
                 || provider.chars().any(char::is_whitespace)
@@ -489,40 +513,86 @@ fn validate_agents(profile: &str, agents: &Agents) -> Result<()> {
                     "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: model must not be empty"
                 );
             }
-            if !configured.aliases.is_empty() && harness != "claude-code" {
-                bail!(
-                    "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: model aliases are only supported for claude-code"
-                );
-            }
-            for (alias, model) in &configured.aliases {
-                if !crate::agents::CLAUDE_CODE_MODEL_ALIASES
-                    .iter()
-                    .any(|(key, _)| key == alias)
-                {
-                    let known: Vec<_> = crate::agents::CLAUDE_CODE_MODEL_ALIASES
+            if !configured.slots.is_empty() {
+                let Some(spec) = spec.filter(|spec| !spec.model_slots.is_empty()) else {
+                    bail!(
+                        "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: model slots are not supported for {harness}"
+                    );
+                };
+                for (slot, model) in &configured.slots {
+                    if !spec
+                        .model_slots
                         .iter()
-                        .map(|(key, _)| *key)
-                        .collect();
+                        .any(|candidate| candidate.key == slot)
+                    {
+                        let known: Vec<_> = spec.model_slots.iter().map(|s| s.key).collect();
+                        bail!(
+                            "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: unknown model slot {slot:?} (known: {})",
+                            known.join(", ")
+                        );
+                    }
+                    if model.trim().is_empty() {
+                        bail!(
+                            "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}.slots.{slot}: model must not be empty"
+                        );
+                    }
+                    if let Some(other) = slot_owner.insert(slot.as_str(), provider.as_str()) {
+                        bail!(
+                            "profile {profile:?}: agents.harnesses.{harness}: model slot {slot:?} is set for both {other:?} and {provider:?}"
+                        );
+                    }
+                }
+            }
+            if !configured.agents.is_empty() {
+                if spec.and_then(|spec| spec.agent_model_path).is_none() {
                     bail!(
-                        "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: unknown model alias {alias:?} (known: {})",
-                        known.join(", ")
+                        "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: per-agent models are not supported for {harness}"
                     );
                 }
-                if model.trim().is_empty() {
+                for (agent, model) in &configured.agents {
+                    if agent.trim().is_empty() || agent.chars().any(char::is_whitespace) {
+                        bail!(
+                            "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}.agents: invalid agent id {agent:?}"
+                        );
+                    }
+                    if model.trim().is_empty() {
+                        bail!(
+                            "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}.agents.{agent}: model must not be empty"
+                        );
+                    }
+                    if let Some(other) = agent_owner.insert(agent.as_str(), provider.as_str()) {
+                        bail!(
+                            "profile {profile:?}: agents.harnesses.{harness}: agent {agent:?} has a model on both {other:?} and {provider:?}"
+                        );
+                    }
+                }
+            }
+            if !configured.fallbacks.is_empty() {
+                if spec.and_then(|spec| spec.fallbacks_path).is_none() {
                     bail!(
-                        "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}.aliases.{alias}: model must not be empty"
+                        "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: model fallbacks are not supported for {harness}"
                     );
+                }
+                if configured.model.is_none() {
+                    bail!(
+                        "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: model must be set before fallbacks"
+                    );
+                }
+                if default_provider != Some(provider.as_str()) {
+                    bail!(
+                        "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: only the default provider can set fallbacks"
+                    );
+                }
+                for (index, model) in configured.fallbacks.iter().enumerate() {
+                    if model.trim().is_empty() {
+                        bail!(
+                            "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}.fallbacks[{index}]: model must not be empty"
+                        );
+                    }
                 }
             }
         }
-        if let Some(default) = &settings.default
-            && !settings.providers.contains_key(default)
-        {
-            bail!(
-                "profile {profile:?}: agents.harnesses.{harness}: default {default:?} must be one of its providers"
-            );
-        }
-        if let Some(spec) = crate::agents::harness_spec(harness)
+        if let Some(spec) = spec
             && !spec.multi_provider
             && settings.providers.len() > 1
         {
@@ -670,7 +740,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_code_model_aliases_are_validated() {
+    fn harness_model_slots_agents_and_fallbacks_are_validated() {
         let body = |harness: &str, fields: &str| {
             format!(
                 "agents: {{ providers: {{ p: {{ api: anthropic, baseUrl: https://api.example.com }} }}, harnesses: {{ {harness}: {{ providers: {{ p: {{ {fields} }} }} }} }} }}"
@@ -678,22 +748,87 @@ mod tests {
         };
         let ok = with_profile(&body(
             "claude-code",
-            "model: deepseek-chat, aliases: { opus: deepseek-reasoner, haiku: deepseek-chat }",
+            "model: deepseek-chat, slots: { opus: deepseek-reasoner, haiku: deepseek-chat }",
         ))
         .unwrap();
-        let aliases = &ok.profiles["p"].agents.harnesses["claude-code"].providers["p"].aliases;
-        assert_eq!(aliases["opus"], "deepseek-reasoner");
-        assert_eq!(aliases["haiku"], "deepseek-chat");
+        let slots = &ok.profiles["p"].agents.harnesses["claude-code"].providers["p"].slots;
+        assert_eq!(slots["opus"], "deepseek-reasoner");
+        assert_eq!(slots["haiku"], "deepseek-chat");
 
-        let unknown = error(&body("claude-code", "aliases: { fast: deepseek-chat }"));
-        assert!(unknown.contains("unknown model alias"), "{unknown}");
-        let empty = error(&body("claude-code", "aliases: { opus: \"  \" }"));
+        let unknown = error(&body("claude-code", "slots: { fast: deepseek-chat }"));
+        assert!(unknown.contains("unknown model slot"), "{unknown}");
+        let empty = error(&body("claude-code", "slots: { opus: \"  \" }"));
         assert!(
-            empty.contains("aliases.opus: model must not be empty"),
+            empty.contains("slots.opus: model must not be empty"),
             "{empty}"
         );
-        let other = error(&body("codex", "aliases: { opus: deepseek-chat }"));
-        assert!(other.contains("only supported for claude-code"), "{other}");
+        let other = error(&body("codex", "slots: { opus: deepseek-chat }"));
+        assert!(
+            other.contains("model slots are not supported for codex"),
+            "{other}"
+        );
+
+        let opencode = with_profile(&body(
+            "opencode",
+            "model: m, slots: { small: sm }, agents: { plan: pm, build: bm }",
+        ))
+        .unwrap();
+        let configured = &opencode.profiles["p"].agents.harnesses["opencode"].providers["p"];
+        assert_eq!(configured.slots["small"], "sm");
+        assert_eq!(configured.agents["plan"], "pm");
+        let unknown = error(&body("opencode", "slots: { big: m }"));
+        assert!(unknown.contains("unknown model slot"), "{unknown}");
+        let empty_agent = error(&body("opencode", "agents: { plan: \"  \" }"));
+        assert!(
+            empty_agent.contains("agents.plan: model must not be empty"),
+            "{empty_agent}"
+        );
+        let bad_agent = error(&body("opencode", "agents: { \"bad id\": m }"));
+        assert!(bad_agent.contains("invalid agent id"), "{bad_agent}");
+        let agents_other = error(&body("codex", "agents: { plan: m }"));
+        assert!(
+            agents_other.contains("per-agent models are not supported for codex"),
+            "{agents_other}"
+        );
+        let fallbacks_other = error(&body("opencode", "model: m, fallbacks: [m2]"));
+        assert!(
+            fallbacks_other.contains("model fallbacks are not supported for opencode"),
+            "{fallbacks_other}"
+        );
+
+        let claw = with_profile(&body(
+            "openclaw",
+            "model: m, agents: { plan: pm }, fallbacks: [m2, m3]",
+        ))
+        .unwrap();
+        let configured = &claw.profiles["p"].agents.harnesses["openclaw"].providers["p"];
+        assert_eq!(configured.agents["plan"], "pm");
+        assert_eq!(configured.fallbacks, ["m2", "m3"]);
+        let no_model = error(&body("openclaw", "fallbacks: [m2]"));
+        assert!(
+            no_model.contains("model must be set before fallbacks"),
+            "{no_model}"
+        );
+        let empty_fallback = error(&body("openclaw", "model: m, fallbacks: [\"  \"]"));
+        assert!(
+            empty_fallback.contains("fallbacks[0]: model must not be empty"),
+            "{empty_fallback}"
+        );
+
+        let non_default = error(
+            "agents: { providers: { p: { api: anthropic, baseUrl: https://a.test }, q: { api: anthropic, baseUrl: https://b.test } }, harnesses: { openclaw: { providers: { p: { model: m, fallbacks: [m2] }, q: { model: n } }, default: q } } }",
+        );
+        assert!(
+            non_default.contains("only the default provider can set fallbacks"),
+            "{non_default}"
+        );
+        let duplicate_slot = error(
+            "agents: { providers: { p: { api: anthropic, baseUrl: https://a.test }, q: { api: anthropic, baseUrl: https://b.test } }, harnesses: { opencode: { providers: { p: { slots: { small: a } }, q: { slots: { small: b } } } } } }",
+        );
+        assert!(
+            duplicate_slot.contains("model slot \"small\" is set for both"),
+            "{duplicate_slot}"
+        );
     }
 
     #[test]

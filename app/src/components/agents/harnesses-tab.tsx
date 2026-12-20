@@ -1,7 +1,6 @@
 import { Plus, Trash2 } from "lucide-solid";
-import { For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import type { CatalogModel } from "../../lib/api";
-import { CLAUDE_CODE_ALIASES } from "../../lib/agents";
 import { cn } from "../../lib/utils";
 import { OptionSelect } from "../option-select";
 import { Badge } from "../ui/badge";
@@ -69,6 +68,136 @@ function ModelCombobox(props: {
       />
       <ComboboxContent />
     </Combobox>
+  );
+}
+
+function AgentModelsEditor(props: {
+  harnessId: string;
+  providerId: string;
+  path: string;
+  agents: Record<string, string>;
+  models: CatalogModel[];
+  onChange: (agent: string, value: string) => void;
+  onAdd: (agent: string) => void;
+  onRemove: (agent: string) => void;
+}) {
+  const [newAgent, setNewAgent] = createSignal("");
+  const entries = () =>
+    Object.entries(props.agents).sort(([a], [b]) => a.localeCompare(b));
+  const validNewAgent = () => {
+    const name = newAgent().trim();
+    return name !== "" && !/\s/.test(name) && props.agents[name] === undefined;
+  };
+  const add = () => {
+    if (!validNewAgent()) return;
+    props.onAdd(newAgent().trim());
+    setNewAgent("");
+  };
+  return (
+    <div class="w-full space-y-2 border-t pt-2 sm:pl-6">
+      <div class="text-xs font-medium text-muted-foreground">Per-agent models</div>
+      <Show when={entries().length > 0}>
+        <div class="grid gap-2 sm:grid-cols-2">
+          <For each={entries()}>
+            {([agent, model]) => (
+              <div class="flex items-center gap-1.5">
+                <span
+                  class="w-20 shrink-0 truncate text-xs text-muted-foreground"
+                  title={agent}
+                >
+                  {agent}
+                </span>
+                <ModelCombobox
+                  harnessId={props.harnessId}
+                  providerId={props.providerId}
+                  field={`${agent} agent model`}
+                  value={model}
+                  models={props.models}
+                  title={`${props.path.replace("{name}", agent)}: model override for agent ${agent}`}
+                  inputClass="min-w-0 sm:max-w-none"
+                  onChange={(value) => props.onChange(agent, value)}
+                />
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={`Remove ${agent} model override`}
+                  onClick={() => props.onRemove(agent)}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Input
+          value={newAgent()}
+          onInput={(e) => setNewAgent(e.currentTarget.value)}
+          placeholder="Agent id"
+          aria-label={`${props.harnessId} ${props.providerId} new agent id`}
+          class="max-w-40 font-mono"
+        />
+        <Button size="sm" variant="outline" disabled={!validNewAgent()} onClick={add}>
+          <Plus /> Add agent
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function FallbacksEditor(props: {
+  harnessId: string;
+  providerId: string;
+  path: string;
+  fallbacks: string[];
+  models: CatalogModel[];
+  canAdd: boolean;
+  onChange: (fallbacks: string[]) => void;
+}) {
+  const update = (index: number, value: string) => {
+    const next = [...props.fallbacks];
+    next[index] = value;
+    props.onChange(next);
+  };
+  return (
+    <div class="w-full space-y-2 border-t pt-2 sm:pl-6">
+      <div class="text-xs font-medium text-muted-foreground">Fallback models</div>
+      <For each={props.fallbacks}>
+        {(fallback, index) => (
+          <div class="flex items-center gap-1.5">
+            <span class="w-8 shrink-0 text-xs text-muted-foreground">#{index() + 1}</span>
+            <ModelCombobox
+              harnessId={props.harnessId}
+              providerId={props.providerId}
+              field={`fallback ${index() + 1}`}
+              value={fallback}
+              models={props.models}
+              title={`${props.path}[${index()}]: fallback model tried after the default model`}
+              inputClass="min-w-0 sm:max-w-none"
+              onChange={(value) => update(index(), value)}
+            />
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={`Remove fallback ${index() + 1}`}
+              onClick={() => props.onChange(props.fallbacks.filter((_, i) => i !== index()))}
+            >
+              <Trash2 />
+            </Button>
+          </div>
+        )}
+      </For>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!props.canAdd}
+        title={props.canAdd ? undefined : "Set a default model first"}
+        onClick={() => props.onChange([...props.fallbacks, ""])}
+      >
+        <Plus /> Add fallback
+      </Button>
+    </div>
   );
 }
 
@@ -157,6 +286,9 @@ export function HarnessesTab() {
             const settings = () => a.draft().harnesses?.[id()];
             const active = () => a.info()?.activeHarnesses.find((h) => h.id === id());
             const configuredIds = () => a.harnessProviderIds(id());
+            const isDefault = (pid: string) =>
+              (settings()?.default ??
+                (configuredIds().length === 1 ? configuredIds()[0] : "")) === pid;
             const availableProviders = () =>
               a.providerOptions().filter((pid) => !settings()?.providers?.[pid]);
             return (
@@ -264,9 +396,9 @@ export function HarnessesTab() {
                           <h3 class="text-sm font-medium">Providers</h3>
                           <div class="text-xs text-muted-foreground">
                             Merged into{" "}
-                            <span class="selectable font-mono">{configPath()}</span>. Each
-                            provider's model is the default model used when it is the default
-                            provider.
+                            <span class="selectable font-mono">{configPath()}</span>. A
+                            provider's model is the harness default when that provider is the
+                            default; slots, per-agent models and fallbacks refine it.
                           </div>
                         </div>
                         <Show when={configuredIds().length > 0}>
@@ -316,33 +448,71 @@ export function HarnessesTab() {
                                   >
                                     <Trash2 />
                                   </Button>
-                                  <Show when={id() === "claude-code"}>
+                                  <Show when={(knownEntry()?.modelSlots ?? []).length > 0}>
                                     <div class="grid w-full gap-2 border-t pt-2 sm:grid-cols-2 sm:pl-6">
-                                      <For each={CLAUDE_CODE_ALIASES}>
-                                        {(alias) => (
+                                      <For each={knownEntry()?.modelSlots ?? []}>
+                                        {(slot) => (
                                           <div class="flex items-center gap-1.5">
-                                            <span class="w-14 shrink-0 text-xs text-muted-foreground">
-                                              {alias.label}
+                                            <span class="w-16 shrink-0 text-xs text-muted-foreground">
+                                              {slot.label}
                                             </span>
                                             <ModelCombobox
                                               harnessId={id()}
                                               providerId={pid}
-                                              field={`${alias.key} alias model`}
+                                              field={`${slot.key} slot model`}
                                               value={
-                                                settings()?.providers?.[pid]?.aliases?.[alias.key] ??
-                                                ""
+                                                settings()?.providers?.[pid]?.slots?.[slot.key] ?? ""
                                               }
                                               models={a.modelsFor(pid)}
-                                              title={`${alias.env}: model used for the ${alias.label} alias`}
+                                              title={`${slot.target}: model used for the ${slot.label} slot`}
                                               inputClass="min-w-0 sm:max-w-none"
                                               onChange={(value) =>
-                                                a.setHarnessAlias(id(), pid, alias.key, value)
+                                                a.setHarnessSlot(id(), pid, slot.key, value)
                                               }
                                             />
                                           </div>
                                         )}
                                       </For>
                                     </div>
+                                  </Show>
+                                  <Show when={knownEntry()?.agentModelPath}>
+                                    {(path) => (
+                                      <AgentModelsEditor
+                                        harnessId={id()}
+                                        providerId={pid}
+                                        path={path()}
+                                        agents={settings()?.providers?.[pid]?.agents ?? {}}
+                                        models={a.modelsFor(pid)}
+                                        onChange={(agent, value) =>
+                                          a.setHarnessAgent(id(), pid, agent, value)
+                                        }
+                                        onAdd={(agent) => a.addHarnessAgent(id(), pid, agent)}
+                                        onRemove={(agent) =>
+                                          a.removeHarnessAgent(id(), pid, agent)
+                                        }
+                                      />
+                                    )}
+                                  </Show>
+                                  <Show
+                                    when={
+                                      isDefault(pid)
+                                        ? knownEntry()?.fallbacksPath
+                                        : undefined
+                                    }
+                                  >
+                                    {(path) => (
+                                      <FallbacksEditor
+                                        harnessId={id()}
+                                        providerId={pid}
+                                        path={path()}
+                                        fallbacks={settings()?.providers?.[pid]?.fallbacks ?? []}
+                                        models={a.modelsFor(pid)}
+                                        canAdd={!!settings()?.providers?.[pid]?.model}
+                                        onChange={(fallbacks) =>
+                                          a.setHarnessFallbacks(id(), pid, fallbacks)
+                                        }
+                                      />
+                                    )}
                                   </Show>
                                 </div>
                               )}

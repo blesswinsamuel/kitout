@@ -357,6 +357,9 @@ impl Engine {
                         .map(|api| api.as_str().to_string())
                         .collect(),
                     multi_provider: spec.multi_provider,
+                    model_slots: spec.model_slots.to_vec(),
+                    agent_model_path: spec.agent_model_path.map(str::to_string),
+                    fallbacks_path: spec.fallbacks_path.map(str::to_string),
                 })
                 .collect(),
             source: resolved.agents.source.clone(),

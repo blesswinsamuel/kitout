@@ -97,9 +97,15 @@ export function OverviewTab() {
                                 const title = () =>
                                   [
                                     isDefault() ? "Default provider" : null,
-                                    ...Object.entries(provider()?.aliases ?? {}).map(
-                                      ([alias, model]) => `${alias}: ${model}`,
+                                    ...Object.entries(provider()?.slots ?? {}).map(
+                                      ([slot, model]) => `${slot}: ${model}`,
                                     ),
+                                    ...Object.entries(provider()?.agents ?? {}).map(
+                                      ([agent, model]) => `agent ${agent}: ${model}`,
+                                    ),
+                                    ...(provider()?.fallbacks?.length
+                                      ? [`fallbacks: ${provider()!.fallbacks!.join(", ")}`]
+                                      : []),
                                   ]
                                     .filter(Boolean)
                                     .join(" · ") || undefined;

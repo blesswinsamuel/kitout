@@ -742,18 +742,34 @@ fn print_agents(info: &kitout_core::agents::AgentsInfo) {
                 } else {
                     " "
                 };
-                let aliases = configured
-                    .aliases
-                    .iter()
-                    .map(|(alias, model)| format!("{alias}={model}"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let aliases = if aliases.is_empty() {
+                let mut extras = Vec::new();
+                if !configured.slots.is_empty() {
+                    let slots = configured
+                        .slots
+                        .iter()
+                        .map(|(slot, model)| format!("{slot}={model}"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    extras.push(format!("slots: {slots}"));
+                }
+                if !configured.agents.is_empty() {
+                    let agents = configured
+                        .agents
+                        .iter()
+                        .map(|(agent, model)| format!("{agent}={model}"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    extras.push(format!("agents: {agents}"));
+                }
+                if !configured.fallbacks.is_empty() {
+                    extras.push(format!("fallbacks: {}", configured.fallbacks.join(", ")));
+                }
+                let extras = if extras.is_empty() {
                     String::new()
                 } else {
-                    format!("  aliases: {aliases}")
+                    format!("  {}", extras.join("  "))
                 };
-                println!("    {marker} {provider_id}  model: {model}{aliases}");
+                println!("    {marker} {provider_id}  model: {model}{extras}");
             }
             for entry in &harness.entries {
                 let state = match entry.state {

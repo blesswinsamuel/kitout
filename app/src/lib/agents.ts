@@ -24,13 +24,6 @@ export const entryMeta: Record<HarnessEntryState, { label: string; tone: Tone }>
   unmanaged: { label: "Unmanaged", tone: "warning" },
 };
 
-export const CLAUDE_CODE_ALIASES = [
-  { key: "opus", label: "Opus", env: "ANTHROPIC_DEFAULT_OPUS_MODEL" },
-  { key: "sonnet", label: "Sonnet", env: "ANTHROPIC_DEFAULT_SONNET_MODEL" },
-  { key: "haiku", label: "Haiku", env: "ANTHROPIC_DEFAULT_HAIKU_MODEL" },
-  { key: "subagent", label: "Subagent", env: "CLAUDE_CODE_SUBAGENT_MODEL" },
-] as const;
-
 export type TabId = "overview" | "harnesses" | "providers" | "skills";
 
 export const tabIds: TabId[] = ["overview", "harnesses", "providers", "skills"];
@@ -68,12 +61,22 @@ export function cleanAgents(agents: Agents): Agents {
       const entry: HarnessProvider = {};
       const model = ps.model?.trim();
       if (model) entry.model = model;
-      const aliases: Record<string, string> = {};
-      for (const [alias, value] of Object.entries(ps.aliases ?? {})) {
+      const slots: Record<string, string> = {};
+      for (const [slot, value] of Object.entries(ps.slots ?? {})) {
         const trimmed = value?.trim();
-        if (trimmed) aliases[alias] = trimmed;
+        if (trimmed) slots[slot] = trimmed;
       }
-      if (Object.keys(aliases).length > 0) entry.aliases = aliases;
+      if (Object.keys(slots).length > 0) entry.slots = slots;
+      const agents: Record<string, string> = {};
+      for (const [agent, value] of Object.entries(ps.agents ?? {})) {
+        const trimmed = value?.trim();
+        if (trimmed) agents[agent] = trimmed;
+      }
+      if (Object.keys(agents).length > 0) entry.agents = agents;
+      const fallbacks = (ps.fallbacks ?? [])
+        .map((value) => value?.trim() ?? "")
+        .filter((value) => value.length > 0);
+      if (fallbacks.length > 0) entry.fallbacks = fallbacks;
       configured[name] = entry;
     }
     if (Object.keys(configured).length > 0) {

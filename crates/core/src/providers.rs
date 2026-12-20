@@ -55,7 +55,9 @@ struct Entry<'a> {
     provider: &'a Provider,
     display: String,
     model: Option<&'a str>,
-    aliases: &'a BTreeMap<String, String>,
+    slots: &'a BTreeMap<String, String>,
+    agents: &'a BTreeMap<String, String>,
+    fallbacks: &'a [String],
 }
 
 /// Plans the config edits for `harness` using every provider configured in
@@ -103,7 +105,9 @@ pub fn plan(
             provider,
             display: provider.name.clone().unwrap_or_else(|| id.clone()),
             model: configured.model.as_deref(),
-            aliases: &configured.aliases,
+            slots: &configured.slots,
+            agents: &configured.agents,
+            fallbacks: &configured.fallbacks,
         });
     }
     let default = match settings.default.as_deref() {
@@ -195,8 +199,9 @@ fn claude_code(entry: &Entry) -> Vec<MergeOp> {
     if let Some(model) = entry.model {
         ops.push(text(&["model"], model));
     }
-    for (alias, env) in crate::agents::CLAUDE_CODE_MODEL_ALIASES {
-        if let Some(model) = entry.aliases.get(*alias) {
+    for slot in crate::agents::CLAUDE_CODE_MODEL_SLOTS {
+        if let Some(model) = entry.slots.get(slot.key) {
+            let env = slot.target.strip_prefix("env.").unwrap_or(slot.target);
             ops.push(text(&["env", env], model.clone()));
         }
     }
@@ -259,6 +264,19 @@ fn opencode(entries: &[Entry], default: Option<&Entry>) -> Vec<MergeOp> {
         ));
         if let Some(key) = &provider.api_key {
             ops.push(secret(&["provider", entry.id, "options", "apiKey"], key));
+        }
+    }
+    for entry in entries {
+        for slot in crate::agents::OPENCODE_MODEL_SLOTS {
+            if let Some(model) = entry.slots.get(slot.key) {
+                ops.push(text(&[slot.target], format!("{}/{}", entry.id, model)));
+            }
+        }
+        for (agent, model) in entry.agents {
+            ops.push(text(
+                &["agents", agent, "model"],
+                format!("{}/{}", entry.id, model),
+            ));
         }
     }
     if let Some(entry) = default
@@ -341,20 +359,52 @@ fn openclaw(entries: &[Entry], default: Option<&Entry>) -> Vec<MergeOp> {
         if let Some(key) = &provider.api_key {
             ops.push(secret(&["models", "providers", entry.id, "apiKey"], key));
         }
-        if let Some(model) = entry.model {
+        let mut models = Vec::new();
+        for model in entry
+            .model
+            .into_iter()
+            .chain(entry.fallbacks.iter().map(String::as_str))
+            .chain(entry.agents.values().map(String::as_str))
+        {
+            if !models.contains(&model) {
+                models.push(model);
+            }
+        }
+        if !models.is_empty() {
+            let items: Vec<Value> = models
+                .into_iter()
+                .map(|model| json!({ "id": model, "name": model }))
+                .collect();
             ops.push(literal(
                 &["models", "providers", entry.id, "models"],
-                json!([{ "id": model, "name": model }]),
+                Value::Array(items),
+            ));
+        }
+        for (agent, model) in entry.agents {
+            ops.push(text(
+                &["agents", "entries", agent, "model"],
+                format!("{}/{}", entry.id, model),
             ));
         }
     }
-    if let Some(entry) = default
-        && let Some(model) = entry.model
-    {
-        ops.push(text(
-            &["agents", "defaults", "model", "primary"],
-            format!("{}/{}", entry.id, model),
-        ));
+    if let Some(entry) = default {
+        if let Some(model) = entry.model {
+            ops.push(text(
+                &["agents", "defaults", "model", "primary"],
+                format!("{}/{}", entry.id, model),
+            ));
+        }
+        if !entry.fallbacks.is_empty() {
+            let fallbacks: Vec<String> = entry
+                .fallbacks
+                .iter()
+                .map(|model| format!("{}/{}", entry.id, model))
+                .collect();
+            ops.push(literal(
+                &["agents", "defaults", "model", "fallbacks"],
+                json!(fallbacks),
+            ));
+        }
     }
     ops
 }
@@ -471,6 +521,12 @@ fn string_at(doc: &Value, path: &[&str]) -> Option<String> {
         .map(str::to_string)
 }
 
+fn split_model_ref(value: &str) -> Option<(&str, &str)> {
+    let value = value.trim();
+    let (id, model) = value.split_once('/')?;
+    (!id.is_empty() && !model.is_empty()).then_some((id, model))
+}
+
 fn add_model(models: &mut std::collections::BTreeSet<String>, model: Option<String>) {
     if let Some(model) = model {
         models.insert(model);
@@ -499,11 +555,14 @@ fn existing_claude_code(home: &Path, state: &State) -> Vec<ExistingProvider> {
     };
     let base_url = string_at(&cfg.doc, &["env", "ANTHROPIC_BASE_URL"]);
     let model = string_at(&cfg.doc, &["model"]);
-    let aliases: Vec<String> = crate::agents::CLAUDE_CODE_MODEL_ALIASES
+    let slot_models: Vec<String> = crate::agents::CLAUDE_CODE_MODEL_SLOTS
         .iter()
-        .filter_map(|(_, env)| string_at(&cfg.doc, &["env", env]))
+        .filter_map(|slot| {
+            let env = slot.target.strip_prefix("env.").unwrap_or(slot.target);
+            string_at(&cfg.doc, &["env", env])
+        })
         .collect();
-    if base_url.is_none() && model.is_none() && aliases.is_empty() {
+    if base_url.is_none() && model.is_none() && slot_models.is_empty() {
         return Vec::new();
     }
     let mut builder = ExistingBuilder {
@@ -512,15 +571,16 @@ fn existing_claude_code(home: &Path, state: &State) -> Vec<ExistingProvider> {
         ..ExistingBuilder::default()
     };
     add_model(&mut builder.models, model);
-    for alias in aliases {
-        add_model(&mut builder.models, Some(alias));
+    for slot_model in slot_models {
+        add_model(&mut builder.models, Some(slot_model));
     }
     let mut prefixes = vec![
         p(&["env", "ANTHROPIC_BASE_URL"]),
         p(&["env", "ANTHROPIC_AUTH_TOKEN"]),
         p(&["model"]),
     ];
-    for (_, env) in crate::agents::CLAUDE_CODE_MODEL_ALIASES {
+    for slot in crate::agents::CLAUDE_CODE_MODEL_SLOTS {
+        let env = slot.target.strip_prefix("env.").unwrap_or(slot.target);
         prefixes.push(p(&["env", env]));
     }
     builder.record_state(cfg.state_for(&prefixes));
@@ -613,19 +673,51 @@ fn existing_opencode(config_home: &Path, state: &State) -> Vec<ExistingProvider>
         }
     }
     let mut default_id = None;
+    let mut global_prefixes: BTreeMap<String, Vec<Vec<String>>> = BTreeMap::new();
     if let Some(model) = string_at(&cfg.doc, &["model"])
-        && let Some((id, model)) = model.split_once('/')
+        && let Some((id, model)) = split_model_ref(&model)
     {
         default_id = Some(id.to_string());
         let builder = providers.entry(id.to_string()).or_default();
         add_model(&mut builder.models, Some(model.to_string()));
+        global_prefixes
+            .entry(id.to_string())
+            .or_default()
+            .push(p(&["model"]));
+    }
+    for slot in crate::agents::OPENCODE_MODEL_SLOTS {
+        if let Some(model) = string_at(&cfg.doc, &[slot.target])
+            && let Some((id, model)) = split_model_ref(&model)
+        {
+            let builder = providers.entry(id.to_string()).or_default();
+            add_model(&mut builder.models, Some(model.to_string()));
+            global_prefixes
+                .entry(id.to_string())
+                .or_default()
+                .push(p(&[slot.target]));
+        }
+    }
+    if let Some(agents) = at(&cfg.doc, &["agents"]).and_then(Value::as_object) {
+        for (agent, entry) in agents {
+            let Some(reference) = entry.get("model").and_then(opencode_model_ref) else {
+                continue;
+            };
+            let Some((id, model)) = split_model_ref(&reference) else {
+                continue;
+            };
+            let builder = providers.entry(id.to_string()).or_default();
+            add_model(&mut builder.models, Some(model.to_string()));
+            global_prefixes
+                .entry(id.to_string())
+                .or_default()
+                .push(p(&["agents", agent, "model"]));
+        }
     }
     for (id, builder) in providers.iter_mut() {
-        let is_default = default_id.as_deref() == Some(id.as_str());
-        builder.is_default = is_default;
+        builder.is_default = default_id.as_deref() == Some(id.as_str());
         let mut prefixes = vec![p(&["provider", id])];
-        if is_default {
-            prefixes.push(p(&["model"]));
+        if let Some(extra) = global_prefixes.get(id) {
+            prefixes.extend(extra.iter().cloned());
         }
         builder.record_state(cfg.state_for(&prefixes));
     }
@@ -633,6 +725,19 @@ fn existing_opencode(config_home: &Path, state: &State) -> Vec<ExistingProvider>
         .into_iter()
         .map(|(id, builder)| builder.finish(id))
         .collect()
+}
+
+fn opencode_model_ref(value: &Value) -> Option<String> {
+    match value {
+        Value::String(model) => Some(model.trim().to_string()),
+        Value::Object(map) => {
+            let provider = map.get("providerID").and_then(Value::as_str)?;
+            let model = map.get("model").and_then(Value::as_str)?;
+            Some(format!("{provider}/{model}"))
+        }
+        _ => None,
+    }
+    .filter(|model| !model.is_empty())
 }
 
 fn existing_pi(home: &Path, state: &State) -> Vec<ExistingProvider> {
@@ -729,29 +834,85 @@ fn existing_openclaw(home: &Path, state: &State) -> Vec<ExistingProvider> {
                     add_model(&mut builder.models, Some(model));
                 }
             }
-            builder.record_state(cfg.state_for(&[p(&["models", "providers", id])]));
             providers.insert(id.clone(), builder);
         }
     }
     let mut default_id = None;
-    if let Some(primary) = string_at(&cfg.doc, &["agents", "defaults", "model", "primary"])
-        && let Some((id, model)) = primary.split_once('/')
+    let mut global_prefixes: BTreeMap<String, Vec<Vec<String>>> = BTreeMap::new();
+    let defaults_model = at(&cfg.doc, &["agents", "defaults", "model"]);
+    let primary = defaults_model.and_then(openclaw_model_ref);
+    if let Some(primary) = primary
+        && let Some((id, model)) = split_model_ref(&primary)
     {
         default_id = Some(id.to_string());
         let builder = providers.entry(id.to_string()).or_default();
         builder.is_default = true;
         add_model(&mut builder.models, Some(model.to_string()));
-        builder.record_state(cfg.state_for(&[p(&["agents", "defaults", "model", "primary"])]));
+        global_prefixes
+            .entry(id.to_string())
+            .or_default()
+            .push(p(&["agents", "defaults", "model", "primary"]));
+    }
+    if let Some(items) = defaults_model
+        .and_then(|value| value.get("fallbacks"))
+        .and_then(Value::as_array)
+    {
+        for fallback in items.iter().filter_map(Value::as_str) {
+            let Some((id, model)) = split_model_ref(fallback) else {
+                continue;
+            };
+            let builder = providers.entry(id.to_string()).or_default();
+            add_model(&mut builder.models, Some(model.to_string()));
+            let owner = default_id.clone().unwrap_or_else(|| id.to_string());
+            let prefix = p(&["agents", "defaults", "model", "fallbacks"]);
+            let extras = global_prefixes.entry(owner).or_default();
+            if !extras.contains(&prefix) {
+                extras.push(prefix);
+            }
+        }
+    }
+    if let Some(entries) = at(&cfg.doc, &["agents", "entries"]).and_then(Value::as_object) {
+        for (agent, entry) in entries {
+            let Some(reference) = entry.get("model").and_then(openclaw_model_ref) else {
+                continue;
+            };
+            let Some((id, model)) = split_model_ref(&reference) else {
+                continue;
+            };
+            let builder = providers.entry(id.to_string()).or_default();
+            add_model(&mut builder.models, Some(model.to_string()));
+            global_prefixes
+                .entry(id.to_string())
+                .or_default()
+                .push(p(&["agents", "entries", agent, "model"]));
+        }
     }
     for (id, builder) in providers.iter_mut() {
         if default_id.as_deref() == Some(id.as_str()) {
             builder.is_default = true;
         }
+        let mut prefixes = vec![p(&["models", "providers", id])];
+        if let Some(extra) = global_prefixes.get(id) {
+            prefixes.extend(extra.iter().cloned());
+        }
+        builder.record_state(cfg.state_for(&prefixes));
     }
     providers
         .into_iter()
         .map(|(id, builder)| builder.finish(id))
         .collect()
+}
+
+fn openclaw_model_ref(value: &Value) -> Option<String> {
+    match value {
+        Value::String(model) => Some(model.trim().to_string()),
+        Value::Object(map) => map
+            .get("primary")
+            .and_then(Value::as_str)
+            .map(|model| model.trim().to_string()),
+        _ => None,
+    }
+    .filter(|model| !model.is_empty())
 }
 
 #[cfg(test)]
@@ -838,15 +999,15 @@ mod tests {
     }
 
     #[test]
-    fn claude_code_sets_alias_env_vars() {
+    fn claude_code_sets_slot_env_vars() {
         let home = Path::new("/home/u");
         let mut settings = harness(&[("acme", Some("deepseek-chat"))], None);
         let configured = settings.providers.get_mut("acme").unwrap();
         configured
-            .aliases
+            .slots
             .insert("opus".into(), "deepseek-reasoner".into());
         configured
-            .aliases
+            .slots
             .insert("haiku".into(), "deepseek-chat".into());
         let files = plan(
             "claude-code",
@@ -1098,6 +1259,64 @@ mod tests {
     }
 
     #[test]
+    fn opencode_sets_small_and_agent_models() {
+        let home = Path::new("/home/u");
+        let mut settings = harness(
+            &[("acme", Some("a-model")), ("zeta", Some("z-model"))],
+            Some("zeta"),
+        );
+        settings
+            .providers
+            .get_mut("zeta")
+            .unwrap()
+            .slots
+            .insert("small".into(), "small-model".into());
+        settings
+            .providers
+            .get_mut("zeta")
+            .unwrap()
+            .agents
+            .insert("plan".into(), "plan-model".into());
+        settings
+            .providers
+            .get_mut("acme")
+            .unwrap()
+            .agents
+            .insert("build".into(), "build-model".into());
+        let mut providers = providers(ProviderApi::OpenAi);
+        providers.insert(
+            "zeta".into(),
+            Provider {
+                name: None,
+                api: ProviderApi::Anthropic,
+                base_url: "https://zeta.test".into(),
+                api_key: None,
+            },
+        );
+        let files = plan(
+            "opencode",
+            &settings,
+            &providers,
+            home,
+            &home.join(".config"),
+        )
+        .unwrap();
+        let ops = ops(&files[0]);
+        assert!(ops.contains(&(
+            p(&["small_model"]),
+            MergeValue::Literal(json!("zeta/small-model"))
+        )));
+        assert!(ops.contains(&(
+            p(&["agents", "plan", "model"]),
+            MergeValue::Literal(json!("zeta/plan-model"))
+        )));
+        assert!(ops.contains(&(
+            p(&["agents", "build", "model"]),
+            MergeValue::Literal(json!("acme/build-model"))
+        )));
+    }
+
+    #[test]
     fn codex_configures_every_provider_with_profiles() {
         let home = Path::new("/home/u");
         let settings = harness(
@@ -1147,7 +1366,7 @@ mod tests {
     #[test]
     fn pi_and_openclaw_configure_every_provider_and_default() {
         let home = Path::new("/home/u");
-        let settings = harness(
+        let mut settings = harness(
             &[("acme", Some("a-model")), ("zeta", Some("z-model"))],
             Some("zeta"),
         );
@@ -1180,6 +1399,15 @@ mod tests {
             ]
         );
 
+        settings
+            .providers
+            .get_mut("acme")
+            .unwrap()
+            .agents
+            .insert("build".into(), "a-build".into());
+        let zeta = settings.providers.get_mut("zeta").unwrap();
+        zeta.agents.insert("plan".into(), "z-plan".into());
+        zeta.fallbacks = vec!["z-fallback".into(), "z-alt".into()];
         let claw_files = plan(
             "openclaw",
             &settings,
@@ -1198,8 +1426,36 @@ mod tests {
             MergeValue::Secret("dotenv://~/.env#ZETA_KEY".into())
         )));
         assert!(claw.contains(&(
+            p(&["models", "providers", "acme", "models"]),
+            MergeValue::Literal(json!([
+                {"id": "a-model", "name": "a-model"},
+                {"id": "a-build", "name": "a-build"}
+            ]))
+        )));
+        assert!(claw.contains(&(
+            p(&["models", "providers", "zeta", "models"]),
+            MergeValue::Literal(json!([
+                {"id": "z-model", "name": "z-model"},
+                {"id": "z-fallback", "name": "z-fallback"},
+                {"id": "z-alt", "name": "z-alt"},
+                {"id": "z-plan", "name": "z-plan"}
+            ]))
+        )));
+        assert!(claw.contains(&(
             p(&["agents", "defaults", "model", "primary"]),
             MergeValue::Literal(json!("zeta/z-model"))
+        )));
+        assert!(claw.contains(&(
+            p(&["agents", "defaults", "model", "fallbacks"]),
+            MergeValue::Literal(json!(["zeta/z-fallback", "zeta/z-alt"]))
+        )));
+        assert!(claw.contains(&(
+            p(&["agents", "entries", "plan", "model"]),
+            MergeValue::Literal(json!("zeta/z-plan"))
+        )));
+        assert!(claw.contains(&(
+            p(&["agents", "entries", "build", "model"]),
+            MergeValue::Literal(json!("acme/a-build"))
         )));
     }
 
@@ -1249,14 +1505,19 @@ model = "other-model"
       "models": { "m1": {}, "m2": {} }
     }
   },
-  "model": "acme/m2"
+  "model": "acme/m2",
+  "small_model": "acme/sm",
+  "agents": {
+    "plan": { "model": "acme/pm" },
+    "build": { "model": { "providerID": "acme", "model": "ob-model" } }
+  }
 }"#,
         )
         .unwrap();
         let opencode = existing("opencode", home, &config_home, &state);
         assert_eq!(opencode.len(), 1);
         assert_eq!(opencode[0].id, "acme");
-        assert_eq!(opencode[0].models, ["m1", "m2"]);
+        assert_eq!(opencode[0].models, ["m1", "m2", "ob-model", "pm", "sm"]);
         assert!(opencode[0].is_default);
         assert_eq!(opencode[0].state, HarnessEntryState::Unmanaged);
 
@@ -1281,14 +1542,20 @@ model = "other-model"
             home.join(".openclaw/openclaw.json"),
             r#"{
   "models": {"providers": {"claw": {"baseUrl": "https://claw.test", "models": [{"id": "cm", "name": "CM"}]}}},
-  "agents": {"defaults": {"model": {"primary": "claw/cm"}}}
+  "agents": {
+    "defaults": {"model": {"primary": "claw/cm", "fallbacks": ["claw/fb"]}},
+    "entries": {
+      "plan": {"model": "claw/pm"},
+      "build": {"model": {"primary": "claw/object-model"}}
+    }
+  }
 }"#,
         )
         .unwrap();
         let openclaw = existing("openclaw", home, &config_home, &state);
         assert_eq!(openclaw.len(), 1);
         assert_eq!(openclaw[0].id, "claw");
-        assert_eq!(openclaw[0].models, ["cm"]);
+        assert_eq!(openclaw[0].models, ["cm", "fb", "object-model", "pm"]);
         assert!(openclaw[0].is_default);
 
         std::fs::create_dir_all(home.join(".claude")).unwrap();
@@ -1315,7 +1582,7 @@ model = "other-model"
     }
 
     #[test]
-    fn existing_claude_code_reads_alias_models_and_tracks_drift() {
+    fn existing_claude_code_reads_slot_models_and_tracks_drift() {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path();
         let config_home = home.join(".config");
@@ -1372,7 +1639,9 @@ model = "other-model"
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let text = r#"{
   "provider": { "acme": { "options": { "baseURL": "https://acme.test/v1" } } },
-  "model": "acme/m"
+  "model": "acme/m",
+  "small_model": "acme/small",
+  "agents": { "plan": { "model": "acme/plan-model" } }
 }"#;
         std::fs::write(&path, text).unwrap();
 
@@ -1381,6 +1650,8 @@ model = "other-model"
         for path in [
             p(&["provider", "acme", "options", "baseURL"]),
             p(&["model"]),
+            p(&["small_model"]),
+            p(&["agents", "plan", "model"]),
         ] {
             let value = merge::get_path(&doc, &path).unwrap();
             keys.insert(merge::path_key(&path), merge::value_hash(&value));
@@ -1398,10 +1669,61 @@ model = "other-model"
         let managed = existing("opencode", home, &config_home, &state);
         assert_eq!(managed.len(), 1);
         assert_eq!(managed[0].state, HarnessEntryState::Managed);
-        assert_eq!(managed[0].models, ["m"]);
+        assert_eq!(managed[0].models, ["m", "plan-model", "small"]);
+
+        std::fs::write(&path, text.replace("acme/small", "acme/other-small")).unwrap();
+        let drifted_slot = existing("opencode", home, &config_home, &state);
+        assert_eq!(drifted_slot[0].state, HarnessEntryState::Conflict);
 
         std::fs::write(&path, text.replace("acme.test", "changed.test")).unwrap();
         let drifted = existing("opencode", home, &config_home, &state);
+        assert_eq!(drifted[0].state, HarnessEntryState::Conflict);
+    }
+
+    #[test]
+    fn existing_openclaw_tracks_fallback_and_agent_models() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let config_home = home.join(".config");
+        let path = home.join(".openclaw/openclaw.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = r#"{
+  "models": { "providers": { "claw": { "baseUrl": "https://claw.test" } } },
+  "agents": {
+    "defaults": { "model": { "primary": "claw/cm", "fallbacks": ["claw/fb"] } },
+    "entries": { "plan": { "model": "claw/pm" } }
+  }
+}"#;
+        std::fs::write(&path, text).unwrap();
+
+        let doc = merge::parse_doc(text, MergeFormat::Jsonc).unwrap();
+        let mut keys = BTreeMap::new();
+        for path in [
+            p(&["models", "providers", "claw", "baseUrl"]),
+            p(&["agents", "defaults", "model", "primary"]),
+            p(&["agents", "defaults", "model", "fallbacks"]),
+            p(&["agents", "entries", "plan", "model"]),
+        ] {
+            let value = merge::get_path(&doc, &path).unwrap();
+            keys.insert(merge::path_key(&path), merge::value_hash(&value));
+        }
+        let state = State {
+            files: BTreeMap::from([(
+                path.clone(),
+                StateEntry::Merged {
+                    format: MergeFormat::Jsonc,
+                    keys,
+                    created: false,
+                },
+            )]),
+        };
+        let managed = existing("openclaw", home, &config_home, &state);
+        assert_eq!(managed.len(), 1);
+        assert_eq!(managed[0].state, HarnessEntryState::Managed);
+        assert_eq!(managed[0].models, ["cm", "fb", "pm"]);
+
+        std::fs::write(&path, text.replace("claw/fb", "claw/other-fb")).unwrap();
+        let drifted = existing("openclaw", home, &config_home, &state);
         assert_eq!(drifted[0].state, HarnessEntryState::Conflict);
     }
 }

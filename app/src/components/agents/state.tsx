@@ -237,21 +237,85 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
       return { ...h, providers };
     });
 
-  const setHarnessAlias = (id: string, providerId: string, alias: string, value: string) =>
+  const setHarnessSlot = (id: string, providerId: string, slot: string, value: string) =>
     setHarness(id, (h) => {
       const providers = { ...(h.providers ?? {}) };
       const entry = { ...(providers[providerId] ?? {}) };
-      const aliases = { ...(entry.aliases ?? {}) };
-      if (value.trim()) aliases[alias] = value;
-      else delete aliases[alias];
-      if (Object.keys(aliases).length > 0) entry.aliases = aliases;
-      else delete entry.aliases;
+      const slots = { ...(entry.slots ?? {}) };
+      if (value.trim()) slots[slot] = value;
+      else delete slots[slot];
+      if (Object.keys(slots).length > 0) entry.slots = slots;
+      else delete entry.slots;
+      providers[providerId] = entry;
+      return { ...h, providers };
+    });
+
+  const setHarnessAgent = (
+    id: string,
+    providerId: string,
+    agent: string,
+    value: string,
+  ) =>
+    setHarness(id, (h) => {
+      const providers = { ...(h.providers ?? {}) };
+      const entry = { ...(providers[providerId] ?? {}) };
+      const agents = { ...(entry.agents ?? {}) };
+      if (value.trim()) agents[agent] = value;
+      else delete agents[agent];
+      if (Object.keys(agents).length > 0) entry.agents = agents;
+      else delete entry.agents;
+      providers[providerId] = entry;
+      return { ...h, providers };
+    });
+
+  const addHarnessAgent = (id: string, providerId: string, agent: string) => {
+    const name = agent.trim();
+    if (!name) return;
+    setHarness(id, (h) => {
+      const providers = { ...(h.providers ?? {}) };
+      const entry = { ...(providers[providerId] ?? {}) };
+      if (entry.agents?.[name] !== undefined) return h;
+      const agents = { ...(entry.agents ?? {}), [name]: "" };
+      entry.agents = agents;
+      providers[providerId] = entry;
+      return { ...h, providers };
+    });
+  };
+
+  const removeHarnessAgent = (id: string, providerId: string, agent: string) =>
+    setHarness(id, (h) => {
+      const providers = { ...(h.providers ?? {}) };
+      const entry = { ...(providers[providerId] ?? {}) };
+      const agents = { ...(entry.agents ?? {}) };
+      delete agents[agent];
+      if (Object.keys(agents).length > 0) entry.agents = agents;
+      else delete entry.agents;
+      providers[providerId] = entry;
+      return { ...h, providers };
+    });
+
+  const setHarnessFallbacks = (id: string, providerId: string, fallbacks: string[]) =>
+    setHarness(id, (h) => {
+      const providers = { ...(h.providers ?? {}) };
+      const entry = { ...(providers[providerId] ?? {}) };
+      if (fallbacks.length > 0) entry.fallbacks = fallbacks;
+      else delete entry.fallbacks;
       providers[providerId] = entry;
       return { ...h, providers };
     });
 
   const setHarnessDefault = (id: string, providerId: string) =>
-    setHarness(id, (h) => (h.providers?.[providerId] ? { ...h, default: providerId } : h));
+    setHarness(id, (h) => {
+      if (!h.providers?.[providerId]) return h;
+      const providers = { ...h.providers };
+      for (const [pid, entry] of Object.entries(providers)) {
+        if (pid === providerId || !entry.fallbacks) continue;
+        const next = { ...entry };
+        delete next.fallbacks;
+        providers[pid] = next;
+      }
+      return { ...h, default: providerId };
+    });
 
   const harnessProviderIds = (id: string) => sortedProviderIds(draft().harnesses?.[id]?.providers);
 
@@ -567,7 +631,11 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     addHarnessProvider,
     removeHarnessProvider,
     setHarnessModel,
-    setHarnessAlias,
+    setHarnessSlot,
+    setHarnessAgent,
+    addHarnessAgent,
+    removeHarnessAgent,
+    setHarnessFallbacks,
     setHarnessDefault,
     harnessProviderIds,
     removeHarness,
