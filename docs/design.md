@@ -129,10 +129,17 @@ left alone; an entry where the repo wants a skill is a conflict.
 
 **Providers.** `agents.providers` defines named endpoints (`api`, `baseUrl`,
 optional `name` and `apiKey`), merged by id across the host's profiles. A
-harness picks one with `harnesses.<id>.provider` and an optional `model`.
-The pickers are backed by the models.dev catalog (`loadout models` on the
+harness configures one or more of them under `harnesses.<id>.providers`,
+each entry with an optional `model`, and marks the active one with
+`harnesses.<id>.default` (a sole configured provider is the default
+without it; with several and no default, only the endpoints and profiles are
+written and nothing is selected at the top level). Multi-provider harnesses
+are Codex (one `profiles.<id>` per provider), OpenCode, Pi and OpenClaw;
+Claude Code and Hermes support a single provider and validation rejects
+more than one. The pickers are backed by the models.dev catalog
+(`loadout models` on the
 CLI): adding a models.dev provider fills its API, base URL and default
-`env://` key reference, and the model field lists that provider's models
+`dotenv://~/.env#NAME` key reference, and the model field lists that provider's models
 (typing a custom model or endpoint still works). The repo stays the source of
 truth; the catalog only feeds the pickers. Adapters write the harness's own
 config:
@@ -155,7 +162,7 @@ overwrite backs up the file and re-merges. Removing a harness's provider or
 key prunes the managed keys; a file loadout created is deleted once nothing
 loadout-managed remains there.
 
-`apiKey` must be a secret ref (`env://`, `dotenv://`, `keychain://`,
+`apiKey` must be a secret ref (`dotenv://`, `keychain://`,
 `op://`) — literal keys are rejected at validation. Values resolve at plan
 time only; a file that receives a resolved key is written with mode 0600 and
 its diff is hidden. State keeps canonical value hashes, so a missing or
@@ -259,7 +266,6 @@ Config holds refs only. A ref's scheme picks the backend:
 | `keychain://service/account`     | macOS Keychain, Linux Secret Service     |
 | `op://vault/item/field`          | 1Password (`op` CLI or SDK)              |
 | `bw://item/field`                | Bitwarden (`bw` / `bws`)                 |
-| `env://NAME`                     | process environment                      |
 | `dotenv://path#NAME`             | an env file outside the repo             |
 
 - A path is `~/…`, absolute, or relative to the repo.
@@ -342,9 +348,16 @@ profiles:
           baseUrl: https://openrouter.ai/api/v1
           apiKey: op://Personal/openrouter/key
       harnesses:
-        claude-code: { provider: anthropic, model: claude-opus-5-5 }
+        claude-code:
+          providers:
+            anthropic: { model: claude-opus-5-5 }
+          default: anthropic
         codex: { skillsDir: ~/.codex/skills }   # overrides the built-in default
-        opencode: { provider: openrouter, model: anthropic/claude-sonnet-5-5 }
+        opencode:
+          providers:
+            openrouter: { model: anthropic/claude-sonnet-5-5 }
+            anthropic: { model: claude-opus-5-5 }
+          default: openrouter
         pi: {}
         custom: { skillsDir: ~/.custom/skills } # unknown harnesses need a directory
       skills:
@@ -361,7 +374,10 @@ profiles:
       providers:
         openrouter: { name: OpenRouter, api: openai, baseUrl: https://openrouter.ai/api/v1, apiKey: op://Work/openrouter/key }
       harnesses:
-        claude-code: { provider: openrouter }
+        claude-code:
+          providers:
+            openrouter: {}
+          default: openrouter
 ```
 
 ## Backends, drift and updates
@@ -504,10 +520,11 @@ The app runs in the tray and can notify on drift. It never auto-applies.
 | Harness     | Providers                         | MCP                     | Rules                        | Skills                 | Commands            |
 | ----------- | --------------------------------- | ----------------------- | ---------------------------- | ---------------------- | ------------------- |
 | claude-code | `settings.json` `env`, apiKeyHelper | `~/.claude.json`       | `~/.claude/CLAUDE.md`        | `~/.claude/skills`     | `~/.claude/commands`|
-| codex       | `config.toml` `model_providers`   | `config.toml` `mcp_servers` | `~/.codex/AGENTS.md`     | `~/.codex/skills`      | `~/.codex/prompts`  |
+| codex       | `config.toml` `model_providers`, `profiles` | `config.toml` `mcp_servers` | `~/.codex/AGENTS.md`     | `~/.codex/skills`      | `~/.codex/prompts`  |
 | opencode    | `opencode.json(c)` `provider`     | `opencode.json` `mcp`   | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills` | `~/.config/opencode/commands` |
-| pi          | `~/.pi/agent/models.json`         | none by design          | `~/.pi/agent/AGENTS.md`      | `~/.pi/agent/skills`   | `~/.pi/agent/prompts` |
+| pi          | `~/.pi/agent/models.json`, `settings.json` (`defaultProvider`) | none by design          | `~/.pi/agent/AGENTS.md`      | `~/.pi/agent/skills`   | `~/.pi/agent/prompts` |
 | hermes      | `~/.hermes/config.yaml`           | `config.yaml`           | ?                            | `~/.hermes/skills`     | ?                   |
+| openclaw    | `~/.openclaw/openclaw.json` `models.providers` | `openclaw.json` | ? | `~/.openclaw/skills` | ? |
 
 Known traps:
 

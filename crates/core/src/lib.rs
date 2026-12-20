@@ -302,8 +302,8 @@ impl Engine {
                 id: harness.id.clone(),
                 label: harness.label.clone(),
                 skills_dir: harness.skills_dir.clone(),
-                provider: harness.provider.clone(),
-                model: harness.model.clone(),
+                providers: harness.providers.clone(),
+                default: harness.default.clone(),
                 entries,
             });
         }
@@ -322,6 +322,7 @@ impl Engine {
                         .iter()
                         .map(|api| api.as_str().to_string())
                         .collect(),
+                    multi_provider: spec.multi_provider,
                 })
                 .collect(),
             source: resolved.agents.source.clone(),

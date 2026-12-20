@@ -527,7 +527,7 @@ fn print_models_provider(provider: &CatalogProvider) {
         println!("  doc:     {doc}");
     }
     if let Some(env) = provider.env.first() {
-        println!("  apiKey:  env://{env}");
+        println!("  apiKey:  dotenv://~/.env#{env}");
     }
     if provider.models.is_empty() {
         println!("  models:  none");
@@ -551,10 +551,14 @@ fn print_agents(info: &loadout_core::agents::AgentsInfo) {
         println!("harnesses:");
         for harness in &info.active_harnesses {
             println!("  {:<16} {}", harness.id, harness.skills_dir);
-            if harness.provider.is_some() || harness.model.is_some() {
-                let provider = harness.provider.as_deref().unwrap_or("-");
-                let model = harness.model.as_deref().unwrap_or("-");
-                println!("    provider: {provider}  model: {model}");
+            for (provider_id, configured) in &harness.providers {
+                let model = configured.model.as_deref().unwrap_or("-");
+                let marker = if harness.default.as_deref() == Some(provider_id.as_str()) {
+                    "*"
+                } else {
+                    " "
+                };
+                println!("    {marker} {provider_id}  model: {model}");
             }
             for entry in &harness.entries {
                 let state = match entry.state {

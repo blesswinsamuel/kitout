@@ -1179,10 +1179,7 @@ mod tests {
     fn missing_secret_blocks_only_that_file() {
         let e = Env::new(
             &cfg("      ~/.a: a\n      ~/.tok: { source: t, mode: template }\n"),
-            &[
-                ("a", "a"),
-                ("t", "{{ secret('env://LOADOUT_TEST_UNSET_VAR') }}"),
-            ],
+            &[("a", "a"), ("t", "{{ secret('dotenv://~/.env#UNSET') }}")],
         );
         assert_eq!(e.action(".tok"), Action::Blocked);
         let r = e.apply(&[]);
@@ -1327,7 +1324,7 @@ mod tests {
     }
 
     const BASE_URL: &str = "          baseUrl: https://api.example.com\n";
-    const HARNESS: &str = "          provider: p\n          model: claude-x\n";
+    const HARNESS: &str = "          providers:\n            p:\n              model: claude-x\n          default: p\n";
 
     fn claude_settings_path(e: &Env) -> PathBuf {
         e.home.join(".claude/settings.json")
@@ -1448,7 +1445,7 @@ mod tests {
         let e = Env::new(
             &provider_cfg(
                 "          api: anthropic\n          baseUrl: https://api.example.com\n          apiKey: \"dotenv://~/.env#TOKEN\"\n",
-                "          provider: p\n",
+                "          providers:\n            p: {}\n          default: p\n",
             ),
             &[],
         );
@@ -1483,7 +1480,7 @@ mod tests {
             e.repo.join("loadout.yaml"),
             provider_cfg(
                 "          api: anthropic\n          baseUrl: https://api.example.com\n          apiKey: \"dotenv://~/.env#TOKEN\"\n",
-                "          provider: p\n          model: claude-x\n",
+                "          providers:\n            p:\n              model: claude-x\n          default: p\n",
             ),
         )
         .unwrap();

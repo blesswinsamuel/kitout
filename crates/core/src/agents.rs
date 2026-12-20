@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Agents, CONFIG_FILE, Config, Provider, ProviderApi, Skills, validate_profile};
+use crate::config::{
+    Agents, CONFIG_FILE, Config, HarnessProvider, Provider, ProviderApi, Skills, validate_profile,
+};
 use crate::paths;
 use crate::state::{Entry, State, sha256};
 
@@ -25,6 +27,8 @@ pub struct HarnessSpec {
     /// API dialects the harness accepts; empty when provider config is not
     /// supported.
     pub provider_apis: &'static [ProviderApi],
+    /// Whether the harness config can hold more than one provider at once.
+    pub multi_provider: bool,
 }
 
 use ProviderApi::{Anthropic, Google, OpenAi, OpenAiResponses};
@@ -42,6 +46,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.claude/skills",
         provider_config: Some("~/.claude/settings.json"),
         provider_apis: CLAUDE_APIS,
+        multi_provider: false,
     },
     HarnessSpec {
         id: "codex",
@@ -49,6 +54,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.codex/skills",
         provider_config: Some("~/.codex/config.toml"),
         provider_apis: CODEX_APIS,
+        multi_provider: true,
     },
     HarnessSpec {
         id: "opencode",
@@ -56,6 +62,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.config/opencode/skills",
         provider_config: Some("~/.config/opencode/opencode.json"),
         provider_apis: OPENCODE_APIS,
+        multi_provider: true,
     },
     HarnessSpec {
         id: "pi",
@@ -63,6 +70,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.pi/agent/skills",
         provider_config: Some("~/.pi/agent/models.json"),
         provider_apis: OPENCODE_APIS,
+        multi_provider: true,
     },
     HarnessSpec {
         id: "hermes",
@@ -70,6 +78,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.hermes/skills",
         provider_config: Some("~/.hermes/config.yaml"),
         provider_apis: HERMES_APIS,
+        multi_provider: false,
     },
     HarnessSpec {
         id: "openclaw",
@@ -77,6 +86,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.openclaw/skills",
         provider_config: Some("~/.openclaw/openclaw.json"),
         provider_apis: OPENCODE_APIS,
+        multi_provider: true,
     },
     HarnessSpec {
         id: "antigravity",
@@ -84,6 +94,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.gemini/config/skills",
         provider_config: None,
         provider_apis: &[],
+        multi_provider: false,
     },
     HarnessSpec {
         id: "gemini-cli",
@@ -91,6 +102,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.gemini/skills",
         provider_config: None,
         provider_apis: &[],
+        multi_provider: false,
     },
     HarnessSpec {
         id: "cursor",
@@ -98,6 +110,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.cursor/skills",
         provider_config: None,
         provider_apis: &[],
+        multi_provider: false,
     },
     HarnessSpec {
         id: "vscode",
@@ -105,6 +118,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.copilot/skills",
         provider_config: None,
         provider_apis: &[],
+        multi_provider: false,
     },
     HarnessSpec {
         id: "zed",
@@ -112,6 +126,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.agents/skills",
         provider_config: None,
         provider_apis: &[],
+        multi_provider: false,
     },
     HarnessSpec {
         id: "cline",
@@ -119,6 +134,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.cline/skills",
         provider_config: None,
         provider_apis: &[],
+        multi_provider: false,
     },
     HarnessSpec {
         id: "qwen",
@@ -126,6 +142,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.qwen/skills",
         provider_config: None,
         provider_apis: &[],
+        multi_provider: false,
     },
     HarnessSpec {
         id: "windsurf",
@@ -133,6 +150,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         default_skills_dir: "~/.codeium/windsurf/skills",
         provider_config: None,
         provider_apis: &[],
+        multi_provider: false,
     },
 ];
 
@@ -172,11 +190,14 @@ pub fn merge(into: &mut Agents, from: &Agents) {
         if settings.skills_dir.is_some() {
             entry.skills_dir = settings.skills_dir.clone();
         }
-        if settings.provider.is_some() {
-            entry.provider = settings.provider.clone();
+        for (provider, configured) in &settings.providers {
+            let target = entry.providers.entry(provider.clone()).or_default();
+            if configured.model.is_some() {
+                target.model = configured.model.clone();
+            }
         }
-        if settings.model.is_some() {
-            entry.model = settings.model.clone();
+        if settings.default.is_some() {
+            entry.default = settings.default.clone();
         }
     }
     if let Some(skills) = &from.skills {
@@ -359,6 +380,7 @@ pub struct KnownHarness {
     /// cannot configure this harness's provider.
     pub provider_config: Option<String>,
     pub provider_apis: Vec<String>,
+    pub multi_provider: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -367,9 +389,10 @@ pub struct ActiveHarness {
     pub id: String,
     pub label: String,
     pub skills_dir: String,
-    /// Provider id configured for this harness, if any.
-    pub provider: Option<String>,
-    pub model: Option<String>,
+    /// Providers configured for this harness, each with its optional model.
+    pub providers: BTreeMap<String, HarnessProvider>,
+    /// Provider id the harness uses by default, if one is selected.
+    pub default: Option<String>,
     /// What is in the skills directory, marked managed or not.
     pub entries: Vec<HarnessEntry>,
 }
@@ -542,7 +565,7 @@ mod tests {
                         name: None,
                         api: ProviderApi::OpenAi,
                         base_url: "https://a.test".into(),
-                        api_key: Some("env://A".into()),
+                        api_key: Some("dotenv://~/.env#A".into()),
                     },
                 )]
                 .into(),
@@ -560,8 +583,14 @@ mod tests {
                     (
                         "claude-code".to_string(),
                         Harness {
-                            provider: Some("acme".into()),
-                            model: Some("m".into()),
+                            providers: [(
+                                "acme".to_string(),
+                                HarnessProvider {
+                                    model: Some("m".into()),
+                                },
+                            )]
+                            .into(),
+                            default: Some("acme".into()),
                             ..Harness::default()
                         },
                     ),
@@ -590,10 +619,15 @@ mod tests {
             Some("~/one")
         );
         assert_eq!(
-            into.harnesses["claude-code"].provider.as_deref(),
+            into.harnesses["claude-code"].default.as_deref(),
             Some("acme")
         );
-        assert_eq!(into.harnesses["claude-code"].model.as_deref(), Some("m"));
+        assert_eq!(
+            into.harnesses["claude-code"].providers["acme"]
+                .model
+                .as_deref(),
+            Some("m")
+        );
         assert!(into.harnesses.contains_key("codex"));
         assert_eq!(into.providers["acme"].base_url, "https://b.test");
         assert_eq!(into.providers["acme"].api, ProviderApi::Anthropic);
@@ -615,8 +649,14 @@ mod tests {
                     "opencode".to_string(),
                     Harness {
                         skills_dir: Some("~/custom/skills".into()),
-                        provider: Some("acme".into()),
-                        model: Some("m".into()),
+                        providers: [(
+                            "acme".to_string(),
+                            HarnessProvider {
+                                model: Some("m".into()),
+                            },
+                        )]
+                        .into(),
+                        default: Some("acme".into()),
                     },
                 ),
             ]
@@ -627,7 +667,7 @@ mod tests {
                     name: Some("Acme".into()),
                     api: ProviderApi::OpenAi,
                     base_url: "https://a.test/v1".into(),
-                    api_key: Some("env://ACME_KEY".into()),
+                    api_key: Some("dotenv://~/.env#ACME_KEY".into()),
                 },
             )]
             .into(),
@@ -653,12 +693,15 @@ mod tests {
             Some("home/agents/skills")
         );
         assert_eq!(p.skills.as_ref().unwrap().include, ["grilling"]);
-        assert_eq!(p.harnesses["opencode"].provider.as_deref(), Some("acme"));
-        assert_eq!(p.harnesses["opencode"].model.as_deref(), Some("m"));
+        assert_eq!(p.harnesses["opencode"].default.as_deref(), Some("acme"));
+        assert_eq!(
+            p.harnesses["opencode"].providers["acme"].model.as_deref(),
+            Some("m")
+        );
         assert_eq!(p.providers["acme"].base_url, "https://a.test/v1");
         assert_eq!(
             p.providers["acme"].api_key.as_deref(),
-            Some("env://ACME_KEY")
+            Some("dotenv://~/.env#ACME_KEY")
         );
 
         save_agents(tmp.path(), "p", &Agents::default()).unwrap();

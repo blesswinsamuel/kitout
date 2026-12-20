@@ -7,7 +7,7 @@ use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
 
 use crate::agents;
-use crate::config::{Agents, Config, Macos, Mode, Vars};
+use crate::config::{Agents, Config, HarnessProvider, Macos, Mode, Vars};
 use crate::merge::MergeSpec;
 use crate::packages;
 use crate::paths;
@@ -46,9 +46,10 @@ pub struct ResolvedHarness {
     pub label: String,
     /// Skills directory as shown to the user (with `~` for home).
     pub skills_dir: String,
-    /// Provider id configured for this harness, if any.
-    pub provider: Option<String>,
-    pub model: Option<String>,
+    /// Providers configured for this harness, each with its optional model.
+    pub providers: BTreeMap<String, HarnessProvider>,
+    /// Provider id used by default, if one is selected.
+    pub default: Option<String>,
     /// Absolute skills directory on this machine.
     #[serde(skip)]
     pub path: PathBuf,
@@ -202,8 +203,8 @@ fn resolve_agents(
                     .unwrap_or(id.as_str())
                     .to_string(),
                 skills_dir: paths::display(&dir, home),
-                provider: settings.provider.clone(),
-                model: settings.model.clone(),
+                providers: settings.providers.clone(),
+                default: settings.default.clone(),
                 path: dir.clone(),
             });
             dirs.push((id.clone(), dir));
@@ -214,17 +215,10 @@ fn resolve_agents(
     // provider without skills being enabled.
     let mut planned: BTreeMap<PathBuf, String> = BTreeMap::new();
     for (id, settings) in &agents.harnesses {
-        let Some(provider_id) = settings.provider.as_deref() else {
+        if settings.providers.is_empty() {
             continue;
-        };
-        match providers::plan(
-            id,
-            settings,
-            provider_id,
-            &agents.providers,
-            home,
-            config_home,
-        ) {
+        }
+        match providers::plan(id, settings, &agents.providers, home, config_home) {
             Ok(planned_files) => {
                 for planned_file in planned_files {
                     let target = planned_file.path;

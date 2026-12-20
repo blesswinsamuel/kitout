@@ -64,7 +64,7 @@ pub struct Agents {
     /// built-in directory; any other name needs an explicit `skillsDir`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub harnesses: BTreeMap<String, Harness>,
-    /// Provider id → endpoint. Harnesses pick one with `provider`.
+    /// Provider id → endpoint. Harnesses configure them under `providers`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub providers: BTreeMap<String, Provider>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -83,10 +83,21 @@ pub struct Harness {
     /// Where this harness reads skills from; overrides the adapter's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills_dir: Option<String>,
-    /// Id of an entry in `agents.providers` to configure for this harness.
+    /// Provider id → model selection. Each entry names a provider in
+    /// `agents.providers` to configure for this harness.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub providers: BTreeMap<String, HarnessProvider>,
+    /// Which entry in `providers` the harness uses by default. Optional when
+    /// a single provider is configured; without it no default is written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider: Option<String>,
-    /// Model name written to the harness config; needs `provider`.
+    pub default: Option<String>,
+}
+
+/// How a harness selects one of `agents.providers`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HarnessProvider {
+    /// Model name written to the harness config; optional per provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 }
@@ -132,7 +143,7 @@ pub struct Provider {
     pub name: Option<String>,
     pub api: ProviderApi,
     pub base_url: String,
-    /// Secret ref (`env://`, `dotenv://`, `keychain://`, `op://`).
+    /// Secret ref (`dotenv://`, `keychain://`, `op://`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
 }
@@ -424,7 +435,7 @@ fn validate_agents(profile: &str, agents: &Agents) -> Result<()> {
             && !crate::secrets::is_valid_reference(key)
         {
             bail!(
-                "profile {profile:?}: agents.providers.{id}: apiKey {key:?} must be a secret reference (env://, dotenv://, keychain://, op://); literal keys are not stored in the repo"
+                "profile {profile:?}: agents.providers.{id}: apiKey {key:?} must be a secret reference (dotenv://, keychain://, op://); literal keys are not stored in the repo"
             );
         }
     }
@@ -457,20 +468,38 @@ fn validate_agents(profile: &str, agents: &Agents) -> Result<()> {
             }
             None => {}
         }
-        if let Some(provider) = &settings.provider
-            && (provider.trim().is_empty() || provider.chars().any(char::is_whitespace))
+        for (provider, configured) in &settings.providers {
+            if provider.trim().is_empty()
+                || provider.chars().any(char::is_whitespace)
+                || provider.contains('/')
+            {
+                bail!(
+                    "profile {profile:?}: agents.harnesses.{harness}: invalid provider id {provider:?}"
+                );
+            }
+            if let Some(model) = &configured.model
+                && model.trim().is_empty()
+            {
+                bail!(
+                    "profile {profile:?}: agents.harnesses.{harness}.providers.{provider}: model must not be empty"
+                );
+            }
+        }
+        if let Some(default) = &settings.default
+            && !settings.providers.contains_key(default)
         {
             bail!(
-                "profile {profile:?}: agents.harnesses.{harness}: provider must be a provider id"
+                "profile {profile:?}: agents.harnesses.{harness}: default {default:?} must be one of its providers"
             );
         }
-        if let Some(model) = &settings.model {
-            if model.trim().is_empty() {
-                bail!("profile {profile:?}: agents.harnesses.{harness}: model must not be empty");
-            }
-            if settings.provider.is_none() {
-                bail!("profile {profile:?}: agents.harnesses.{harness}: model needs provider");
-            }
+        if let Some(spec) = crate::agents::harness_spec(harness)
+            && !spec.multi_provider
+            && settings.providers.len() > 1
+        {
+            bail!(
+                "profile {profile:?}: agents.harnesses.{harness}: {} supports only one provider",
+                spec.label
+            );
         }
     }
     if let Some(skills) = &agents.skills {

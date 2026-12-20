@@ -75,7 +75,7 @@ export interface Provider {
   name?: string;
   api: ProviderApi;
   baseUrl: string;
-  /** Secret ref (`env://`, `dotenv://`, `keychain://`, `op://`), never a literal key. */
+  /** Secret ref (`dotenv://`, `keychain://`, `op://`), never a literal key. */
   apiKey?: string;
 }
 
@@ -91,7 +91,7 @@ export interface CatalogProvider {
   /** Wire API loadout writes; null when models.dev's SDK is unsupported. */
   api: ProviderApi | null;
   baseUrl: string | null;
-  /** Env vars that hold the key; the first is the suggested `env://` ref. */
+  /** Env vars that hold the key; the first names the suggested `dotenv://~/.env#NAME` ref. */
   env: string[];
   doc: string | null;
   models: CatalogModel[];
@@ -101,13 +101,18 @@ export interface ModelsCatalog {
   providers: CatalogProvider[];
 }
 
+export interface HarnessProvider {
+  /** Model name written to the harness config; optional. */
+  model?: string;
+}
+
 export interface Harness {
   /** Where the harness reads skills from; empty for the built-in default. */
   skillsDir?: string;
-  /** Id of a provider in `agents.providers` to configure for this harness. */
-  provider?: string;
-  /** Model name written to the harness config; needs `provider`. */
-  model?: string;
+  /** Provider id → model selection; each id names a provider in `agents.providers`. */
+  providers?: Record<string, HarnessProvider>;
+  /** Id in `providers` the harness uses by default. */
+  default?: string;
 }
 
 export interface Skills {
@@ -140,6 +145,8 @@ export interface KnownHarness {
   /** Config file provider settings are merged into; null when unsupported. */
   providerConfig: string | null;
   providerApis: ProviderApi[];
+  /** Whether the harness config can hold more than one provider at once. */
+  multiProvider: boolean;
 }
 
 export type HarnessEntryState = "managed" | "conflict" | "unmanaged";
@@ -155,8 +162,8 @@ export interface ActiveHarness {
   id: string;
   label: string;
   skillsDir: string;
-  provider: string | null;
-  model: string | null;
+  providers: Record<string, HarnessProvider>;
+  default: string | null;
   entries: HarnessEntry[];
 }
 

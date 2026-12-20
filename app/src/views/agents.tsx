@@ -19,6 +19,7 @@ import {
   type CatalogProvider,
   type Harness,
   type HarnessEntryState,
+  type HarnessProvider,
   type ModelsCatalog,
   type Provider,
   type ProviderApi,
@@ -70,11 +71,19 @@ function cleanAgents(agents: Agents): Agents {
     const harness: Harness = {};
     const dir = settings.skillsDir?.trim();
     if (dir) harness.skillsDir = dir;
-    const provider = settings.provider?.trim();
-    if (provider) {
-      harness.provider = provider;
-      const model = settings.model?.trim();
-      if (model) harness.model = model;
+    const configured: Record<string, HarnessProvider> = {};
+    for (const [pid, ps] of Object.entries(settings.providers ?? {})) {
+      const name = pid.trim();
+      if (!name) continue;
+      const entry: HarnessProvider = {};
+      const model = ps.model?.trim();
+      if (model) entry.model = model;
+      configured[name] = entry;
+    }
+    if (Object.keys(configured).length > 0) {
+      harness.providers = configured;
+      const def = settings.default?.trim();
+      if (def && configured[def]) harness.default = def;
     }
     harnesses[name] = harness;
   }
@@ -199,27 +208,57 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
       return { ...d, harnesses };
     });
 
-  const setHarness = (id: string, patch: Partial<Harness>) =>
+  const setHarness = (id: string, update: (current: Harness) => Harness) =>
     setDraft((d) => {
       const harnesses = { ...(d.harnesses ?? {}) };
-      const next: Harness = { ...(harnesses[id] ?? {}), ...patch };
+      const next = update({ ...(harnesses[id] ?? {}) });
       if (!next.skillsDir?.trim()) delete next.skillsDir;
-      if (!next.provider?.trim()) {
-        delete next.provider;
-        delete next.model;
-      } else if (!next.model?.trim()) {
-        delete next.model;
+      if (!next.providers || Object.keys(next.providers).length === 0) {
+        delete next.providers;
+        delete next.default;
+      } else if (!next.default || !next.providers[next.default]) {
+        delete next.default;
       }
       harnesses[id] = next;
       return { ...d, harnesses };
     });
 
-  const setSkillsDir = (id: string, value: string) => setHarness(id, { skillsDir: value });
+  const setSkillsDir = (id: string, value: string) =>
+    setHarness(id, (h) => ({ ...h, skillsDir: value }));
 
-  const setHarnessProvider = (id: string, value: string) =>
-    setHarness(id, { provider: value || undefined, model: value ? draft().harnesses?.[id]?.model : undefined });
+  const addHarnessProvider = (id: string, providerId: string) => {
+    if (!providerId) return;
+    setHarness(id, (h) => {
+      const providers = { ...(h.providers ?? {}) };
+      if (providers[providerId]) return h;
+      providers[providerId] = {};
+      return { ...h, providers, default: h.default ?? providerId };
+    });
+    setNotice(null);
+  };
 
-  const setHarnessModel = (id: string, value: string) => setHarness(id, { model: value });
+  const removeHarnessProvider = (id: string, providerId: string) =>
+    setHarness(id, (h) => {
+      const providers = { ...(h.providers ?? {}) };
+      delete providers[providerId];
+      const ids = Object.keys(providers);
+      let def = h.default;
+      if (def === providerId) def = ids.length === 1 ? ids[0] : undefined;
+      return { ...h, providers, default: def };
+    });
+
+  const setHarnessModel = (id: string, providerId: string, value: string) =>
+    setHarness(id, (h) => {
+      const providers = { ...(h.providers ?? {}) };
+      const entry = { ...(providers[providerId] ?? {}) };
+      if (value.trim()) entry.model = value;
+      else delete entry.model;
+      providers[providerId] = entry;
+      return { ...h, providers };
+    });
+
+  const setHarnessDefault = (id: string, providerId: string) =>
+    setHarness(id, (h) => (h.providers?.[providerId] ? { ...h, default: providerId } : h));
 
   const removeHarness = (id: string) => toggleHarness(id, false);
 
@@ -258,7 +297,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
     if (entry?.api && entry.baseUrl) {
       provider = { api: entry.api, baseUrl: entry.baseUrl };
       if (entry.name && entry.name !== id) provider.name = entry.name;
-      if (entry.env[0]) provider.apiKey = `env://${entry.env[0]}`;
+      if (entry.env[0]) provider.apiKey = `dotenv://~/.env#${entry.env[0]}`;
     }
     setDraft((d) => ({
       ...d,
@@ -275,12 +314,15 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
       delete providers[id];
       const harnesses = { ...(d.harnesses ?? {}) };
       for (const [hid, settings] of Object.entries(harnesses)) {
-        if (settings.provider === id) {
-          const next = { ...settings };
-          delete next.provider;
-          delete next.model;
-          harnesses[hid] = next;
+        if (!settings.providers?.[id]) continue;
+        const providers = { ...settings.providers };
+        delete providers[id];
+        const next = { ...settings, providers };
+        if (next.default === id) {
+          const ids = Object.keys(providers);
+          next.default = ids.length === 1 ? ids[0] : undefined;
         }
+        harnesses[hid] = next;
       }
       return { ...d, providers, harnesses };
     });
@@ -530,7 +572,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                             <input
                               value={provider.apiKey ?? ""}
                               onInput={(e) => setProvider(id, { apiKey: e.currentTarget.value })}
-                              placeholder="API key ref, e.g. env://MY_API_KEY"
+                              placeholder="API key ref, e.g. dotenv://~/.env#MY_API_KEY"
                               aria-label={`${id} API key reference`}
                               class="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
                             />
@@ -568,7 +610,6 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                   <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
                     Pick a models.dev provider to fill its API, base URL and default key reference;
                     any other id is added as a custom endpoint. Use{" "}
-                    <span class="font-mono">env://NAME</span>,{" "}
                     <span class="font-mono">dotenv://~/.env#NAME</span>,{" "}
                     <span class="font-mono">keychain://service/account</span> or{" "}
                     <span class="font-mono">op://vault/item/field</span> for the API key. Literal keys
@@ -580,7 +621,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                 <Card>
                   <CardHeader
                     title="Harnesses"
-                    description="Agent tools that read skills. Enable one to link the skills into its directory and configure its provider."
+                    description="Agent tools that read skills. Enable one to link the skills into its directory and configure its providers."
                   />
                   <div class="divide-y">
                     <For each={known()}>
@@ -613,39 +654,100 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                               />
                             </div>
                             <Show when={enabled(h.id) && h.providerConfig}>
-                              <div class="mt-1.5 flex flex-wrap items-center gap-2 pl-5">
-                                <select
-                                  value={settings()?.provider ?? ""}
-                                  onChange={(e) => setHarnessProvider(h.id, e.currentTarget.value)}
-                                  aria-label={`${h.id} provider`}
-                                  class="h-7 min-w-36 rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+                              <div class="mt-1.5 space-y-1.5 pl-5">
+                                <For
+                                  each={Object.entries(settings()?.providers ?? {}).sort(([a], [b]) =>
+                                    a.localeCompare(b),
+                                  )}
                                 >
-                                  <option value="">No provider</option>
-                                  <For each={providerOptions(settings()?.provider)}>
-                                    {(id) => <option value={id}>{providerLabel(id)}</option>}
-                                  </For>
-                                </select>
-                                <input
-                                  list={`models-${h.id}`}
-                                  value={settings()?.model ?? ""}
-                                  onInput={(e) => setHarnessModel(h.id, e.currentTarget.value)}
-                                  disabled={!settings()?.provider}
-                                  placeholder={
-                                    modelsFor(settings()?.provider).length > 0
-                                      ? `model (${modelsFor(settings()?.provider).length} from models.dev)`
-                                      : "model (optional)"
+                                  {([pid]) => {
+                                    const configured = () => settings()?.providers ?? {};
+                                    const isDefault = () =>
+                                      settings()?.default === pid ||
+                                      (!settings()?.default &&
+                                        Object.keys(configured()).length === 1);
+                                    return (
+                                      <div class="flex flex-wrap items-center gap-2">
+                                        <Show when={h.multiProvider}>
+                                          <input
+                                            type="radio"
+                                            name={`default-${h.id}`}
+                                            checked={isDefault()}
+                                            onChange={() => setHarnessDefault(h.id, pid)}
+                                            aria-label={`${h.id}: default provider ${pid}`}
+                                            title="Default provider"
+                                            class="size-3.5 accent-primary"
+                                          />
+                                        </Show>
+                                        <span class="min-w-28 max-w-48 truncate text-[12px]">
+                                          {providerLabel(pid)}
+                                        </span>
+                                        <input
+                                          list={`models-${h.id}-${pid}`}
+                                          value={settings()?.providers?.[pid]?.model ?? ""}
+                                          onInput={(e) =>
+                                            setHarnessModel(h.id, pid, e.currentTarget.value)
+                                          }
+                                          placeholder={
+                                            modelsFor(pid).length > 0
+                                              ? `model (${modelsFor(pid).length} from models.dev)`
+                                              : "model (optional)"
+                                          }
+                                          aria-label={`${h.id} ${pid} model`}
+                                          class="h-7 min-w-36 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+                                        />
+                                        <datalist id={`models-${h.id}-${pid}`}>
+                                          <For each={modelsFor(pid)}>
+                                            {(model) => <option value={model.id}>{model.name}</option>}
+                                          </For>
+                                        </datalist>
+                                        <Button
+                                          size="icon"
+                                          variant="ghost"
+                                          aria-label={`Remove ${pid} from ${h.id}`}
+                                          onClick={() => removeHarnessProvider(h.id, pid)}
+                                        >
+                                          <Trash2 />
+                                        </Button>
+                                      </div>
+                                    );
+                                  }}
+                                </For>
+                                <Show
+                                  when={
+                                    h.multiProvider ||
+                                    Object.keys(settings()?.providers ?? {}).length === 0
                                   }
-                                  aria-label={`${h.id} model`}
-                                  class="h-7 min-w-36 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50 max-sm:h-9 max-sm:text-base"
-                                />
-                                <datalist id={`models-${h.id}`}>
-                                  <For each={modelsFor(settings()?.provider)}>
-                                    {(model) => <option value={model.id}>{model.name}</option>}
-                                  </For>
-                                </datalist>
-                                <span class="truncate text-[11px] text-muted-foreground">
-                                  → <span class="font-mono">{h.providerConfig}</span>
-                                </span>
+                                  fallback={
+                                    <div class="text-[11px] text-muted-foreground">
+                                      {h.label} supports one provider.
+                                    </div>
+                                  }
+                                >
+                                  <div class="flex flex-wrap items-center gap-2">
+                                    <select
+                                      value=""
+                                      onChange={(e) => {
+                                        addHarnessProvider(h.id, e.currentTarget.value);
+                                        e.currentTarget.value = "";
+                                      }}
+                                      aria-label={`${h.id} add provider`}
+                                      class="h-7 min-w-36 rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+                                    >
+                                      <option value="">Add provider…</option>
+                                      <For
+                                        each={providerOptions().filter(
+                                          (id) => !settings()?.providers?.[id],
+                                        )}
+                                      >
+                                        {(id) => <option value={id}>{providerLabel(id)}</option>}
+                                      </For>
+                                    </select>
+                                    <span class="truncate text-[11px] text-muted-foreground">
+                                      → <span class="font-mono">{h.providerConfig}</span>
+                                    </span>
+                                  </div>
+                                </Show>
                               </div>
                             </Show>
                             <Show when={enabled(h.id) && !h.providerConfig}>
@@ -823,12 +925,19 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                               <span class="selectable min-w-0 flex-1 truncate font-mono text-muted-foreground">
                                 {h.skillsDir}
                               </span>
-                              <Show when={h.provider}>
-                                <Badge tone="neutral">
-                                  {h.provider}
-                                  {h.model ? ` · ${h.model}` : ""}
-                                </Badge>
-                              </Show>
+                              <For each={Object.entries(h.providers).sort(([a], [b]) => a.localeCompare(b))}>
+                                {([pid, settings]) => {
+                                  const isDefault = () =>
+                                    h.default === pid ||
+                                    (!h.default && Object.keys(h.providers).length === 1);
+                                  return (
+                                    <Badge tone={isDefault() ? "success" : "neutral"}>
+                                      {pid}
+                                      {settings.model ? ` · ${settings.model}` : ""}
+                                    </Badge>
+                                  );
+                                }}
+                              </For>
                             </div>
                             <Show
                               when={h.entries.length > 0}
