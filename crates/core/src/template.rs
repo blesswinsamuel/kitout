@@ -66,6 +66,74 @@ pub fn render(
     })
 }
 
+/// Literal refs passed to `secret('…')` or `secret("…")` in template source.
+/// Dynamic expressions are not discovered; the refs returned are deduplicated
+/// in source order.
+pub fn secret_refs(source: &str) -> Vec<String> {
+    const KEYWORD: &str = "secret";
+    let mut refs: Vec<String> = Vec::new();
+    let bytes = source.as_bytes();
+    let mut from = 0;
+    while let Some(offset) = source[from..].find(KEYWORD) {
+        let start = from + offset;
+        let end = start + KEYWORD.len();
+        from = end;
+        let ident = |c: char| c.is_alphanumeric() || c == '_';
+        if source[..start]
+            .chars()
+            .next_back()
+            .is_some_and(|c| ident(c) || c == '.')
+        {
+            continue;
+        }
+        if source[end..].chars().next().is_some_and(ident) {
+            continue;
+        }
+        let Some((quote, mut i)) = call_arg(source, end) else {
+            continue;
+        };
+        let mut value = String::new();
+        let mut closed = false;
+        while i < bytes.len() {
+            if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                let ch = source[i + 1..].chars().next().expect("valid UTF-8");
+                value.push(ch);
+                i += 1 + ch.len_utf8();
+                continue;
+            }
+            if bytes[i] == quote as u8 {
+                i += 1;
+                closed = true;
+                break;
+            }
+            let ch = source[i..].chars().next().expect("valid UTF-8");
+            value.push(ch);
+            i += ch.len_utf8();
+        }
+        if closed && source[i..].trim_start().starts_with(')') && !refs.contains(&value) {
+            refs.push(value);
+        }
+    }
+    refs
+}
+
+/// After the `secret` keyword: skips whitespace and `(`, returning the opening
+/// quote and the byte offset just after it.
+fn call_arg(source: &str, after_keyword: usize) -> Option<(char, usize)> {
+    let rest = source[after_keyword..].trim_start();
+    let open = after_keyword + (source[after_keyword..].len() - rest.len());
+    if !source[open..].starts_with('(') {
+        return None;
+    }
+    let rest = source[open + 1..].trim_start();
+    let quote_at = open + 1 + (source[open + 1..].len() - rest.len());
+    let quote = source[quote_at..].chars().next()?;
+    if quote != '\'' && quote != '"' {
+        return None;
+    }
+    Some((quote, quote_at + quote.len_utf8()))
+}
+
 /// `darwin` or `linux`, matching common dotfile conventions.
 pub fn os() -> &'static str {
     match std::env::consts::OS {
@@ -113,5 +181,29 @@ mod tests {
         let r = render("t", "{{ secret('dotenv://~/s.env#K') }}", &ctx(&vars), s).unwrap();
         assert_eq!(r.text, "v");
         assert!(r.uses_secrets);
+    }
+
+    #[test]
+    fn secret_refs_finds_literal_calls() {
+        let source = r#"
+            A={{ secret('dotenv://~/.env#ONE') }}
+            B={{- secret( "keychain://svc/acct" ) -}}
+            C={{ secret('op://vault/item/field') }}
+            D={{ secret('dotenv://~/.env#ONE') }}
+            E={{ my_secret('skip://x') }} {{ secret_ref('skip://y') }}
+            F={{ secret(reference) }} {{ secret }}
+            G={{ secret('op://vault/item/esc\'aped') }}
+        "#;
+        assert_eq!(
+            secret_refs(source),
+            vec![
+                "dotenv://~/.env#ONE",
+                "keychain://svc/acct",
+                "op://vault/item/field",
+                "op://vault/item/esc'aped",
+            ]
+        );
+        assert!(secret_refs("{{ secret(variable) }}").is_empty());
+        assert!(secret_refs("nothing here").is_empty());
     }
 }

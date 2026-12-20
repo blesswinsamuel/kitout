@@ -221,6 +221,10 @@ fn api(request: Request, path: &str, state: &State) {
         "overview" => reply(request, engine().and_then(|engine| engine.overview())),
         "plan" => reply(request, engine().and_then(|engine| engine.plan())),
         "agents_info" => reply(request, engine().and_then(|engine| engine.agents_info())),
+        "secrets" => reply(request, engine().and_then(|engine| engine.secrets())),
+        "set_secret" => with_body::<SetSecretArgs, _>(request, |args| {
+            engine()?.set_secret(&args.reference, &args.value)
+        }),
         "skills_check" => reply(request, engine().and_then(|engine| engine.skills_check())),
         "skills_update" => with_body::<SkillsUpdateArgs, _>(request, |args| {
             engine()?.skills_update(&args.names, args.force)
@@ -378,6 +382,12 @@ struct McpSearchArgs {
 struct SaveAgentsArgs {
     profile: String,
     agents: kitout_core::config::Agents,
+}
+
+#[derive(Deserialize)]
+struct SetSecretArgs {
+    reference: String,
+    value: String,
 }
 
 #[derive(Deserialize)]

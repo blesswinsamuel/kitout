@@ -1,14 +1,9 @@
-import { KeyRound, Server } from "lucide-solid";
+import { Server } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { EmptyState, PageHeader } from "../components/page";
 import { Badge } from "../components/ui/badge";
 
 const planned: Record<string, { title: string; icon: () => JSX.Element; body: string }> = {
-  secrets: {
-    title: "Secrets",
-    icon: () => <KeyRound />,
-    body: "See every secret reference, whether it resolves, and store values in the OS keychain. Templates can already use secret('op://…'), keychain:// and dotenv://.",
-  },
   machines: {
     title: "Machines",
     icon: () => <Server />,

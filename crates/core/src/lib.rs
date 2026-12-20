@@ -25,11 +25,11 @@ pub mod skills;
 pub mod state;
 pub mod template;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context as _, Result, anyhow};
 use serde::Serialize;
 
 pub use config::Config;
@@ -45,6 +45,7 @@ pub use nix::{ClosureChange, ClosureChangeKind, NixAction, NixFlavor, NixStatus,
 pub use packages::{PackageBackend, PackageItem};
 pub use resolve::Resolved;
 pub use runner::{Command, Executor};
+pub use secrets::{SecretRef, SecretScheme, SecretUse, SecretUseKind};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -111,7 +112,11 @@ impl Engine {
     /// For tests: everything runs through `exec`.
     pub fn with_executor(ctx: Context, exec: Arc<dyn runner::Executor>) -> Result<Engine> {
         let config = Config::load(&ctx.repo)?;
-        let secrets = Arc::new(secrets::Secrets::new(ctx.home.clone(), ctx.repo.clone()));
+        let secrets = Arc::new(secrets::Secrets::with_executor(
+            ctx.home.clone(),
+            ctx.repo.clone(),
+            exec.clone(),
+        ));
         Ok(Engine {
             ctx,
             config,
@@ -373,6 +378,127 @@ impl Engine {
             blocked: resolved.agents.blocked.clone(),
             skill_sources,
         })
+    }
+
+    /// Every secret reference in this host's merged agents config and
+    /// templates, with whether it resolves. Values are never returned.
+    pub fn secrets(&self) -> Result<Vec<secrets::SecretRef>> {
+        fn record(
+            uses: &mut BTreeMap<String, BTreeSet<secrets::SecretUse>>,
+            reference: &str,
+            kind: secrets::SecretUseKind,
+            name: &str,
+            field: Option<String>,
+        ) {
+            uses.entry(reference.to_string())
+                .or_default()
+                .insert(secrets::SecretUse {
+                    kind,
+                    name: name.to_string(),
+                    field,
+                });
+        }
+
+        let resolved = self.resolve()?;
+        let host = self
+            .config
+            .hosts
+            .get(&self.ctx.host)
+            .ok_or_else(|| anyhow!("unknown host {:?}", self.ctx.host))?;
+        let mut merged = config::Agents::default();
+        for name in &host.profiles {
+            if let Some(profile) = self.config.profiles.get(name) {
+                agents::merge(&mut merged, &profile.agents);
+            }
+        }
+        let mut uses: BTreeMap<String, BTreeSet<secrets::SecretUse>> = BTreeMap::new();
+        for (id, provider) in &merged.providers {
+            if let Some(reference) = &provider.api_key {
+                record(
+                    &mut uses,
+                    reference,
+                    secrets::SecretUseKind::Provider,
+                    id,
+                    Some("apiKey".into()),
+                );
+            }
+        }
+        for (name, server) in &merged.mcp {
+            for (key, value) in &server.env {
+                if secrets::is_valid_reference(value) {
+                    record(
+                        &mut uses,
+                        value,
+                        secrets::SecretUseKind::Mcp,
+                        name,
+                        Some(format!("env.{key}")),
+                    );
+                }
+            }
+            for (key, value) in &server.headers {
+                if secrets::is_valid_reference(value) {
+                    record(
+                        &mut uses,
+                        value,
+                        secrets::SecretUseKind::Mcp,
+                        name,
+                        Some(format!("headers.{key}")),
+                    );
+                }
+            }
+        }
+        for file in &resolved.files {
+            if file.mode != config::Mode::Template {
+                continue;
+            }
+            let Some(source_path) = &file.source_path else {
+                continue;
+            };
+            let text = std::fs::read_to_string(source_path)
+                .with_context(|| format!("secrets: read {}", source_path.display()))?;
+            let name = file
+                .source
+                .clone()
+                .unwrap_or_else(|| source_path.display().to_string());
+            for reference in template::secret_refs(&text) {
+                record(
+                    &mut uses,
+                    &reference,
+                    secrets::SecretUseKind::Template,
+                    &name,
+                    None,
+                );
+            }
+        }
+
+        Ok(uses
+            .into_iter()
+            .map(|(reference, entries)| {
+                let backend = secrets::SecretScheme::parse(&reference);
+                let uses = entries.into_iter().collect();
+                match self.secrets.resolve(&reference) {
+                    Ok(_) => secrets::SecretRef {
+                        reference,
+                        backend,
+                        resolved: true,
+                        error: None,
+                        uses,
+                    },
+                    Err(e) => secrets::SecretRef {
+                        reference,
+                        backend,
+                        resolved: false,
+                        error: Some(format!("{e:#}")),
+                        uses,
+                    },
+                }
+            })
+            .collect())
+    }
+
+    /// Stores a `keychain://service/account` value in the OS keychain.
+    pub fn set_secret(&self, reference: &str, value: &str) -> Result<()> {
+        self.secrets.set_keychain(reference, value)
     }
 
     /// Checks each skill pinned in `kitout.lock` against its upstream branch.

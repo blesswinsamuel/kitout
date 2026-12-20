@@ -12,6 +12,7 @@ use kitout_core::mcp_registry;
 use kitout_core::models::{self, Catalog, CatalogModel, CatalogProvider};
 use kitout_core::nix::{ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
 use kitout_core::packages::{PackageBackend, PackageKind, Upgrade};
+use kitout_core::secrets::{SecretRef, SecretScheme, SecretUseKind};
 use kitout_core::skills::{SkillCheckState, SkillUpdateState};
 use kitout_core::{
     Action, ApplyEvent, ApplyReport, Config, Context, Engine, Machine, OperationLock, Outcome,
@@ -62,6 +63,11 @@ enum Command {
     Status,
     /// Show the agent harnesses and skills configured for this host
     Agents,
+    /// Show secret references and whether they resolve, or store a keychain value
+    Secret {
+        #[command(subcommand)]
+        action: Option<SecretCommand>,
+    },
     /// Check or update skills pinned in kitout.lock
     Skills {
         #[command(subcommand)]
@@ -128,6 +134,23 @@ enum SkillsCommand {
         /// Replace skills even when they have uncommitted changes
         #[arg(long)]
         force: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum SecretCommand {
+    /// List every secret reference and whether it resolves
+    List,
+    /// Exit non-zero when any secret reference does not resolve
+    Check,
+    /// Store a keychain:// value in the OS keychain
+    Set {
+        /// Secret reference: keychain://service/account
+        #[arg(value_name = "REFERENCE")]
+        reference: String,
+        /// Value to store; read from stdin when omitted
+        #[arg(long)]
+        value: Option<String>,
     },
 }
 
@@ -331,6 +354,42 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 ExitCode::SUCCESS
             })
+        }
+        Command::Secret { action } => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            match action.unwrap_or(SecretCommand::List) {
+                SecretCommand::List | SecretCommand::Check => {
+                    let refs = engine.secrets()?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&refs)?);
+                    } else {
+                        print_secrets(&refs);
+                    }
+                    Ok(if refs.iter().any(|r| !r.resolved) {
+                        ExitCode::from(2)
+                    } else {
+                        ExitCode::SUCCESS
+                    })
+                }
+                SecretCommand::Set { reference, value } => {
+                    let value = match value {
+                        Some(value) => value,
+                        None => read_secret_value()?,
+                    };
+                    engine.set_secret(&reference, &value)?;
+                    if cli.json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(
+                                &serde_json::json!({ "reference": reference })
+                            )?
+                        );
+                    } else {
+                        println!("{} {}", paint("32", "stored"), reference);
+                    }
+                    Ok(ExitCode::SUCCESS)
+                }
+            }
         }
         Command::Skills { action } => {
             let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
@@ -830,6 +889,72 @@ fn print_skill_report(report: &kitout_core::skills::SkillUpdateReport) {
             }
         }
     }
+}
+
+fn secret_backend_label(scheme: Option<SecretScheme>) -> &'static str {
+    match scheme {
+        Some(SecretScheme::Dotenv) => "dotenv",
+        Some(SecretScheme::Keychain) => "keychain",
+        Some(SecretScheme::Op) => "op",
+        None => "unknown",
+    }
+}
+
+fn print_secrets(refs: &[SecretRef]) {
+    if refs.is_empty() {
+        println!("No secret references in this host's config or templates.");
+        return;
+    }
+    for secret in refs {
+        let status = if secret.resolved {
+            paint("32", "ok")
+        } else {
+            paint("31", "unresolved")
+        };
+        println!(
+            "{status} {} ({})",
+            secret.reference,
+            secret_backend_label(secret.backend)
+        );
+        for entry in &secret.uses {
+            let kind = match entry.kind {
+                SecretUseKind::Provider => "provider",
+                SecretUseKind::Mcp => "mcp",
+                SecretUseKind::Template => "template",
+            };
+            let field = entry
+                .field
+                .as_deref()
+                .map(|field| format!(" · {field}"))
+                .unwrap_or_default();
+            println!("  used by {kind} {}{field}", entry.name);
+        }
+        if let Some(error) = &secret.error {
+            println!("  {}", paint("31", error));
+        }
+    }
+}
+
+fn read_secret_value() -> Result<String> {
+    let stdin = std::io::stdin();
+    let hidden = stdin.is_terminal();
+    if hidden {
+        let _ = std::process::Command::new("stty").arg("-echo").status();
+        print!("Value: ");
+        std::io::stdout().flush()?;
+    }
+    let mut line = String::new();
+    let read = stdin.read_line(&mut line);
+    if hidden {
+        let _ = std::process::Command::new("stty").arg("echo").status();
+        println!();
+    }
+    read?;
+    let value = line.trim_end_matches(['\r', '\n']).to_string();
+    if value.is_empty() {
+        bail!("secret: the value is empty");
+    }
+    Ok(value)
 }
 
 fn print_agents(info: &kitout_core::agents::AgentsInfo) {

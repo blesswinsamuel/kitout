@@ -21,6 +21,11 @@ pub trait Executor: Send + Sync {
     fn output(&self, program: &str, args: &[&str]) -> Result<String>;
     /// Like [`Executor::output`], with extra environment variables set.
     fn output_env(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<String>;
+    /// Like [`Executor::output`], with `input` written to stdin.
+    fn output_input(&self, program: &str, args: &[&str], input: &str) -> Result<String> {
+        let _ = input;
+        self.output(program, args)
+    }
     /// Runs `program`, handing each output line to `on_line` as it arrives.
     /// Errors carry the tail of stderr.
     fn run(&self, program: &str, args: &[&str], on_line: &mut dyn FnMut(Line<'_>)) -> Result<()>;
@@ -112,6 +117,34 @@ impl Executor for Command {
 
     fn output_env(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<String> {
         let out = Command::spawn(program, args, env)?;
+        if !out.status.success() {
+            return Err(Command::failure(
+                program,
+                args,
+                &String::from_utf8_lossy(&out.stderr),
+            ));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    fn output_input(&self, program: &str, args: &[&str], input: &str) -> Result<String> {
+        use std::io::Write as _;
+
+        let mut child = Command::process(program, args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("runner: {program} {}", args.join(" ")))?;
+        child
+            .stdin
+            .take()
+            .expect("stdin is piped")
+            .write_all(input.as_bytes())
+            .with_context(|| format!("runner: {program} {}", args.join(" ")))?;
+        let out = child
+            .wait_with_output()
+            .with_context(|| format!("runner: {program} {}", args.join(" ")))?;
         if !out.status.success() {
             return Err(Command::failure(
                 program,
@@ -400,6 +433,12 @@ pub(crate) mod fake {
             _env: &[(&str, &str)],
         ) -> Result<String> {
             self.output(program, args)
+        }
+
+        fn output_input(&self, program: &str, args: &[&str], _input: &str) -> Result<String> {
+            let key = Fake::key(program, args);
+            self.calls.lock().unwrap().push(key.clone());
+            Ok(self.output.get(&key).cloned().unwrap_or_default())
         }
 
         fn run(

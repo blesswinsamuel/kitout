@@ -194,3 +194,113 @@ fn the_models_call_serves_the_cached_catalog() {
     assert!(body.contains("\"api\":\"anthropic\""), "{body}");
     assert!(body.contains("\"name\":\"Claude Sonnet\""), "{body}");
 }
+
+#[test]
+fn secrets_lists_references_without_returning_values() {
+    let home = Home::new();
+    let repo = home.dir.path().join("repo");
+    std::fs::create_dir_all(repo.join("files")).unwrap();
+    std::fs::write(
+        repo.join("kitout.yaml"),
+        r#"version: 1
+
+hosts:
+  laptop:
+    profiles: [base]
+
+profiles:
+  base:
+    files:
+      ~/.gitconfig:
+        source: files/config.tmpl
+        mode: template
+    agents:
+      providers:
+        acme:
+          api: openai
+          baseUrl: https://example.test/v1
+          apiKey: dotenv://~/.env#ACME_KEY
+      mcp:
+        files:
+          command: npx
+          env:
+            API_KEY: dotenv://~/.env#ACME_KEY
+            MISSING: dotenv://~/.env#MISSING
+        remote:
+          url: https://mcp.example.test
+          headers:
+            Authorization: dotenv://~/.env#ACME_KEY
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("files/config.tmpl"),
+        "key = {{ secret('dotenv://~/.env#ACME_KEY') }}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        home.dir.path().join(".env"),
+        "ACME_KEY=super-secret-value\n",
+    )
+    .unwrap();
+    unsafe {
+        std::env::set_var("KITOUT_REPO", &repo);
+        std::env::set_var("KITOUT_HOST", "laptop");
+    }
+    let state_dir = home.dir.path().join("state/kitout");
+    let server = Server::start(Config {
+        port: 0,
+        password: None,
+        jobs: Jobs::new(&state_dir).unwrap(),
+        state_dir,
+    })
+    .unwrap();
+
+    let response = send(&server, "/api/secrets", Some("{}"));
+    assert_eq!(status(&response), "200", "{response}");
+    let text = body(&response);
+    assert!(!text.contains("super-secret-value"), "{text}");
+    let refs: serde_json::Value = serde_json::from_str(text).unwrap();
+    let refs = refs.as_array().unwrap();
+    assert_eq!(refs.len(), 2, "{text}");
+
+    let present = &refs[0];
+    assert_eq!(present["reference"], "dotenv://~/.env#ACME_KEY");
+    assert_eq!(present["backend"], "dotenv");
+    assert_eq!(present["resolved"], true);
+    assert!(present["error"].is_null());
+    let uses = present["uses"].as_array().unwrap();
+    assert!(uses.contains(&serde_json::json!({
+        "kind": "provider",
+        "name": "acme",
+        "field": "apiKey"
+    })));
+    assert!(uses.contains(&serde_json::json!({
+        "kind": "mcp",
+        "name": "files",
+        "field": "env.API_KEY"
+    })));
+    assert!(uses.contains(&serde_json::json!({
+        "kind": "mcp",
+        "name": "remote",
+        "field": "headers.Authorization"
+    })));
+    assert!(uses.contains(&serde_json::json!({
+        "kind": "template",
+        "name": "files/config.tmpl",
+        "field": null
+    })));
+
+    let missing = &refs[1];
+    assert_eq!(missing["reference"], "dotenv://~/.env#MISSING");
+    assert_eq!(missing["resolved"], false);
+    assert!(missing["error"].as_str().unwrap().contains("MISSING"));
+
+    let refused = send(
+        &server,
+        "/api/set_secret",
+        Some(r#"{"reference":"dotenv://~/.env#ACME_KEY","value":"x"}"#),
+    );
+    assert_eq!(status(&refused), "500", "{refused}");
+    assert!(body(&refused).contains("keychain://"), "{refused}");
+}

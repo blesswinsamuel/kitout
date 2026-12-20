@@ -371,6 +371,26 @@ export interface AgentsInfo {
   skillSources: LockedSkill[];
 }
 
+export type SecretScheme = "dotenv" | "keychain" | "op";
+export type SecretUseKind = "provider" | "mcp" | "template";
+
+export interface SecretUse {
+  kind: SecretUseKind;
+  /** Provider id, MCP server name, or template source path. */
+  name: string;
+  /** Config key such as `apiKey`, `env.NAME` or `headers.Authorization`. */
+  field: string | null;
+}
+
+/** A secret reference in this host's config, with whether it resolves. Never its value. */
+export interface SecretRef {
+  reference: string;
+  backend: SecretScheme | null;
+  resolved: boolean;
+  error: string | null;
+  uses: SecretUse[];
+}
+
 export interface HostSummary {
   name: string;
   profiles: string[];
@@ -609,6 +629,9 @@ export const api = {
   plan: () => call<Plan>("plan"),
   agentsInfo: () => call<AgentsInfo>("agents_info"),
   saveAgents: (profile: string, agents: Agents) => call<void>("save_agents", { profile, agents }),
+  secrets: () => call<SecretRef[]>("secrets"),
+  setSecret: (reference: string, value: string) =>
+    call<void>("set_secret", { reference, value }),
   skillsCheck: () => call<SkillUpdateStatus[]>("skills_check"),
   skillsUpdate: (names: string[], force = false) =>
     call<SkillUpdateReport>("skills_update", { names, force }),

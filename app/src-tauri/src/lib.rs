@@ -194,6 +194,18 @@ async fn save_agents(profile: String, agents: kitout_core::config::Agents) -> Cm
     blocking(move || engine()?.save_agents(&profile, &agents)).await
 }
 
+/// Every secret reference for this host and whether it resolves.
+#[tauri::command]
+async fn secrets() -> CmdResult<Vec<kitout_core::secrets::SecretRef>> {
+    blocking(|| engine()?.secrets()).await
+}
+
+/// Stores a keychain:// value in the OS keychain.
+#[tauri::command]
+async fn set_secret(reference: String, value: String) -> CmdResult<()> {
+    blocking(move || engine()?.set_secret(&reference, &value)).await
+}
+
 /// Checks each skill pinned in kitout.lock against its upstream branch.
 #[tauri::command]
 async fn skills_check() -> CmdResult<Vec<kitout_core::skills::SkillUpdateStatus>> {
@@ -390,6 +402,8 @@ pub fn run() {
             nix_status,
             agents_info,
             save_agents,
+            secrets,
+            set_secret,
             skills_check,
             skills_update,
             models,

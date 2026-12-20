@@ -39,6 +39,9 @@ const PackagesView = lazy(() =>
 );
 const NixView = lazy(() => import("./views/nix").then((m) => ({ default: m.NixView })));
 const AgentsView = lazy(() => import("./views/agents").then((m) => ({ default: m.AgentsView })));
+const SecretsView = lazy(() =>
+  import("./views/secrets").then((m) => ({ default: m.SecretsView })),
+);
 const PlannedView = lazy(() =>
   import("./views/planned").then((m) => ({ default: m.PlannedView })),
 );
@@ -277,7 +280,7 @@ export default function App() {
                           mounted={mounted()}
                           visible={view() === "secrets"}
                         >
-                          <PlannedView id="secrets" />
+                          <SecretsView />
                         </ViewSlot>
                         <ViewSlot
                           id="machines"

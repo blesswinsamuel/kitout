@@ -11,12 +11,66 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use serde::Serialize;
 
 use crate::paths;
+use crate::runner::{self, Executor};
+
+/// Backend a secret reference points at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SecretScheme {
+    Dotenv,
+    Keychain,
+    Op,
+}
+
+impl SecretScheme {
+    /// The scheme name of `reference`, when it is one kitout knows.
+    pub fn parse(reference: &str) -> Option<SecretScheme> {
+        match reference.split_once("://")?.0 {
+            "dotenv" => Some(SecretScheme::Dotenv),
+            "keychain" => Some(SecretScheme::Keychain),
+            "op" => Some(SecretScheme::Op),
+            _ => None,
+        }
+    }
+}
+
+/// What a reference is used by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SecretUseKind {
+    Provider,
+    Mcp,
+    Template,
+}
+
+/// One place a reference appears.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretUse {
+    pub kind: SecretUseKind,
+    /// Provider id, MCP server name, or template source path.
+    pub name: String,
+    /// Config key, e.g. `apiKey`, `env.NAME`, `headers.Authorization`.
+    pub field: Option<String>,
+}
+
+/// A secret reference in this host's config, with whether it resolves. The
+/// value itself is never included.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretRef {
+    pub reference: String,
+    pub backend: Option<SecretScheme>,
+    pub resolved: bool,
+    pub error: Option<String>,
+    pub uses: Vec<SecretUse>,
+}
 
 /// Whether `reference` has the shape of a supported secret ref. Only checks
 /// the form; [`Secrets::resolve`] is what looks the value up.
@@ -39,16 +93,48 @@ pub fn is_valid_reference(reference: &str) -> bool {
 pub struct Secrets {
     home: PathBuf,
     repo: PathBuf,
+    exec: Arc<dyn Executor>,
     cache: Mutex<HashMap<String, String>>,
 }
 
 impl Secrets {
     pub fn new(home: PathBuf, repo: PathBuf) -> Secrets {
+        Secrets::with_executor(home, repo, Arc::new(runner::Command))
+    }
+
+    /// For tests: keychain and `op` run through `exec`.
+    pub fn with_executor(home: PathBuf, repo: PathBuf, exec: Arc<dyn Executor>) -> Secrets {
         Secrets {
             home,
             repo,
+            exec,
             cache: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Stores `value` in the OS keychain at a `keychain://service/account` ref.
+    pub fn set_keychain(&self, reference: &str, value: &str) -> Result<()> {
+        if !reference.starts_with("keychain://") {
+            bail!(
+                "secret: {reference:?} is not a keychain:// reference; only keychain values can be stored here"
+            );
+        }
+        if !is_valid_reference(reference) {
+            bail!(
+                "secret: {reference:?} is not a valid keychain reference (expected keychain://service/account)"
+            );
+        }
+        let (service, account) = reference
+            .strip_prefix("keychain://")
+            .and_then(|rest| rest.split_once('/'))
+            .ok_or_else(|| anyhow!("secret: expected keychain://service/account"))?;
+        if value.is_empty() {
+            bail!("secret: the value for {reference} is empty");
+        }
+        self.write_keychain(service, account, value)
+            .with_context(|| format!("secret: store {reference} in the OS keychain"))?;
+        self.cache.lock().unwrap().remove(reference);
+        Ok(())
     }
 
     pub fn resolve(&self, reference: &str) -> Result<String> {
@@ -85,11 +171,66 @@ impl Secrets {
                 let (service, account) = rest
                     .split_once('/')
                     .ok_or_else(|| anyhow!("expected keychain://service/account"))?;
-                keychain_get(service, account)
+                self.keychain_get(service, account)
             }
-            "op" => run("op", &["read", "--no-newline", reference]),
+            "op" => self.run("op", &["read", "--no-newline", reference]),
             other => bail!("unknown secret backend {other:?}"),
         }
+    }
+
+    fn run(&self, program: &str, args: &[&str]) -> Result<String> {
+        let mut value = self.exec.output(program, args)?;
+        while value.ends_with('\n') || value.ends_with('\r') {
+            value.pop();
+        }
+        Ok(value)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn keychain_get(&self, service: &str, account: &str) -> Result<String> {
+        self.run(
+            "security",
+            &["find-generic-password", "-s", service, "-a", account, "-w"],
+        )
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn keychain_get(&self, service: &str, account: &str) -> Result<String> {
+        self.run(
+            "secret-tool",
+            &["lookup", "service", service, "account", account],
+        )
+    }
+
+    #[cfg(target_os = "macos")]
+    fn write_keychain(&self, service: &str, account: &str, value: &str) -> Result<()> {
+        self.exec.output(
+            "security",
+            &[
+                "add-generic-password",
+                "-U",
+                "-s",
+                service,
+                "-a",
+                account,
+                "-w",
+                value,
+            ],
+        )?;
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn write_keychain(&self, service: &str, account: &str, value: &str) -> Result<()> {
+        let label = format!("kitout: {service}");
+        self.exec.output_input(
+            "secret-tool",
+            &[
+                "store", "--label", &label, "service", service, "account", account,
+            ],
+            value,
+        )?;
+        Ok(())
     }
 
     /// `~/…` against home, absolute as-is, anything else inside the repo.
@@ -121,40 +262,6 @@ fn parse_dotenv(text: &str) -> HashMap<String, String> {
         .collect()
 }
 
-#[cfg(target_os = "macos")]
-fn keychain_get(service: &str, account: &str) -> Result<String> {
-    run(
-        "security",
-        &["find-generic-password", "-s", service, "-a", account, "-w"],
-    )
-}
-
-#[cfg(not(target_os = "macos"))]
-fn keychain_get(service: &str, account: &str) -> Result<String> {
-    run(
-        "secret-tool",
-        &["lookup", "service", service, "account", account],
-    )
-}
-
-fn run(program: &str, args: &[&str]) -> Result<String> {
-    let out = Command::new(program)
-        .args(args)
-        .output()
-        .with_context(|| format!("run {program}"))?;
-    if !out.status.success() {
-        bail!(
-            "{program} failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    let mut value = String::from_utf8(out.stdout).context("value is not UTF-8")?;
-    while value.ends_with('\n') || value.ends_with('\r') {
-        value.pop();
-    }
-    Ok(value)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,5 +289,57 @@ mod tests {
         let s = Secrets::new(PathBuf::from("/"), PathBuf::from("/"));
         assert!(s.resolve("nope://x").is_err());
         assert!(s.resolve("plain").is_err());
+    }
+
+    #[test]
+    fn scheme_parses_known_prefixes() {
+        assert_eq!(
+            SecretScheme::parse("dotenv://~/.env#K"),
+            Some(SecretScheme::Dotenv)
+        );
+        assert_eq!(
+            SecretScheme::parse("keychain://service/account"),
+            Some(SecretScheme::Keychain)
+        );
+        assert_eq!(
+            SecretScheme::parse("op://vault/item/field"),
+            Some(SecretScheme::Op)
+        );
+        assert_eq!(SecretScheme::parse("plain"), None);
+    }
+
+    #[test]
+    fn set_keychain_rejects_non_keychain_refs_and_empty_values() {
+        let fake = Arc::new(runner::fake::Fake::default());
+        let s = Secrets::with_executor(PathBuf::from("/"), PathBuf::from("/"), fake.clone());
+        assert!(s.set_keychain("dotenv://~/.env#K", "v").is_err());
+        assert!(s.set_keychain("keychain://only-service", "v").is_err());
+        assert!(s.set_keychain("keychain://service/account", "").is_err());
+        assert!(fake.calls().is_empty());
+    }
+
+    #[test]
+    fn set_keychain_writes_and_invalidates_the_cache() {
+        #[cfg(target_os = "macos")]
+        let lookup = "security find-generic-password -s svc -a acct -w";
+        #[cfg(target_os = "macos")]
+        let store = "security add-generic-password -U -s svc -a acct -w new";
+        #[cfg(not(target_os = "macos"))]
+        let lookup = "secret-tool lookup service svc account acct";
+        #[cfg(not(target_os = "macos"))]
+        let store = "secret-tool store --label kitout: svc service svc account acct";
+
+        let fake = Arc::new(runner::fake::Fake::new(
+            &[],
+            &[(lookup, "old\n"), (store, "")],
+        ));
+        let s = Secrets::with_executor(PathBuf::from("/"), PathBuf::from("/"), fake.clone());
+        assert_eq!(s.resolve("keychain://svc/acct").unwrap(), "old");
+        s.set_keychain("keychain://svc/acct", "new").unwrap();
+        assert_eq!(s.resolve("keychain://svc/acct").unwrap(), "old");
+        assert_eq!(
+            fake.calls(),
+            vec![lookup.to_string(), store.to_string(), lookup.to_string()]
+        );
     }
 }
