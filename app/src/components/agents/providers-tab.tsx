@@ -1,18 +1,27 @@
 import { Plus, RefreshCcw, Trash2, TriangleAlert } from "lucide-solid";
-import { For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { apiLabel, PROVIDER_APIS } from "../../lib/agents";
-import type { ProviderApi } from "../../lib/api";
+import type { CatalogProvider, ProviderApi } from "../../lib/api";
 import { OptionSelect } from "../option-select";
 import { ToneBadge } from "../tone-badge";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Card, CardAction, CardDescription, CardHeader, CardTitle } from "../ui/card";
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+} from "../ui/combobox";
 import { Input } from "../ui/input";
-import { Field } from "./shared";
+import { ComboboxValueSync, Field } from "./shared";
 import { useAgents } from "./state";
 
 export function ProvidersTab() {
   const a = useAgents();
+  const [providerOpen, setProviderOpen] = createSignal(false);
+  const selectedProvider = () =>
+    a.addableProviders().find((provider) => provider.id === a.newProvider().trim());
 
   return (
     <div class="h-full overflow-y-auto p-4 sm:p-5">
@@ -151,22 +160,38 @@ export function ProvidersTab() {
           <div class="space-y-1.5 border-t px-4 py-3">
             <div class="font-medium text-muted-foreground">Add provider</div>
             <div class="flex flex-wrap items-center gap-2">
-              <Input
-                list="models-dev-providers"
-                value={a.newProvider()}
-                onInput={(e) => a.setNewProvider(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") a.addProvider();
+              <Combobox<CatalogProvider>
+                noResetInputOnBlur
+                options={a.addableProviders()}
+                optionValue={(provider) => provider.id}
+                optionTextValue={(provider) => `${provider.name} ${provider.id}`}
+                optionLabel={(provider) => provider.id}
+                value={selectedProvider() ?? null}
+                onChange={(provider) => {
+                  if (provider) a.setNewProvider(provider.id);
                 }}
-                placeholder="models.dev provider id or custom id"
-                aria-label="New provider id"
-                class="w-auto min-w-52 flex-1 font-mono sm:max-w-80"
-              />
-              <datalist id="models-dev-providers">
-                <For each={a.addableProviders()}>
-                  {(provider) => <option value={provider.id}>{provider.name}</option>}
-                </For>
-              </datalist>
+                onInputChange={(value) => a.setNewProvider(value)}
+                onOpenChange={(open) => setProviderOpen(open)}
+                itemComponent={(itemProps) => (
+                  <ComboboxItem item={itemProps.item}>
+                    <span class="truncate">{itemProps.item.rawValue.name}</span>
+                    <span class="font-mono text-xs text-muted-foreground">
+                      {itemProps.item.rawValue.id}
+                    </span>
+                  </ComboboxItem>
+                )}
+              >
+                <ComboboxValueSync value={a.newProvider()} />
+                <ComboboxInput
+                  placeholder="models.dev provider id or custom id"
+                  aria-label="New provider id"
+                  class="min-w-52 flex-1 font-mono sm:max-w-80"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !providerOpen()) a.addProvider();
+                  }}
+                />
+                <ComboboxContent />
+              </Combobox>
               <Button
                 size="sm"
                 variant="outline"

@@ -1,10 +1,15 @@
-import type { JSX } from "solid-js";
-import { For, Show } from "solid-js";
+import { useComboboxContext } from "@kobalte/core/combobox";
+import { createEffect, For, type JSX, Show } from "solid-js";
 import type { ExistingProvider, HarnessEntry } from "../../lib/api";
 import { entryMeta } from "../../lib/agents";
 import { cn } from "../../lib/utils";
 import { ToneBadge } from "../tone-badge";
 import { Badge } from "../ui/badge";
+import {
+  Field as UIField,
+  FieldDescription,
+  FieldLabel,
+} from "../ui/field";
 import { Switch as ToggleSwitch } from "../ui/switch";
 
 export function Field(props: {
@@ -14,13 +19,13 @@ export function Field(props: {
   class?: string;
 }) {
   return (
-    <div class={cn("space-y-1.5", props.class)}>
-      <span class="block text-xs font-medium text-muted-foreground">{props.label}</span>
+    <UIField class={cn("gap-1.5", props.class)}>
+      <FieldLabel class="text-xs font-medium text-muted-foreground">{props.label}</FieldLabel>
       {props.children}
       <Show when={props.hint}>
-        <span class="block text-xs text-muted-foreground">{props.hint}</span>
+        <FieldDescription class="text-xs">{props.hint}</FieldDescription>
       </Show>
-    </div>
+    </UIField>
   );
 }
 
@@ -40,6 +45,13 @@ export function Toggle(props: {
       onClick={(e) => e.stopPropagation()}
     />
   );
+}
+
+/** Keeps a Kobalte Combobox input in sync with a controlled string value. */
+export function ComboboxValueSync(props: { value: string }) {
+  const context = useComboboxContext();
+  createEffect(() => context.setInputValue(props.value));
+  return null;
 }
 
 export function TabsCount(props: { value: number }) {

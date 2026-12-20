@@ -1,12 +1,66 @@
 import { Plus, Trash2 } from "lucide-solid";
 import { For, Show } from "solid-js";
+import type { CatalogModel } from "../../lib/api";
 import { OptionSelect } from "../option-select";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+} from "../ui/combobox";
 import { Input } from "../ui/input";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
-import { Field, HarnessListItem, HostEntries, HostProviders, Toggle } from "./shared";
+import {
+  ComboboxValueSync,
+  Field,
+  HarnessListItem,
+  HostEntries,
+  HostProviders,
+  Toggle,
+} from "./shared";
 import { useAgents } from "./state";
+
+function ModelCombobox(props: {
+  harnessId: string;
+  providerId: string;
+  value: string;
+  models: CatalogModel[];
+  onChange: (value: string) => void;
+}) {
+  const selected = () => props.models.find((model) => model.id === props.value);
+  return (
+    <Combobox<CatalogModel>
+      noResetInputOnBlur
+      options={props.models}
+      optionValue={(model) => model.id}
+      optionTextValue={(model) => `${model.name} ${model.id}`}
+      optionLabel={(model) => model.id}
+      value={selected() ?? null}
+      onChange={(model) => props.onChange(model?.id ?? "")}
+      onInputChange={(value) => props.onChange(value)}
+      itemComponent={(itemProps) => (
+        <ComboboxItem item={itemProps.item}>
+          <span class="truncate">{itemProps.item.rawValue.name}</span>
+          <span class="font-mono text-xs text-muted-foreground">
+            {itemProps.item.rawValue.id}
+          </span>
+        </ComboboxItem>
+      )}
+    >
+      <ComboboxValueSync value={props.value} />
+      <ComboboxInput
+        placeholder={
+          props.models.length > 0 ? `Model (${props.models.length} available)` : "Model (optional)"
+        }
+        aria-label={`${props.harnessId} ${props.providerId} model`}
+        class="min-w-36 flex-1 font-mono sm:max-w-72"
+      />
+      <ComboboxContent />
+    </Combobox>
+  );
+}
 
 export function HarnessesTab() {
   const a = useAgents();
@@ -228,25 +282,13 @@ export function HarnessesTab() {
                                   >
                                     {a.providerLabel(pid)}
                                   </span>
-                                  <Input
-                                    list={`models-${id()}-${pid}`}
+                                  <ModelCombobox
+                                    harnessId={id()}
+                                    providerId={pid}
                                     value={settings()?.providers?.[pid]?.model ?? ""}
-                                    onInput={(e) =>
-                                      a.setHarnessModel(id(), pid, e.currentTarget.value)
-                                    }
-                                    placeholder={
-                                      a.modelsFor(pid).length > 0
-                                        ? `Model (${a.modelsFor(pid).length} available)`
-                                        : "Model (optional)"
-                                    }
-                                    aria-label={`${id()} ${pid} model`}
-                                    class="min-w-36 flex-1 font-mono sm:max-w-72"
+                                    models={a.modelsFor(pid)}
+                                    onChange={(value) => a.setHarnessModel(id(), pid, value)}
                                   />
-                                  <datalist id={`models-${id()}-${pid}`}>
-                                    <For each={a.modelsFor(pid)}>
-                                      {(model) => <option value={model.id}>{model.name}</option>}
-                                    </For>
-                                  </datalist>
                                   <Button
                                     size="icon"
                                     variant="ghost"
