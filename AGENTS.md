@@ -54,5 +54,9 @@ examples/basic/    example repo; also used for manual testing
 - Errors: `anyhow` with context naming the module and the path
   (`"files: read {path}"`). No panics on user input.
 - UI: keep the native-app feel (sidebar, compact density, system font,
-  light/dark from the OS). Primitives live in `app/src/components/ui`.
+  light/dark from the OS). Primitives in `app/src/components/ui` are
+  generated with the shadcn CLI from the Zaidan registry configured in
+  `app/components.json`. Never hand-edit them; regenerate with
+  `(cd app && bunx shadcn@latest add @zaidan/<name>)` and customise at the
+  call site.
 - Commits: conventional (`feat(core): ...`, `fix(app): ...`, `docs: ...`).

@@ -25,7 +25,7 @@ export function FilesView(props: { plan: Plan | undefined }) {
       >
         <div class="flex-1 overflow-auto">
           <Table>
-            <TableHeader sticky>
+            <TableHeader class="sticky top-0 z-10 bg-background/95 backdrop-blur">
               <TableRow>
                 <TableHead>Target</TableHead>
                 <TableHead class="max-md:hidden">Source</TableHead>
@@ -38,7 +38,7 @@ export function FilesView(props: { plan: Plan | undefined }) {
               <For each={items()}>
                 {(i) => (
                   <TableRow>
-                    <TableCell class="selectable font-mono">
+                    <TableCell class="selectable whitespace-normal font-mono">
                       {i.target}
                       {/* The columns to the right fold in here on a narrow screen. */}
                       <div class="font-sans text-muted-foreground md:hidden">

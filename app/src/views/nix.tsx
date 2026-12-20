@@ -443,7 +443,7 @@ export function NixView() {
                           {(input) => (
                             <TableRow>
                               <TableCell class="font-mono">{input.name}</TableCell>
-                              <TableCell class="selectable font-mono break-all text-muted-foreground">
+                              <TableCell class="selectable whitespace-normal break-all font-mono text-muted-foreground">
                                 {input.source}
                               </TableCell>
                               <TableCell class="text-muted-foreground">

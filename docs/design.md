@@ -472,9 +472,9 @@ Built on the same core as the CLI. Looks and behaves like a native app:
 overlay title bar with the traffic lights, sidebar navigation, system font,
 light/dark following the OS, no text selection on chrome.
 
-UI stack: SolidJS, Tailwind CSS v4, `lucide-solid` icons, and small
-hand-written shadcn-style components in `app/src/components/ui`. No
-component framework until one is clearly needed.
+UI stack: SolidJS, Tailwind CSS v4, `lucide-solid` icons, and Zaidan
+components (kobalte style) in `app/src/components/ui`, generated with the
+shadcn CLI and not hand-edited.
 
 Screens:
 

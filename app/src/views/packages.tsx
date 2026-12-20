@@ -54,7 +54,7 @@ function PackageRow(props: { item: PackageItem }) {
       : (props.item.version ?? props.item.latest);
   return (
     <TableRow class={cn(pruned() && "bg-destructive/5 hover:bg-destructive/10")}>
-      <TableCell class="selectable">
+      <TableCell class="selectable whitespace-normal">
         <Show
           when={props.item.displayName}
           fallback={<span class="font-mono">{props.item.name}</span>}
@@ -328,7 +328,7 @@ export function PackagesView(props: {
           </Show>
           <div class="flex-1 overflow-auto">
             <Table>
-              <TableHeader sticky>
+              <TableHeader class="sticky top-0 z-10 bg-background/95 backdrop-blur">
                 <TableRow>
                   <TableHead>Name</TableHead>
                   <TableHead class="max-md:hidden">Version</TableHead>
