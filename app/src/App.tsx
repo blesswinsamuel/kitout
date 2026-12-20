@@ -1,7 +1,20 @@
-import { AlertTriangle } from "lucide-solid";
-import { createResource, createSignal, Match, onMount, Show, Switch } from "solid-js";
-import { EmptyState } from "./components/page";
-import { Sidebar, type View } from "./components/sidebar";
+import { Loader2 } from "lucide-solid";
+import {
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  lazy,
+  Match,
+  onCleanup,
+  onMount,
+  Show,
+  Suspense,
+  Switch,
+  type JSX,
+} from "solid-js";
+import { ErrorState, LoadingState } from "./components/page";
+import { Sidebar } from "./components/sidebar";
 import { Button } from "./components/ui/button";
 import {
   api,
@@ -15,15 +28,25 @@ import {
   type Plan,
   type Resolution,
 } from "./lib/api";
-import { AgentsView } from "./views/agents";
-import { ChangesView } from "./views/changes";
-import { FilesView } from "./views/files";
+import { parseView, type View } from "./lib/routes";
 import { LoginView } from "./views/login";
-import { NixView } from "./views/nix";
 import { OverviewView } from "./views/overview";
-import { PackagesView } from "./views/packages";
-import { PlannedView } from "./views/planned";
-import { SettingsView } from "./views/settings";
+
+const ChangesView = lazy(() =>
+  import("./views/changes").then((m) => ({ default: m.ChangesView })),
+);
+const FilesView = lazy(() => import("./views/files").then((m) => ({ default: m.FilesView })));
+const PackagesView = lazy(() =>
+  import("./views/packages").then((m) => ({ default: m.PackagesView })),
+);
+const NixView = lazy(() => import("./views/nix").then((m) => ({ default: m.NixView })));
+const AgentsView = lazy(() => import("./views/agents").then((m) => ({ default: m.AgentsView })));
+const PlannedView = lazy(() =>
+  import("./views/planned").then((m) => ({ default: m.PlannedView })),
+);
+const SettingsView = lazy(() =>
+  import("./views/settings").then((m) => ({ default: m.SettingsView })),
+);
 
 /**
  * A browser may need the web UI's password before anything is read; the
@@ -31,10 +54,40 @@ import { SettingsView } from "./views/settings";
  */
 type Gate = "checking" | "sign-in" | "error" | "ready";
 
+interface MachineState {
+  info: MachineInfo | null;
+  error: string | null;
+}
+
+type RepoState =
+  | { overview: Overview; plan: Plan; error: null }
+  | { overview: undefined; plan: undefined; error: string };
+
+function ViewSlot(props: {
+  id: View;
+  mounted: ReadonlySet<View>;
+  visible: boolean;
+  children: JSX.Element;
+}) {
+  return (
+    <Show when={props.mounted.has(props.id)}>
+      <div class="h-full min-h-0" classList={{ hidden: !props.visible }}>
+        <Suspense fallback={<LoadingState />}>{props.children}</Suspense>
+      </div>
+    </Show>
+  );
+}
+
 export default function App() {
-  const [view, setView] = createSignal<View>((location.hash.slice(1) as View) || "overview");
+  const [view, setView] = createSignal<View>(parseView(location.hash));
   const [gate, setGate] = createSignal<Gate>("checking");
   const [gateError, setGateError] = createSignal<string | null>(null);
+  const [mounted, setMounted] = createSignal<Set<View>>(new Set());
+
+  const go = (next: View) => {
+    setView(next);
+    if (parseView(location.hash) !== next) location.hash = next;
+  };
 
   const check = async () => {
     setGate("checking");
@@ -49,24 +102,35 @@ export default function App() {
   };
 
   onMount(() => {
+    if (parseView(location.hash) !== view()) {
+      history.replaceState(null, "", `#${view()}`);
+    }
+    const sync = () => setView(parseView(location.hash));
+    window.addEventListener("hashchange", sync);
+    window.addEventListener("popstate", sync);
     onSignedOut(() => setGate("sign-in"));
     void check();
+    onCleanup(() => {
+      window.removeEventListener("hashchange", sync);
+      window.removeEventListener("popstate", sync);
+    });
   });
 
   const [machine, { refetch: refetchMachine }] = createResource(
     () => (gate() === "ready" ? true : undefined),
-    api.machine,
+    async (): Promise<MachineState> => {
+      try {
+        return { info: await api.machine(), error: null };
+      } catch (e) {
+        return { info: null, error: errorMessage(e) };
+      }
+    },
   );
-  const configured = () => !!machine()?.repo && !!machine()?.host;
+  const machineInfo = () => machine()?.info ?? undefined;
+  const configured = () => !!machineInfo()?.repo && !!machineInfo()?.host;
 
-  type RepoState =
-    | { overview: Overview; plan: Plan; error: null }
-    | { overview: undefined; plan: undefined; error: string };
-  const [data, { refetch }] = createResource<
-    RepoState,
-    true | MachineInfo
-  >(
-    () => (configured() ? machine() : undefined),
+  const [data, { refetch }] = createResource<RepoState, MachineInfo>(
+    () => (configured() ? machineInfo() : undefined),
     async () => {
       try {
         const [overview, plan] = await Promise.all([api.overview(), api.plan()]);
@@ -77,13 +141,23 @@ export default function App() {
     },
   );
 
-  const actions = () => {
+  // Mount a view the first time it is opened, then keep it alive so switching
+  // back is instant and keeps its scroll position, resource data and drafts.
+  createEffect(() => {
+    if (gate() !== "ready" || !machine()) return;
+    const target: View = configured() ? view() : "settings";
+    setMounted((previous) =>
+      previous.has(target) ? previous : new Set(previous).add(target),
+    );
+  });
+
+  const actions = createMemo(() => {
     const plan = data()?.plan;
     if (!plan) return [];
     return [...plan.items, ...plan.packages, ...plan.macos].map((i) => i.action);
-  };
-  const pending = () => actions().filter((a) => a !== "ok").length;
-  const conflicts = () => actions().filter((a) => a === "conflict").length;
+  });
+  const pending = createMemo(() => actions().filter((a) => a !== "ok").length);
+  const conflicts = createMemo(() => actions().filter((a) => a === "conflict").length);
 
   /** Applies the plan; the view streams the progress and reports the failures. */
   const apply = async (
@@ -97,7 +171,7 @@ export default function App() {
 
   const saved = async () => {
     await refetchMachine();
-    setView("changes");
+    go("changes");
   };
 
   /** Applies one backend's package changes; the view reports the failures. */
@@ -107,100 +181,138 @@ export default function App() {
     return report;
   };
 
+  const repoError = () => data()?.error;
+  const showSettings = () => !configured() || view() === "settings";
+  const showRepoViews = () => configured() && view() !== "settings";
+
   return (
     <Switch>
       <Match when={gate() === "sign-in"}>
         <LoginView onSignedIn={() => setGate("ready")} />
       </Match>
       <Match when={gate() === "error"}>
-        <EmptyState icon={<AlertTriangle />} title="Could not reach loadout">
-          <div class="selectable space-y-3">
-            <p class="font-mono">{gateError()}</p>
+        <ErrorState
+          title="Could not reach loadout"
+          message={gateError() ?? undefined}
+          action={
             <Button variant="outline" onClick={() => void check()}>
               Try again
             </Button>
-          </div>
-        </EmptyState>
+          }
+        />
       </Match>
-      <Match when={gate() === "checking"}>{null}</Match>
+      <Match when={gate() === "checking"}>
+        <div class="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
+          <Loader2 class="size-5 animate-spin" />
+          <span class="text-xs">Starting loadout…</span>
+        </div>
+      </Match>
       <Match when={gate() === "ready"}>
         <div class="flex h-full">
           <Sidebar
-            view={view()}
-            onSelect={setView}
-            host={machine()?.host ?? null}
+            view={configured() ? view() : "settings"}
+            onSelect={go}
+            host={machineInfo()?.host ?? null}
             pending={pending()}
             conflicts={conflicts()}
           />
           <main class="min-w-0 flex-1">
             <Show
               when={machine()}
-              fallback={
-                <Show when={machine.error}>
-                  <EmptyState icon={<AlertTriangle />} title="Could not read this machine">
-                    <div class="selectable space-y-3">
-                      <p class="font-mono">{errorMessage(machine.error)}</p>
+              fallback={<LoadingState label="Reading this machine…" />}
+            >
+              <Show
+                when={machineInfo()}
+                fallback={
+                  <ErrorState
+                    title="Could not read this machine"
+                    message={machine()?.error ?? undefined}
+                    action={
                       <Button variant="outline" onClick={() => void refetchMachine()}>
                         Try again
                       </Button>
-                    </div>
-                  </EmptyState>
-                </Show>
-              }
-            >
-              <Show
-                when={configured() && view() !== "settings"}
-                fallback={<SettingsView machine={machine()} firstRun={!configured()} onSaved={saved} />}
+                    }
+                  />
+                }
               >
-                <Show
-                  when={!data()?.error}
-                  fallback={
-                    <EmptyState icon={<AlertTriangle />} title="Could not read the repo">
-                      <div class="selectable space-y-3">
-                        <p class="font-mono">{data()?.error}</p>
-                        <Button variant="outline" onClick={() => setView("settings")}>
-                          Open settings
-                        </Button>
-                      </div>
-                    </EmptyState>
-                  }
-                >
-                  <Switch>
-                    <Match when={view() === "overview"}>
-                      <OverviewView overview={data()?.overview} plan={data()?.plan} go={setView} />
-                    </Match>
-                    <Match when={view() === "changes"}>
-                      <ChangesView
-                        plan={data()?.plan}
-                        loading={data.loading}
-                        onRefresh={refetch}
-                        onApply={apply}
+                <ViewSlot id="settings" mounted={mounted()} visible={showSettings()}>
+                  <SettingsView
+                    machine={machineInfo()}
+                    firstRun={!configured()}
+                    onSaved={saved}
+                  />
+                </ViewSlot>
+
+                <Show when={showRepoViews()}>
+                  <Show
+                    when={repoError()}
+                    fallback={
+                      <Show when={data()} fallback={<LoadingState label="Reading the repo…" />}>
+                        <ViewSlot id="overview" mounted={mounted()} visible={view() === "overview"}>
+                          <OverviewView
+                            overview={data()?.overview}
+                            plan={data()?.plan}
+                            go={go}
+                          />
+                        </ViewSlot>
+                        <ViewSlot id="changes" mounted={mounted()} visible={view() === "changes"}>
+                          <ChangesView
+                            plan={data()?.plan}
+                            loading={data.loading}
+                            onRefresh={() => void refetch()}
+                            onApply={apply}
+                          />
+                        </ViewSlot>
+                        <ViewSlot id="files" mounted={mounted()} visible={view() === "files"}>
+                          <FilesView plan={data()?.plan} />
+                        </ViewSlot>
+                        <ViewSlot id="packages" mounted={mounted()} visible={view() === "packages"}>
+                          <PackagesView
+                            plan={data()?.plan}
+                            loading={data.loading}
+                            onReconcile={reconcile}
+                            onRefresh={() => void refetch()}
+                          />
+                        </ViewSlot>
+                        <ViewSlot id="nix" mounted={mounted()} visible={view() === "nix"}>
+                          <NixView />
+                        </ViewSlot>
+                        <ViewSlot id="agents" mounted={mounted()} visible={view() === "agents"}>
+                          <AgentsView
+                            onSaved={async () => {
+                              await refetch();
+                            }}
+                          />
+                        </ViewSlot>
+                        <ViewSlot
+                          id="secrets"
+                          mounted={mounted()}
+                          visible={view() === "secrets"}
+                        >
+                          <PlannedView id="secrets" />
+                        </ViewSlot>
+                        <ViewSlot
+                          id="machines"
+                          mounted={mounted()}
+                          visible={view() === "machines"}
+                        >
+                          <PlannedView id="machines" />
+                        </ViewSlot>
+                      </Show>
+                    }
+                  >
+                    {(error) => (
+                      <ErrorState
+                        title="Could not read the repo"
+                        message={error()}
+                        action={
+                          <Button variant="outline" onClick={() => go("settings")}>
+                            Open settings
+                          </Button>
+                        }
                       />
-                    </Match>
-                    <Match when={view() === "files"}>
-                      <FilesView plan={data()?.plan} />
-                    </Match>
-                    <Match when={view() === "packages"}>
-                      <PackagesView
-                        plan={data()?.plan}
-                        onReconcile={reconcile}
-                        onRefresh={refetch}
-                      />
-                    </Match>
-                    <Match when={view() === "nix"}>
-                      <NixView />
-                    </Match>
-                    <Match when={view() === "agents"}>
-                      <AgentsView
-                        onSaved={async () => {
-                          await refetch();
-                        }}
-                      />
-                    </Match>
-                    <Match when={["secrets", "machines"].includes(view())}>
-                      <PlannedView id={view() as "secrets" | "machines"} />
-                    </Match>
-                  </Switch>
+                    )}
+                  </Show>
                 </Show>
               </Show>
             </Show>

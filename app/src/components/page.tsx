@@ -1,8 +1,9 @@
-import { Menu } from "lucide-solid";
+import { AlertTriangle, Loader2, Menu } from "lucide-solid";
 import { Show, type JSX } from "solid-js";
+import { cn } from "../lib/utils";
+import { toggleDrawer } from "./sidebar";
 import { Button } from "./ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/empty";
-import { toggleDrawer } from "./sidebar";
 
 /** The top bar of a page. Doubles as the window drag region. */
 export function PageHeader(props: { title: string; subtitle?: string; children?: JSX.Element }) {
@@ -30,7 +31,9 @@ export function PageHeader(props: { title: string; subtitle?: string; children?:
           </span>
         )}
       </div>
-      <div class="flex items-center gap-1.5">{props.children}</div>
+      <Show when={props.children}>
+        <div class="flex shrink-0 items-center gap-1.5">{props.children}</div>
+      </Show>
     </header>
   );
 }
@@ -46,5 +49,37 @@ export function EmptyState(props: { icon: JSX.Element; title: string; children?:
         </Show>
       </EmptyHeader>
     </Empty>
+  );
+}
+
+export function LoadingState(props: { label?: string; class?: string }) {
+  return (
+    <div
+      class={cn(
+        "flex h-full min-h-0 w-full flex-1 flex-col items-center justify-center gap-2 p-8 text-xs text-muted-foreground",
+        props.class,
+      )}
+    >
+      <Loader2 class="size-4 animate-spin" />
+      <span>{props.label ?? "Loading…"}</span>
+    </div>
+  );
+}
+
+export function ErrorState(props: {
+  icon?: JSX.Element;
+  title: string;
+  message?: string;
+  action?: JSX.Element;
+}) {
+  return (
+    <EmptyState icon={props.icon ?? <AlertTriangle />} title={props.title}>
+      <div class="space-y-3">
+        <Show when={props.message}>
+          <p class="selectable font-mono break-words">{props.message}</p>
+        </Show>
+        {props.action}
+      </div>
+    </EmptyState>
   );
 }

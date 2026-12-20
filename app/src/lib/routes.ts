@@ -1,0 +1,21 @@
+const viewIds = [
+  "overview",
+  "changes",
+  "files",
+  "packages",
+  "nix",
+  "agents",
+  "secrets",
+  "machines",
+  "settings",
+] as const;
+
+export type View = (typeof viewIds)[number];
+
+export const views: readonly View[] = viewIds;
+
+/** Reads the view from a location hash, falling back to the overview. */
+export function parseView(hash: string): View {
+  const id = hash.replace(/^#/, "");
+  return (viewIds as readonly string[]).includes(id) ? (id as View) : "overview";
+}

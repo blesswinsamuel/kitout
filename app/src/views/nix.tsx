@@ -1,8 +1,14 @@
 import { createResource, createSignal, For, Show } from "solid-js";
 import { ArrowUpCircle, RefreshCcw, Snowflake, TriangleAlert } from "lucide-solid";
-import { ApplyLogDialog, ApplyProgressBar, useApplyLog } from "../components/apply-log";
+import {
+  ApplyErrorBanner,
+  ApplyLogDialog,
+  ApplyProgressBar,
+  useApplyLog,
+} from "../components/apply-log";
 import { Banner } from "../components/banner";
-import { EmptyState, PageHeader } from "../components/page";
+import { EmptyState, ErrorState, LoadingState, PageHeader } from "../components/page";
+import { CommandBlock, RunCommandDialog } from "../components/run-command-dialog";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -117,8 +123,22 @@ function Stat(props: { label: string; children: string | number | null | undefin
   );
 }
 
+interface NixState {
+  status: NixStatus | null;
+  error: string | null;
+}
+
 export function NixView() {
-  const [status, { refetch }] = createResource<NixStatus>(api.nixStatus);
+  const [state, { refetch }] = createResource(async (): Promise<NixState> => {
+    try {
+      return { status: await api.nixStatus(), error: null };
+    } catch (e) {
+      return { status: null, error: errorMessage(e) };
+    }
+  });
+  const status = () => state()?.status ?? undefined;
+  const statusError = () => state()?.error ?? null;
+  const loading = () => state.loading;
   const [pending, setPending] = createSignal<NixAction | null>(null);
   const [running, setRunning] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
@@ -223,9 +243,9 @@ export function NixView() {
           size="sm"
           variant="outline"
           onClick={() => refetch()}
-          disabled={status.loading}
+          disabled={loading()}
         >
-          <RefreshCcw class={status.loading ? "animate-spin" : ""} />
+          <RefreshCcw class={loading() ? "animate-spin" : ""} />
           Refresh
         </Button>
       </PageHeader>
@@ -237,16 +257,13 @@ export function NixView() {
         />
       </Show>
       <Show when={error()}>
-        <Banner
-          tone="destructive"
-          actions={
-            <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
-              Log
-            </Button>
-          }
-        >
-          {error()}
-        </Banner>
+        {(message) => (
+          <ApplyErrorBanner
+            message={message()}
+            onShowLog={() => applyLog.setOpen(true)}
+            onDismiss={() => setError(null)}
+          />
+        )}
       </Show>
       <Show when={notice()}>
         <Banner
@@ -260,12 +277,22 @@ export function NixView() {
           {notice()}
         </Banner>
       </Show>
-      <Show when={status.error}>
+      <Show when={statusError()}>
         {(err) => (
-          <EmptyState icon={<Snowflake />} title="Could not read nix">
-            <p class="selectable font-mono">{errorMessage(err())}</p>
-          </EmptyState>
+          <ErrorState
+            icon={<Snowflake />}
+            title="Could not read nix"
+            message={err()}
+            action={
+              <Button variant="outline" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            }
+          />
         )}
+      </Show>
+      <Show when={!state() && loading()}>
+        <LoadingState label="Reading nix…" />
       </Show>
       <Show when={status()}>
         {(s) => (
@@ -278,7 +305,8 @@ export function NixView() {
               </EmptyState>
             }
           >
-            <div class="flex-1 space-y-4 overflow-auto p-4">
+            <div class="flex-1 overflow-auto">
+              <div class="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
               <Card class="gap-0">
                 <CardHeader class="border-b">
                   <CardTitle>System</CardTitle>
@@ -427,42 +455,26 @@ export function NixView() {
                   </table>
                 </Card>
               </Show>
+              </div>
             </div>
           </Show>
         )}
       </Show>
 
-      <Dialog
+      <RunCommandDialog
         open={pending() !== null}
         onOpenChange={(open) => {
           if (!open) setPending(null);
         }}
-      >
-        <DialogContent class="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{actionOf(pending())?.label ?? "Nix"}</DialogTitle>
-            <DialogDescription>{actionOf(pending())?.description}</DialogDescription>
-          </DialogHeader>
-          <p class="selectable rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
-            {commandOf(pending())}
-          </p>
-          <DialogFooter>
-            <Button size="sm" variant="outline" onClick={() => setPending(null)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              variant={actionOf(pending())?.destructive ? "destructive" : "default"}
-              onClick={() => {
-                const action = pending();
-                if (action) run(action);
-              }}
-            >
-              Run
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        title={actionOf(pending())?.label ?? "Nix"}
+        description={actionOf(pending())?.description}
+        command={commandOf(pending())}
+        destructive={actionOf(pending())?.destructive}
+        onConfirm={() => {
+          const action = pending();
+          if (action) void run(action);
+        }}
+      />
 
       <Dialog
         open={switchOpen()}
@@ -514,9 +526,7 @@ export function NixView() {
                       </span>
                     </Show>
                   </div>
-                  <p class="selectable font-mono text-[11px] text-muted-foreground">
-                    {plan().command}
-                  </p>
+                  <CommandBlock command={plan().command} />
                   <Show when={plan().warnings.length > 0}>
                     <div class="space-y-1 rounded-md border border-warning-foreground/25 bg-warning px-3 py-2 text-warning-foreground">
                       <For each={plan().warnings}>

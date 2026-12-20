@@ -1,19 +1,18 @@
-import { Package } from "lucide-solid";
+import { Package, RotateCw } from "lucide-solid";
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { ActionBadge } from "../components/action";
-import { ApplyLogDialog, ApplyProgressBar, useApplyLog } from "../components/apply-log";
+import {
+  ApplyErrorBanner,
+  ApplyLogDialog,
+  ApplyProgressBar,
+  ApplyResultBanner,
+  useApplyLog,
+} from "../components/apply-log";
 import { Banner } from "../components/banner";
 import { EmptyState, PageHeader } from "../components/page";
+import { RunCommandDialog } from "../components/run-command-dialog";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import {
   api,
@@ -53,7 +52,12 @@ function PackageRow(props: { item: PackageItem }) {
       ? `${props.item.version} → ${props.item.latest}`
       : (props.item.version ?? props.item.latest);
   return (
-    <tr class={cn("hover:bg-accent/40", pruned() && "bg-destructive/5 hover:bg-destructive/10")}>
+    <tr
+      class={cn(
+        "transition-colors hover:bg-accent/40",
+        pruned() && "bg-destructive/5 hover:bg-destructive/10",
+      )}
+    >
       <td class="selectable px-4 py-1.5">
         <Show
           when={props.item.displayName}
@@ -90,6 +94,7 @@ function PackageRow(props: { item: PackageItem }) {
 
 export function PackagesView(props: {
   plan: Plan | undefined;
+  loading: boolean;
   onReconcile: (
     backend: PackageBackend,
     onEvent: (event: ApplyEvent) => void,
@@ -143,7 +148,14 @@ export function PackagesView(props: {
   /** The active backend's own housekeeping: brew doctor, mise prune, … */
   const [upkeep] = createResource(
     () => backend() ?? undefined,
-    (b) => api.maintenance(b),
+    async (b): Promise<MaintenanceInfo[]> => {
+      try {
+        return await api.maintenance(b);
+      } catch (e) {
+        setError(errorMessage(e));
+        return [];
+      }
+    },
   );
   const [pendingUpkeep, setPendingUpkeep] = createSignal<MaintenanceInfo | null>(null);
   const [upkeepRunning, setUpkeepRunning] = createSignal(false);
@@ -195,6 +207,15 @@ export function PackagesView(props: {
         <Show when={removals().length > 0}>
           <Badge variant="destructive-light">{removals().length} to prune</Badge>
         </Show>
+        <Button
+          variant="ghost"
+          size="icon"
+          title="Refresh"
+          onClick={props.onRefresh}
+          disabled={props.loading}
+        >
+          <RotateCw class={cn(props.loading && "animate-spin")} />
+        </Button>
         <Show when={backendChanges() > 0}>
           <Button size="sm" onClick={reconcile} disabled={applying()}>
             {applying() ? "Reconciling…" : `Reconcile ${currentBackend()?.label}`}
@@ -227,36 +248,21 @@ export function PackagesView(props: {
       </Show>
       <Show when={report()}>
         {(r) => (
-          <Banner
-            tone="success"
-            actions={
-              <>
-                <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
-                  Log
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => setReport(null)}>
-                  Dismiss
-                </Button>
-              </>
-            }
-          >
-            Applied {r().results.filter((x) => x.outcome === "applied").length}, skipped{" "}
-            {r().results.filter((x) => x.outcome === "skipped").length}, failed{" "}
-            {r().results.filter((x) => x.outcome === "failed").length}.
-          </Banner>
+          <ApplyResultBanner
+            report={r()}
+            onShowLog={() => applyLog.setOpen(true)}
+            onDismiss={() => setReport(null)}
+          />
         )}
       </Show>
       <Show when={error()}>
-        <Banner
-          tone="destructive"
-          actions={
-            <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
-              Log
-            </Button>
-          }
-        >
-          {error()}
-        </Banner>
+        {(message) => (
+          <ApplyErrorBanner
+            message={message()}
+            onShowLog={() => applyLog.setOpen(true)}
+            onDismiss={() => setError(null)}
+          />
+        )}
       </Show>
       <Show
         when={activeBackends().length > 0}
@@ -326,7 +332,7 @@ export function PackagesView(props: {
           </Show>
           <div class="flex-1 overflow-auto">
             <table class="w-full text-left">
-              <thead class="sticky top-0 bg-background text-[11px] text-muted-foreground">
+              <thead class="sticky top-0 z-10 bg-background/95 text-[11px] text-muted-foreground backdrop-blur">
                 <tr class="border-b">
                   <th class="px-4 py-2 font-medium">Name</th>
                   <th class="px-4 py-2 font-medium max-md:hidden">Version</th>
@@ -349,36 +355,19 @@ export function PackagesView(props: {
           </div>
         </Tabs>
       </Show>
-      <Dialog
+      <RunCommandDialog
         open={pendingUpkeep() !== null}
         onOpenChange={(open) => {
           if (!open) setPendingUpkeep(null);
         }}
-      >
-        <DialogContent class="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{pendingUpkeep()?.label ?? "Maintenance"}</DialogTitle>
-            <DialogDescription>{pendingUpkeep()?.description}</DialogDescription>
-          </DialogHeader>
-          <p class="selectable rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
-            {pendingUpkeep()?.command}
-          </p>
-          <DialogFooter>
-            <Button size="sm" variant="outline" onClick={() => setPendingUpkeep(null)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => {
-                const info = pendingUpkeep();
-                if (info) runUpkeep(info);
-              }}
-            >
-              Run
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        title={pendingUpkeep()?.label ?? "Maintenance"}
+        description={pendingUpkeep()?.description}
+        command={pendingUpkeep()?.command ?? ""}
+        onConfirm={() => {
+          const info = pendingUpkeep();
+          if (info) void runUpkeep(info);
+        }}
+      />
       <ApplyLogDialog
         open={applyLog.open()}
         title={`${applyLog.progress()?.label ?? currentBackend()?.label ?? "Packages"} log`}

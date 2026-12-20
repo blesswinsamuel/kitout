@@ -1,8 +1,10 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { Loader2 } from "lucide-solid";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Banner } from "./banner";
+import { Button } from "./ui/button";
 import { cn } from "../lib/utils";
-import type { ApplyEvent } from "../lib/api";
+import type { ApplyEvent, ApplyReport, ApplyResult } from "../lib/api";
 
 const LOG_LIMIT = 2000;
 
@@ -99,6 +101,64 @@ export function ApplyProgressBar(props: {
         </button>
       )}
     </Show>
+  );
+}
+
+/** The outcome of an apply, with links to the log and a dismiss button. */
+export function ApplyResultBanner(props: {
+  report: ApplyReport;
+  onShowLog: () => void;
+  onDismiss: () => void;
+}) {
+  const count = (outcome: ApplyResult["outcome"]) =>
+    props.report.results.filter((result) => result.outcome === outcome).length;
+  return (
+    <Banner
+      tone="success"
+      actions={
+        <>
+          <Button variant="ghost" size="sm" onClick={props.onShowLog}>
+            Log
+          </Button>
+          <Button variant="ghost" size="sm" onClick={props.onDismiss}>
+            Dismiss
+          </Button>
+        </>
+      }
+    >
+      Applied {count("applied")}, skipped {count("skipped")}, failed {count("failed")}.
+      {props.report.backupDir && (
+        <span class="opacity-80"> Backups in {props.report.backupDir}</span>
+      )}
+    </Banner>
+  );
+}
+
+export function ApplyErrorBanner(props: {
+  message: string;
+  onShowLog?: () => void;
+  onDismiss?: () => void;
+}) {
+  return (
+    <Banner
+      tone="destructive"
+      actions={
+        <>
+          <Show when={props.onShowLog}>
+            <Button variant="ghost" size="sm" onClick={() => props.onShowLog?.()}>
+              Log
+            </Button>
+          </Show>
+          <Show when={props.onDismiss}>
+            <Button variant="ghost" size="sm" onClick={() => props.onDismiss?.()}>
+              Dismiss
+            </Button>
+          </Show>
+        </>
+      }
+    >
+      {props.message}
+    </Banner>
   );
 }
 

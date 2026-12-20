@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { ExternalLink, FolderOpen, GitBranch, TriangleAlert } from "lucide-solid";
-import { createEffect, createResource, createSignal, For, Show } from "solid-js";
+import { Check, ExternalLink, FolderOpen, GitBranch, Loader2, TriangleAlert } from "lucide-solid";
+import { createEffect, createResource, createSignal, For, onMount, Show } from "solid-js";
 import { PageHeader } from "../components/page";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -33,12 +33,19 @@ const DEFAULT_REPO = "~/dotfiles";
  * Vite dev server proxies `/api` to this port, which is how devyard reaches it.
  */
 function WebCard() {
-  const [status, { mutate }] = createResource(web.status);
   const [enabled, setEnabled] = createSignal(false);
   const [port, setPort] = createSignal("1421");
   const [password, setPassword] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [status, { mutate }] = createResource(async () => {
+    try {
+      return await web.status();
+    } catch (e) {
+      setError(errorMessage(e));
+      return null;
+    }
+  });
 
   // The saved settings arrive after the first render.
   createEffect(() => {
@@ -153,14 +160,22 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
   const [cloning, setCloning] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
+  const [loadingHosts, setLoadingHosts] = createSignal(false);
+  let loadToken = 0;
 
   const loadHosts = async (path: string) => {
+    const token = ++loadToken;
     setError(null);
     setHosts([]);
     setMissing(false);
-    if (!path) return;
+    if (!path) {
+      setLoadingHosts(false);
+      return;
+    }
+    setLoadingHosts(true);
     try {
       const state = await api.repoState(path);
+      if (token !== loadToken) return;
       if (!state.exists) {
         setMissing(true);
         return;
@@ -170,15 +185,20 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
         return;
       }
       const hs = await api.listHosts(path);
+      if (token !== loadToken) return;
       setHosts(hs);
       if (hs.some((h) => h.name === host())) return;
       const byHostname = hs.find((h) => h.name === props.machine?.hostname);
       setHost(byHostname?.name ?? hs[0]?.name ?? "");
     } catch (e) {
-      setError(errorMessage(e));
+      if (token === loadToken) setError(errorMessage(e));
+    } finally {
+      if (token === loadToken) setLoadingHosts(false);
     }
   };
-  if (repo()) void loadHosts(repo());
+  onMount(() => {
+    if (repo()) void loadHosts(repo());
+  });
 
   const pick = async () => {
     // The dialog is the desktop app's; a browser types the path instead.
@@ -286,19 +306,47 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
               <CardDescription>Which machine in the repo this is.</CardDescription>
             </CardHeader>
             <div class="space-y-1 p-2">
-              <Show when={hosts().length > 0} fallback={<div class="p-2 text-xs text-muted-foreground">Choose a repo first.</div>}>
+              <Show
+                when={hosts().length > 0}
+                fallback={
+                  <div class="flex items-center gap-2 p-2 text-xs text-muted-foreground">
+                    <Show when={loadingHosts()}>
+                      <Loader2 class="size-3.5 animate-spin" />
+                    </Show>
+                    <span>
+                      {loadingHosts()
+                        ? "Looking for hosts…"
+                        : missing()
+                          ? "Clone the repo to list its hosts."
+                          : "Choose a repo first."}
+                    </span>
+                  </div>
+                }
+              >
                 <For each={hosts()}>
                   {(h) => (
                     <button
                       type="button"
                       onClick={() => setHost(h.name)}
                       class={cn(
-                        "flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-left",
-                        host() === h.name ? "border-primary bg-primary/5" : "border-transparent hover:bg-accent/60",
+                        "flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                        host() === h.name
+                          ? "border-primary bg-primary/5"
+                          : "border-transparent hover:bg-accent/60",
                       )}
                     >
-                      <span class="font-medium">{h.name}</span>
-                      <span class="truncate text-xs text-muted-foreground">{h.profiles.join(" → ")}</span>
+                      <span class="flex items-center gap-1.5 font-medium">
+                        <Check
+                          class={cn(
+                            "size-3.5 text-primary",
+                            host() === h.name ? "opacity-100" : "opacity-0",
+                          )}
+                        />
+                        {h.name}
+                      </span>
+                      <span class="truncate text-xs text-muted-foreground">
+                        {h.profiles.join(" → ")}
+                      </span>
                     </button>
                   )}
                 </For>

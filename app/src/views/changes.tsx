@@ -1,8 +1,13 @@
 import { CheckCircle2, ChevronLeft, RotateCw } from "lucide-solid";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { ActionBadge, ActionIcon } from "../components/action";
-import { ApplyLogDialog, ApplyProgressBar, useApplyLog } from "../components/apply-log";
-import { Banner } from "../components/banner";
+import {
+  ApplyErrorBanner,
+  ApplyLogDialog,
+  ApplyProgressBar,
+  ApplyResultBanner,
+  useApplyLog,
+} from "../components/apply-log";
 import { DiffView } from "../components/diff-view";
 import { EmptyState, PageHeader } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -136,6 +141,11 @@ export function ChangesView(props: {
       ).length,
   );
 
+  createEffect(() => {
+    const id = selected();
+    if (id && !pending().some((i) => i.id === id)) setSelected(null);
+  });
+
   const apply = async () => {
     setApplying(true);
     setError(null);
@@ -177,38 +187,22 @@ export function ChangesView(props: {
 
       <Show when={report()}>
         {(r) => (
-          <Banner
-            tone="success"
-            actions={
-              <>
-                <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
-                  Log
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => setReport(null)}>
-                  Dismiss
-                </Button>
-              </>
-            }
-          >
-            Applied {r().results.filter((x) => x.outcome === "applied").length}, skipped{" "}
-            {r().results.filter((x) => x.outcome === "skipped").length}, failed{" "}
-            {r().results.filter((x) => x.outcome === "failed").length}.
-            {r().backupDir && <span class="opacity-80"> Backups in {r().backupDir}</span>}
-          </Banner>
+          <ApplyResultBanner
+            report={r()}
+            onShowLog={() => applyLog.setOpen(true)}
+            onDismiss={() => setReport(null)}
+          />
         )}
       </Show>
 
       <Show when={error()}>
-        <Banner
-          tone="destructive"
-          actions={
-            <Button variant="ghost" size="sm" onClick={() => applyLog.setOpen(true)}>
-              Log
-            </Button>
-          }
-        >
-          {error()}
-        </Banner>
+        {(message) => (
+          <ApplyErrorBanner
+            message={message()}
+            onShowLog={() => applyLog.setOpen(true)}
+            onDismiss={() => setError(null)}
+          />
+        )}
       </Show>
 
       <Show
@@ -233,7 +227,7 @@ export function ChangesView(props: {
                 const items = () => pending().filter((i) => i.action === action);
                 return (
                   <Show when={items().length > 0}>
-                    <div class="px-4 pt-2 pb-1 text-[11px] font-medium text-muted-foreground">
+                    <div class="sticky top-0 z-10 bg-background/95 px-4 pt-2 pb-1 text-[11px] font-medium text-muted-foreground backdrop-blur">
                       {groupLabel[action]} · {items().length}
                     </div>
                     <For each={items()}>
@@ -242,8 +236,10 @@ export function ChangesView(props: {
                           type="button"
                           onClick={() => setSelected(i.id)}
                           class={cn(
-                            "mx-2 flex w-[calc(100%-1rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left",
-                            current()?.id === i.id ? "bg-accent" : "hover:bg-accent/60",
+                            "mx-2 flex w-[calc(100%-1rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                            current()?.id === i.id
+                              ? "bg-accent text-accent-foreground"
+                              : "hover:bg-accent/60",
                           )}
                         >
                           <ActionIcon action={i.action} />
