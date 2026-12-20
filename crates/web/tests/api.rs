@@ -7,6 +7,7 @@ use std::net::TcpStream;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
+use kitout_core::Jobs;
 use kitout_web::{Config, Server};
 
 fn send(server: &Server, path: &str, body: Option<&str>) -> String {
@@ -34,6 +35,30 @@ fn body(text: &str) -> &str {
 
 fn status(text: &str) -> &str {
     text.split_whitespace().nth(1).unwrap_or("")
+}
+
+/// Polls a job until it stops running and returns the final snapshot body.
+fn wait_job(server: &Server, id: &str) -> String {
+    let mut after = 0u64;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let text = send(
+            server,
+            "/api/jobs_get",
+            Some(&format!(r#"{{"id":"{id}","after":{after}}}"#)),
+        );
+        assert_eq!(status(&text), "200", "{text}");
+        let snapshot: serde_json::Value = serde_json::from_str(body(&text)).unwrap();
+        after = snapshot["lastSeq"].as_u64().unwrap_or(after);
+        if snapshot["status"] != "running" {
+            return body(&text).to_string();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "job {id} did not finish"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 fn example_repo() -> PathBuf {
@@ -70,10 +95,12 @@ impl Home {
 #[test]
 fn the_api_plans_and_applies_the_example_repo() {
     let home = Home::new();
+    let state_dir = home.dir.path().join("state/kitout");
     let server = Server::start(Config {
         port: 0,
         password: None,
-        state_dir: home.dir.path().join("state/kitout"),
+        jobs: Jobs::new(&state_dir).unwrap(),
+        state_dir,
     })
     .unwrap();
 
@@ -103,12 +130,35 @@ fn the_api_plans_and_applies_the_example_repo() {
     assert!(body(&plan).contains("\"items\""), "{plan}");
     assert!(body(&plan).contains(".zshrc"), "{plan}");
 
-    let apply = send(&server, "/api/apply", Some(r#"{"resolutions":{}}"#));
-    assert_eq!(status(&apply), "200", "{apply}");
-    assert!(body(&apply).contains("data: "), "{apply}");
-    assert!(body(&apply).contains("\"event\""), "{apply}");
-    assert!(body(&apply).contains("\"result\""), "{apply}");
+    let idle = send(&server, "/api/jobs_current", None);
+    assert_eq!(status(&idle), "200", "{idle}");
+    assert_eq!(body(&idle), "null");
+
+    let started = send(
+        &server,
+        "/api/jobs_start",
+        Some(r#"{"type":"apply","resolutions":{}}"#),
+    );
+    assert_eq!(status(&started), "200", "{started}");
+    let job: serde_json::Value = serde_json::from_str(body(&started)).unwrap();
+    assert_eq!(job["kind"], "apply");
+    assert_eq!(job["label"], "Apply changes");
+    let id = job["id"].as_str().unwrap().to_string();
+
+    let done: serde_json::Value = serde_json::from_str(&wait_job(&server, &id)).unwrap();
+    assert_eq!(done["status"], "succeeded", "{done}");
+    assert!(done["result"]["results"].is_array(), "{done}");
     assert!(home.dir.path().join(".zshrc").exists());
+
+    // A finished job stays readable with its event log.
+    let replay = send(
+        &server,
+        "/api/jobs_get",
+        Some(&format!(r#"{{"id":"{id}","after":0}}"#)),
+    );
+    assert_eq!(status(&replay), "200", "{replay}");
+    assert!(body(&replay).contains("\"events\""), "{replay}");
+    assert!(body(&replay).contains("\"seq\""), "{replay}");
 
     // A second plan finds nothing left to do.
     let after = send(&server, "/api/plan", Some("{}"));
@@ -129,6 +179,7 @@ fn the_models_call_serves_the_cached_catalog() {
     let server = Server::start(Config {
         port: 0,
         password: None,
+        jobs: Jobs::new(&state_dir).unwrap(),
         state_dir,
     })
     .unwrap();

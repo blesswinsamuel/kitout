@@ -1,16 +1,13 @@
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context as _;
 use kitout_core::{
-    ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Maintenance, MaintenanceInfo,
-    MaintenanceOutcome, NixAction, NixStatus, Overview, PackageBackend, Plan, Resolution,
-    SwitchPlan,
+    Config, Context, Engine, JobRequest, JobSnapshot, Jobs, Machine, MaintenanceInfo, NixStatus,
+    Overview, PackageBackend, Plan,
 };
 use kitout_web::Server as WebServer;
 use serde::Serialize;
 use tauri::Manager as _;
-use tauri::ipc::Channel;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -140,72 +137,42 @@ async fn plan() -> CmdResult<Plan> {
     blocking(|| engine()?.plan()).await
 }
 
-/// Applies the plan, streaming progress as it runs.
-#[tauri::command]
-async fn apply(
-    resolutions: BTreeMap<String, Resolution>,
-    on_event: Channel<ApplyEvent>,
-) -> CmdResult<ApplyReport> {
-    blocking(move || {
-        engine()?.apply_with(&resolutions, &mut |event| {
-            let _ = on_event.send(event);
-        })
-    })
-    .await
-}
-
-/// Applies only one backend's package changes, streaming progress as it runs.
-#[tauri::command]
-async fn apply_packages(
-    backend: PackageBackend,
-    on_event: Channel<ApplyEvent>,
-) -> CmdResult<ApplyReport> {
-    blocking(move || {
-        engine()?.apply_packages_with(Some(backend), &mut |event| {
-            let _ = on_event.send(event);
-        })
-    })
-    .await
-}
-
 /// What nix has on this machine. Read-only.
 #[tauri::command]
 async fn nix_status() -> CmdResult<NixStatus> {
     blocking(|| engine()?.nix_status()).await
 }
 
-/// Runs one of nix's housekeeping commands, streaming progress as it runs.
+/// Starts a job (apply, reconcile, nix or maintenance) and returns at once;
+/// the UI follows its progress with `jobs_get`.
 #[tauri::command]
-async fn run_nix(action: NixAction, on_event: Channel<ApplyEvent>) -> CmdResult<()> {
+async fn jobs_start(
+    request: JobRequest,
+    state: tauri::State<'_, WebState>,
+) -> CmdResult<JobSnapshot> {
+    let jobs = state.jobs.clone();
     blocking(move || {
-        engine()?.run_nix(action, &mut |event| {
-            let _ = on_event.send(event);
-        })
+        let ctx = Context::discover(None, None)?;
+        jobs.start(ctx, request)
     })
     .await
 }
 
-/// Builds the flake's system and compares it with the running one.
-/// Changes nothing on the machine.
+/// The job running right now, if any; lets a reloaded UI pick up progress.
 #[tauri::command]
-async fn nix_plan_switch(on_event: Channel<ApplyEvent>) -> CmdResult<SwitchPlan> {
-    blocking(move || {
-        engine()?.nix_plan_switch(&mut |event| {
-            let _ = on_event.send(event);
-        })
-    })
-    .await
+async fn jobs_current(state: tauri::State<'_, WebState>) -> CmdResult<Option<JobSnapshot>> {
+    let jobs = state.jobs.clone();
+    blocking(move || Ok(jobs.current())).await
 }
 
-/// Switches to the system a preview built, if the repo has not changed.
 #[tauri::command]
-async fn nix_switch(fingerprint: String, on_event: Channel<ApplyEvent>) -> CmdResult<()> {
-    blocking(move || {
-        engine()?.nix_switch(&fingerprint, &mut |event| {
-            let _ = on_event.send(event);
-        })
-    })
-    .await
+async fn jobs_get(
+    id: String,
+    after: Option<u64>,
+    state: tauri::State<'_, WebState>,
+) -> CmdResult<JobSnapshot> {
+    let jobs = state.jobs.clone();
+    blocking(move || jobs.snapshot(&id, after)).await
 }
 
 /// Harnesses, skill sources and skills configured for this host.
@@ -247,24 +214,14 @@ async fn maintenance(backend: PackageBackend) -> CmdResult<Vec<MaintenanceInfo>>
     blocking(move || engine().map(|engine| engine.maintenance(backend))).await
 }
 
-/// Runs one housekeeping command, streaming progress as it runs.
-#[tauri::command]
-async fn run_maintenance(
-    action: Maintenance,
-    on_event: Channel<ApplyEvent>,
-) -> CmdResult<MaintenanceOutcome> {
-    blocking(move || {
-        engine()?.run_maintenance(action, &mut |event| {
-            let _ = on_event.send(event);
-        })
-    })
-    .await
+/// The web UI the app serves while it runs, and the job store both shells
+/// share. Sessions are kept on disk, so restarting the server keeps everyone
+/// signed in; a new password ends them.
+#[derive(Clone)]
+struct WebState {
+    jobs: Jobs,
+    server: Arc<Mutex<Option<WebServer>>>,
 }
-
-/// The web UI the app serves while it runs. Sessions are kept on disk, so
-/// restarting the server keeps everyone signed in; a new password ends them.
-#[derive(Clone, Default)]
-struct WebState(Arc<Mutex<Option<WebServer>>>);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -288,7 +245,7 @@ fn status_of(state: &WebState, machine: &Machine) -> WebStatus {
 }
 
 fn lock(state: &WebState) -> std::sync::MutexGuard<'_, Option<WebServer>> {
-    state.0.lock().unwrap_or_else(|e| e.into_inner())
+    state.server.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Brings the server in line with `machine.web`, dropping the old one first so
@@ -300,6 +257,7 @@ fn restart_web(state: &WebState, machine: &Machine) -> anyhow::Result<()> {
             port: machine.web.port,
             password: machine.web.password.clone(),
             state_dir: kitout_core::paths::state_dir()?,
+            jobs: state.jobs.clone(),
         })?;
         *lock(state) = Some(server);
     }
@@ -381,10 +339,17 @@ fn open_url(url: &str) -> anyhow::Result<()> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(WebState::default())
         .setup(|app| {
+            let jobs = match kitout_core::paths::state_dir().and_then(Jobs::new) {
+                Ok(jobs) => jobs,
+                Err(e) => return Err(format!("jobs: {e:#}").into()),
+            };
+            let state = WebState {
+                jobs,
+                server: Arc::new(Mutex::new(None)),
+            };
+            app.manage(state.clone());
             // The web UI comes back on launch when it was left on.
-            let state = app.state::<WebState>().inner().clone();
             let result = Machine::load().and_then(|machine| restart_web(&state, &machine));
             if let Err(e) = result {
                 eprintln!("web: {e:#}");
@@ -399,19 +364,16 @@ pub fn run() {
             set_machine,
             overview,
             plan,
-            apply,
-            apply_packages,
+            jobs_start,
+            jobs_current,
+            jobs_get,
             nix_status,
-            run_nix,
-            nix_plan_switch,
-            nix_switch,
             agents_info,
             save_agents,
             skills_check,
             skills_update,
             models,
             maintenance,
-            run_maintenance,
             web_status,
             web_save,
             web_clear_password,

@@ -8,21 +8,17 @@
 //! need the token `POST /api/login` hands out. Sessions are kept in the state
 //! dir, so they survive a server restart.
 
-use std::collections::BTreeMap;
 use std::io::{Cursor, Read as _};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow};
 use kitout_core::auth::Sessions;
-use kitout_core::{
-    ApplyEvent, ApplyReport, Context as KitoutContext, Engine, Machine, Maintenance,
-    MaintenanceOutcome, NixAction, PackageBackend, Resolution,
-};
+use kitout_core::{Context as KitoutContext, Engine, JobRequest, Jobs, Machine, PackageBackend};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -36,7 +32,7 @@ mod assets {
 const MAX_BODY: u64 = 1 << 20;
 
 /// What the server needs before it starts.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     /// Port to listen on; 0 picks a free one.
     pub port: u16,
@@ -45,6 +41,9 @@ pub struct Config {
     pub password: Option<String>,
     /// Where the signed-in sessions are kept between runs.
     pub state_dir: PathBuf,
+    /// The job store. Shared with the desktop shell so jobs outlive a server
+    /// restart.
+    pub jobs: Jobs,
 }
 
 /// A running server. Dropping it stops accepting requests.
@@ -69,6 +68,7 @@ impl Server {
         let state = Arc::new(State {
             password: config.password,
             sessions: Mutex::new(sessions),
+            jobs: config.jobs,
         });
         let thread = {
             let http = http.clone();
@@ -107,6 +107,7 @@ struct State {
     password: Option<String>,
     /// Sessions handed out by `POST /api/login`.
     sessions: Mutex<Sessions>,
+    jobs: Jobs,
 }
 
 impl State {
@@ -233,29 +234,13 @@ fn api(request: Request, path: &str, state: &State) {
         "maintenance" => with_body::<BackendArgs, _>(request, |args| {
             Ok(json!(engine()?.maintenance(args.backend)))
         }),
-        "apply" => with_body_stream::<ApplyArgs, ApplyReport, _>(request, |args, on_event| {
-            engine()?.apply_with(&args.resolutions, on_event)
+        "jobs_start" => with_body::<JobRequest, _>(request, |job_request| {
+            let ctx = KitoutContext::discover(None, None)?;
+            state.jobs.start(ctx, job_request)
         }),
-        "apply_packages" => {
-            with_body_stream::<BackendArgs, ApplyReport, _>(request, |args, on_event| {
-                engine()?.apply_packages_with(Some(args.backend), on_event)
-            })
-        }
-        "run_nix" => with_body_stream::<NixArgs, (), _>(request, |args, on_event| {
-            engine()?.run_nix(args.action, on_event)
-        }),
-        "nix_plan_switch" => {
-            with_body_stream::<EmptyArgs, kitout_core::SwitchPlan, _>(request, |_, on_event| {
-                engine()?.nix_plan_switch(on_event)
-            })
-        }
-        "nix_switch" => with_body_stream::<SwitchArgs, (), _>(request, |args, on_event| {
-            engine()?.nix_switch(&args.fingerprint, on_event)
-        }),
-        "run_maintenance" => {
-            with_body_stream::<MaintainArgs, MaintenanceOutcome, _>(request, |args, on_event| {
-                engine()?.run_maintenance(args.action, on_event)
-            })
+        "jobs_current" => reply(request, Ok(state.jobs.current())),
+        "jobs_get" => {
+            with_body::<JobGetArgs, _>(request, |args| state.jobs.snapshot(&args.id, args.after))
         }
         _ => respond_json(
             request,
@@ -402,27 +387,10 @@ struct BackendArgs {
 }
 
 #[derive(Deserialize)]
-struct NixArgs {
-    action: NixAction,
-}
-
-#[derive(Deserialize)]
-struct EmptyArgs {}
-
-#[derive(Deserialize)]
-struct SwitchArgs {
-    fingerprint: String,
-}
-
-#[derive(Deserialize)]
-struct MaintainArgs {
-    action: Maintenance,
-}
-
-#[derive(Deserialize)]
-struct ApplyArgs {
+struct JobGetArgs {
+    id: String,
     #[serde(default)]
-    resolutions: BTreeMap<String, Resolution>,
+    after: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -462,87 +430,6 @@ fn with_body<T: DeserializeOwned, R: Serialize>(
             StatusCode(400),
             &json!({ "error": format!("{e:#}") }),
         ),
-    }
-}
-
-/// Runs `work` on another thread and streams its progress and result as
-/// server-sent events, which proxies pass through as they arrive.
-fn with_body_stream<T, R, F>(mut request: Request, work: F)
-where
-    T: DeserializeOwned + Send + 'static,
-    R: Serialize + Send + 'static,
-    F: FnOnce(T, &mut dyn FnMut(ApplyEvent)) -> Result<R> + Send + 'static,
-{
-    let args = match body::<T>(&mut request) {
-        Ok(args) => args,
-        Err(e) => {
-            return respond_json(
-                request,
-                StatusCode(400),
-                &json!({ "error": format!("{e:#}") }),
-            );
-        }
-    };
-    stream(request, move |on_event| work(args, on_event));
-}
-
-fn stream<R, F>(request: Request, work: F)
-where
-    R: Serialize + Send + 'static,
-    F: FnOnce(&mut dyn FnMut(ApplyEvent)) -> Result<R> + Send + 'static,
-{
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
-    thread::spawn(move || {
-        let emit = |value: Value| {
-            let _ = tx.send(format!("data: {value}\n\n").into_bytes());
-        };
-        let result = work(&mut |event| emit(json!({ "event": event })));
-        match result {
-            Ok(value) => emit(json!({ "result": value })),
-            Err(e) => emit(json!({ "error": format!("{e:#}") })),
-        }
-    });
-    let response = Response::new(
-        StatusCode(200),
-        vec![
-            header("Content-Type", "text/event-stream"),
-            header("Cache-Control", "no-cache"),
-            header("X-Accel-Buffering", "no"),
-        ],
-        EventReader {
-            rx,
-            chunk: Vec::new(),
-            pos: 0,
-        },
-        None,
-        None,
-    );
-    let _ = request.respond(response);
-}
-
-/// Blocks on each event until the producer sends it or drops the sender.
-struct EventReader {
-    rx: mpsc::Receiver<Vec<u8>>,
-    chunk: Vec<u8>,
-    pos: usize,
-}
-
-impl std::io::Read for EventReader {
-    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
-        if self.pos >= self.chunk.len() {
-            match self.rx.recv() {
-                Ok(chunk) => {
-                    self.chunk = chunk;
-                    self.pos = 0;
-                }
-                // The work finished and dropped its sender.
-                Err(_) => return Ok(0),
-            }
-        }
-        let len = out.len().min(self.chunk.len() - self.pos);
-        out[..len].copy_from_slice(&self.chunk[self.pos..self.pos + len]);
-        self.pos += len;
-        Ok(len)
     }
 }
 
@@ -702,16 +589,19 @@ mod tests {
             port: 0,
             password,
             state_dir: state_dir.to_path_buf(),
+            jobs: Jobs::new(state_dir).unwrap(),
         })
         .unwrap()
     }
 
     fn start(password: Option<String>) -> Server {
         let dir = tempfile::tempdir().unwrap();
+        let state_dir = dir.keep().join("state");
         Server::start(Config {
             port: 0,
             password,
-            state_dir: dir.keep().join("state"),
+            jobs: Jobs::new(&state_dir).unwrap(),
+            state_dir,
         })
         .unwrap()
     }
@@ -722,6 +612,7 @@ mod tests {
         let state = State {
             password: None,
             sessions: Mutex::new(Sessions::load(dir.path(), None)),
+            jobs: Jobs::new(dir.path()).unwrap(),
         };
         assert!(state.authorizes(None));
         assert!(state.authorizes(Some("anything")));
@@ -736,6 +627,7 @@ mod tests {
         let state = State {
             password: Some(hash.into()),
             sessions: Mutex::new(sessions),
+            jobs: Jobs::new(dir.path()).unwrap(),
         };
         assert!(!state.authorizes(None));
         assert!(!state.authorizes(Some("bad")));
@@ -743,18 +635,34 @@ mod tests {
     }
 
     #[test]
-    fn event_reader_ends_when_the_sender_drops() {
-        let (tx, rx) = mpsc::channel();
-        tx.send(b"data: 1\n\n".to_vec()).unwrap();
-        drop(tx);
-        let mut reader = EventReader {
-            rx,
-            chunk: Vec::new(),
-            pos: 0,
-        };
-        let mut out = Vec::new();
-        reader.read_to_end(&mut out).unwrap();
-        assert_eq!(out, b"data: 1\n\n");
+    fn jobs_current_is_null_when_nothing_runs() {
+        let server = start(None);
+        let text = request(
+            &server,
+            "POST",
+            "/api/jobs_current",
+            "127.0.0.1",
+            &[("X-Kitout-UI", "1")],
+            None,
+        );
+        assert!(text.starts_with("HTTP/1.1 200"), "{text}");
+        let body = text.split("\r\n\r\n").nth(1).unwrap_or_default();
+        assert_eq!(body.trim(), "null");
+    }
+
+    #[test]
+    fn an_unknown_job_is_an_error() {
+        let server = start(None);
+        let text = request(
+            &server,
+            "POST",
+            "/api/jobs_get",
+            "127.0.0.1",
+            &[("X-Kitout-UI", "1"), ("Content-Type", "application/json")],
+            Some(r#"{"id":"nope","after":null}"#),
+        );
+        assert!(text.starts_with("HTTP/1.1 500"), "{text}");
+        assert!(text.contains("no job"), "{text}");
     }
 
     #[test]
