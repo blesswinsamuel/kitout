@@ -33,7 +33,7 @@ export function OverviewView(props: {
       <div class="flex-1 overflow-y-auto">
         <div class="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
           <Show when={pending() > 0}>
-            <Card class="flex-row flex-wrap items-center justify-between gap-3 bg-primary/5 ring-primary/30">
+            <Card class="flex-row flex-wrap items-center justify-between gap-3 bg-primary/5 px-(--card-spacing) ring-primary/30">
               <div class="min-w-0">
                 <div class="font-medium">
                   {pending()} change{pending() === 1 ? "" : "s"} waiting to be applied
