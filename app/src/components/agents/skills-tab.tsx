@@ -122,7 +122,7 @@ export function SkillsTab() {
         <Card class="gap-0">
           <CardHeader class="border-b">
             <CardTitle>Upstream skills</CardTitle>
-            <CardDescription>Skills pinned to upstream git repositories in loadout.lock.</CardDescription>
+            <CardDescription>Skills pinned to upstream git repositories in kitout.lock.</CardDescription>
             <CardAction class="flex flex-wrap justify-end gap-1.5">
               <Button
                 size="sm"
@@ -151,7 +151,7 @@ export function SkillsTab() {
             when={a.pinnedSkills().length > 0}
             fallback={
               <div class="p-4 text-xs text-muted-foreground">
-                No upstream skills pinned in <span class="font-mono">loadout.lock</span>. Local
+                No upstream skills pinned in <span class="font-mono">kitout.lock</span>. Local
                 skills are managed directly in the repo.
               </div>
             }

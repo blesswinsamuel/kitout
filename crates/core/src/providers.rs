@@ -27,7 +27,7 @@ pub struct ExistingProvider {
     pub base_url: Option<String>,
     pub models: Vec<String>,
     pub is_default: bool,
-    /// Whether loadout manages this provider's keys, they drifted, or they are
+    /// Whether kitout manages this provider's keys, they drifted, or they are
     /// someone else's config.
     pub state: HarnessEntryState,
 }
@@ -73,7 +73,7 @@ pub fn plan(
     })?;
     if spec.provider_config.is_none() {
         return Err(format!(
-            "agents: harness {harness} does not support provider configuration in loadout"
+            "agents: harness {harness} does not support provider configuration in kitout"
         ));
     }
     if settings.providers.is_empty() {
@@ -167,7 +167,7 @@ pub fn plan(
         )],
         _ => {
             return Err(format!(
-                "agents: harness {harness} does not support provider configuration in loadout"
+                "agents: harness {harness} does not support provider configuration in kitout"
             ));
         }
     };
@@ -353,7 +353,7 @@ fn openclaw(entries: &[Entry], default: Option<&Entry>) -> Vec<MergeOp> {
 }
 
 /// Lists the providers and models already configured in `harness`'s config
-/// file(s) on disk, marking whether loadout manages them.
+/// file(s) on disk, marking whether kitout manages them.
 pub fn existing(
     harness: &str,
     home: &Path,

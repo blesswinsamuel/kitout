@@ -88,7 +88,7 @@ export interface CatalogModel {
 export interface CatalogProvider {
   id: string;
   name: string;
-  /** Wire API loadout writes; null when models.dev's SDK is unsupported. */
+  /** Wire API kitout writes; null when models.dev's SDK is unsupported. */
   api: ProviderApi | null;
   baseUrl: string | null;
   /** Env vars that hold the key; the first names the suggested `dotenv://~/.env#NAME` ref. */
@@ -367,13 +367,13 @@ export interface WebStatus {
   url: string | null;
 }
 
-// --- talking to loadout -----------------------------------------------------
+// --- talking to kitout -----------------------------------------------------
 
 /**
  * The desktop app answers through Tauri's IPC; a browser answers through the
  * HTTP API the app serves, which offers the same calls.
  */
-const TOKEN_KEY = "loadout.ui.token";
+const TOKEN_KEY = "kitout.ui.token";
 
 let token: string | null = readToken();
 let signedOut: (() => void) | null = null;
@@ -402,7 +402,7 @@ function storeToken(value: string | null) {
 }
 
 function headers(): Record<string, string> {
-  const out: Record<string, string> = { "Content-Type": "application/json", "X-Loadout-UI": "1" };
+  const out: Record<string, string> = { "Content-Type": "application/json", "X-Kitout-UI": "1" };
   if (token) out.Authorization = `Bearer ${token}`;
   return out;
 }
@@ -427,9 +427,9 @@ async function failure(response: Response): Promise<Error> {
   const error = serverError(text);
   if (error) return new Error(error);
   if ([500, 502, 503, 504].includes(response.status)) {
-    return new Error("The loadout web UI is not running. Turn it on in Loadout → Settings → Web UI.");
+    return new Error("The kitout web UI is not running. Turn it on in Kitout → Settings → Web UI.");
   }
-  return new Error(text || `loadout: request failed (${response.status})`);
+  return new Error(text || `kitout: request failed (${response.status})`);
 }
 
 async function post(name: string, args: unknown): Promise<Response> {
@@ -440,7 +440,7 @@ async function post(name: string, args: unknown): Promise<Response> {
       body: JSON.stringify(args ?? {}),
     });
   } catch {
-    throw new Error("Could not reach the loadout web UI. Is it turned on in Settings?");
+    throw new Error("Could not reach the kitout web UI. Is it turned on in Settings?");
   }
 }
 
@@ -462,7 +462,7 @@ async function stream<T>(
   const response = await post(name, args);
   if (!response.ok) throw await failure(response);
   const body = response.body;
-  if (!body) throw new Error("loadout: the browser returned no response body");
+  if (!body) throw new Error("kitout: the browser returned no response body");
 
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -486,7 +486,7 @@ async function stream<T>(
       if ("result" in message) return message.result as T;
     }
   }
-  throw new Error("loadout: the response ended before the result");
+  throw new Error("kitout: the response ended before the result");
 }
 
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {

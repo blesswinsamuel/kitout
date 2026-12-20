@@ -18,9 +18,9 @@ fn xdg(var: &str, fallback: &str) -> Result<PathBuf> {
     }
 }
 
-/// `$XDG_CONFIG_HOME/loadout`
+/// `$XDG_CONFIG_HOME/kitout`
 pub fn config_dir() -> Result<PathBuf> {
-    Ok(xdg("XDG_CONFIG_HOME", ".config")?.join("loadout"))
+    Ok(xdg("XDG_CONFIG_HOME", ".config")?.join("kitout"))
 }
 
 /// `$XDG_CONFIG_HOME`, or `home/.config` — what mise and other XDG tools use.
@@ -31,9 +31,9 @@ pub fn config_home(home: &Path) -> PathBuf {
     }
 }
 
-/// `$XDG_STATE_HOME/loadout`
+/// `$XDG_STATE_HOME/kitout`
 pub fn state_dir() -> Result<PathBuf> {
-    Ok(xdg("XDG_STATE_HOME", ".local/state")?.join("loadout"))
+    Ok(xdg("XDG_STATE_HOME", ".local/state")?.join("kitout"))
 }
 
 /// Expands a leading `~/` against `home`. Relative paths are rejected by the

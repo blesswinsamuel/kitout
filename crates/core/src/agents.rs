@@ -14,7 +14,7 @@ use crate::config::{
 use crate::paths;
 use crate::state::{Entry, State, sha256};
 
-/// A harness loadout knows about: where it reads skills and whether its
+/// A harness kitout knows about: where it reads skills and whether its
 /// provider config can be managed.
 #[derive(Debug, Clone, Copy)]
 pub struct HarnessSpec {
@@ -22,7 +22,7 @@ pub struct HarnessSpec {
     pub label: &'static str,
     /// Where the harness reads skills from when `skillsDir` is not set.
     pub default_skills_dir: &'static str,
-    /// The config file loadout merges provider settings into, if supported.
+    /// The config file kitout merges provider settings into, if supported.
     pub provider_config: Option<&'static str>,
     /// API dialects the harness accepts; empty when provider config is not
     /// supported.
@@ -300,7 +300,7 @@ pub fn select_skills(
     Ok(selected)
 }
 
-/// Writes one profile's `agents` config back to `loadout.yaml`, keeping
+/// Writes one profile's `agents` config back to `kitout.yaml`, keeping
 /// comments and formatting everywhere else.
 pub fn save_agents(repo: &Path, profile: &str, agents: &Agents) -> Result<()> {
     let path = repo.join(CONFIG_FILE);
@@ -335,8 +335,8 @@ pub fn save_agents(repo: &Path, profile: &str, agents: &Agents) -> Result<()> {
         profile_map.set("agents", value);
     }
     let updated = doc.to_string();
-    Config::parse(&updated).context("config: edited loadout.yaml does not parse")?;
-    let tmp = path.with_extension("yaml.loadout-tmp");
+    Config::parse(&updated).context("config: edited kitout.yaml does not parse")?;
+    let tmp = path.with_extension("yaml.kitout-tmp");
     fs::write(&tmp, updated).with_context(|| format!("config: write {}", tmp.display()))?;
     fs::rename(&tmp, &path).with_context(|| format!("config: write {}", path.display()))?;
     Ok(())
@@ -349,7 +349,7 @@ pub struct AgentsInfo {
     pub host: String,
     /// The host's profiles in order, each with its own `agents` config.
     pub profiles: Vec<ProfileAgents>,
-    /// Harnesses loadout knows the skills directory of.
+    /// Harnesses kitout knows the skills directory of.
     pub known_harnesses: Vec<KnownHarness>,
     /// Effective skills source in the repo, relative to the repo.
     pub source: String,
@@ -361,7 +361,7 @@ pub struct AgentsInfo {
     pub active_harnesses: Vec<ActiveHarness>,
     /// Why skills or provider config cannot be planned, when something is wrong.
     pub blocked: Option<String>,
-    /// Skills pinned to upstream repositories in `loadout.lock`.
+    /// Skills pinned to upstream repositories in `kitout.lock`.
     pub skill_sources: Vec<crate::skills::LockedSkill>,
 }
 
@@ -378,7 +378,7 @@ pub struct KnownHarness {
     pub id: String,
     pub label: String,
     pub default_skills_dir: String,
-    /// Config file provider settings are merged into; `None` when loadout
+    /// Config file provider settings are merged into; `None` when kitout
     /// cannot configure this harness's provider.
     pub provider_config: Option<String>,
     pub provider_apis: Vec<String>,
@@ -401,15 +401,15 @@ pub struct ActiveHarness {
     pub entries: Vec<HarnessEntry>,
 }
 
-/// Whether loadout owns an entry inside a harness's skills directory.
+/// Whether kitout owns an entry inside a harness's skills directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HarnessEntryState {
-    /// Loadout already left the desired link here (or recorded managing it).
+    /// Kitout already left the desired link here (or recorded managing it).
     Managed,
     /// Something else is here and the repo wants a skill with this name.
     Conflict,
-    /// Something loadout does not manage is here, and the repo does not want it.
+    /// Something kitout does not manage is here, and the repo does not want it.
     Unmanaged,
 }
 
@@ -423,7 +423,7 @@ pub struct HarnessEntry {
     pub state: HarnessEntryState,
 }
 
-/// Lists a harness's skills directory and marks entries loadout does not own.
+/// Lists a harness's skills directory and marks entries kitout does not own.
 pub fn scan_harness_entries(
     dir: &Path,
     home: &Path,
@@ -751,7 +751,7 @@ mod tests {
             entries[1].kind
         );
 
-        // An entry loadout recorded in state stays managed even when the repo
+        // An entry kitout recorded in state stays managed even when the repo
         // no longer selects it; applying will remove it.
         let codex = home.join(".codex/skills");
         fs::create_dir_all(&codex).unwrap();

@@ -1,21 +1,21 @@
 [package]
-name = "loadout-app"
-description = "loadout desktop app"
+name = "kitout-app"
+description = "kitout desktop app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [lib]
-name = "loadout_app_lib"
+name = "kitout_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-loadout-core.workspace = true
-loadout-web.workspace = true
+kitout-core.workspace = true
+kitout-web.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

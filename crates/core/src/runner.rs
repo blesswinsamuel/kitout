@@ -314,7 +314,7 @@ fn is_password_prompt(text: &str) -> bool {
 /// `None` means the user cancelled.
 #[cfg(target_os = "macos")]
 fn request_password() -> Option<String> {
-    const ASK: &str = r#"text returned of (display dialog "loadout needs your administrator password to let sudo finish." default answer "" with hidden answer buttons {"Cancel", "OK"} default button "OK" with title "loadout")"#;
+    const ASK: &str = r#"text returned of (display dialog "kitout needs your administrator password to let sudo finish." default answer "" with hidden answer buttons {"Cancel", "OK"} default button "OK" with title "kitout")"#;
     let out = Process::new("osascript").args(["-e", ASK]).output().ok()?;
     if !out.status.success() {
         return None;
@@ -431,7 +431,7 @@ mod tests {
     fn the_path_lookup_finds_a_known_binary_and_misses_a_fake_one() {
         let cmd = Command;
         assert!(cmd.available("sh"));
-        assert!(!cmd.available("loadout-no-such-binary"));
+        assert!(!cmd.available("kitout-no-such-binary"));
     }
 
     #[test]

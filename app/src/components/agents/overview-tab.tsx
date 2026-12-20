@@ -44,7 +44,7 @@ export function OverviewTab() {
           <StatCard
             label="Upstream skills"
             value={a.pinnedSkills().length}
-            hint="pinned in loadout.lock"
+            hint="pinned in kitout.lock"
             icon={<Download />}
             onClick={() => a.setTab("skills")}
           />
@@ -129,7 +129,7 @@ export function OverviewTab() {
             </div>
             <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
               Applying in Changes links the selected skills into each harness and merges provider
-              settings into their config files. Managed entries were written by loadout; unmanaged
+              settings into their config files. Managed entries were written by kitout; unmanaged
               entries are left alone; conflicts ask before replacing.
             </div>
           </Show>

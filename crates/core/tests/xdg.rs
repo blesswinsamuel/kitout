@@ -6,9 +6,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use loadout_core::config::Mode;
-use loadout_core::resolve::resolve;
-use loadout_core::{Command, Config, Context, Engine};
+use kitout_core::config::Mode;
+use kitout_core::resolve::resolve;
+use kitout_core::{Command, Config, Context, Engine};
 
 #[test]
 fn the_mise_config_follows_xdg_config_home() {
@@ -25,7 +25,7 @@ fn the_mise_config_follows_xdg_config_home() {
         "h",
         Path::new("/repo"),
         Path::new("/home/u"),
-        &loadout_core::paths::config_home(Path::new("/home/u")),
+        &kitout_core::paths::config_home(Path::new("/home/u")),
     )
     .unwrap();
     let mise = r.files.iter().find(|f| f.mode == Mode::Generated).unwrap();
@@ -33,7 +33,7 @@ fn the_mise_config_follows_xdg_config_home() {
 
     let repo = tempfile::tempdir().unwrap();
     std::fs::write(
-        repo.path().join("loadout.yaml"),
+        repo.path().join("kitout.yaml"),
         "version: 1\nhosts: { h: { profiles: [p] } }\nprofiles: { p: { packages: { mise: { tools: { bun: latest } } } } }",
     )
     .unwrap();

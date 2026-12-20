@@ -4,7 +4,7 @@ import solid from "vite-plugin-solid";
 import tailwindcss from "@tailwindcss/vite";
 
 /**
- * The desktop app serves loadout's API on this port (Settings → Web UI). The
+ * The desktop app serves kitout's API on this port (Settings → Web UI). The
  * dev server proxies it so a browser on the Vite URL — including the devyard
  * one — talks to the same server the desktop window does.
  */

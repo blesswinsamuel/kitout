@@ -112,7 +112,7 @@ export function OverviewView(props: {
             <Card class="gap-0">
               <CardHeader class="border-b">
                 <CardTitle>Hosts in this repo</CardTitle>
-                <CardDescription>Every host loadout.yaml declares.</CardDescription>
+                <CardDescription>Every host kitout.yaml declares.</CardDescription>
               </CardHeader>
               <div class="divide-y">
                 <For each={props.overview?.hosts ?? []}>

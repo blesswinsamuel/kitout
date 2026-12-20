@@ -181,7 +181,7 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
         return;
       }
       if (!state.hasConfig) {
-        setError(`${path} has no loadout.yaml.`);
+        setError(`${path} has no kitout.yaml.`);
         return;
       }
       const hs = await api.listHosts(path);
@@ -203,7 +203,7 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
   const pick = async () => {
     // The dialog is the desktop app's; a browser types the path instead.
     if (!inTauri) return;
-    const dir = await open({ directory: true, title: "Choose the repo that contains loadout.yaml" });
+    const dir = await open({ directory: true, title: "Choose the repo that contains kitout.yaml" });
     if (typeof dir === "string") {
       setRepo(dir);
       await loadHosts(dir);
@@ -246,9 +246,9 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
         <div class="mx-auto max-w-xl space-y-4">
           <Show when={props.firstRun}>
             <div class="space-y-1 pb-2">
-              <div class="text-lg font-semibold">Welcome to loadout</div>
+              <div class="text-lg font-semibold">Welcome to kitout</div>
               <div class="text-xs text-muted-foreground">
-                Point loadout at the repo that holds your <span class="font-mono">loadout.yaml</span>, then pick which
+                Point kitout at the repo that holds your <span class="font-mono">kitout.yaml</span>, then pick which
                 host this machine is. Nothing is changed until you review and apply.
               </div>
             </div>
@@ -375,7 +375,7 @@ export function SettingsView(props: { machine: MachineInfo | undefined; firstRun
           </div>
 
           <div class="flex items-center justify-center gap-3 pt-4 text-[11px] text-muted-foreground">
-            <span>loadout {props.machine?.version}</span>
+            <span>kitout {props.machine?.version}</span>
             <Show when={!inTauri}>
               <button
                 type="button"

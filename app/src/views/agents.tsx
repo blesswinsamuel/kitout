@@ -133,7 +133,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
         </Show>
         <Show when={conflicts().length > 0}>
           <Banner tone="conflict" icon={<TriangleAlert />}>
-            Already on disk, not managed by loadout: {conflicts().join(", ")}. Applying will ask
+            Already on disk, not managed by kitout: {conflicts().join(", ")}. Applying will ask
             you to overwrite, adopt or skip each one in Changes; nothing is replaced automatically.
           </Banner>
         </Show>
@@ -225,7 +225,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
               <DialogTitle>Add custom harness</DialogTitle>
             </DialogHeader>
             <div class="space-y-3">
-              <Field label="Harness id" hint="Short identifier written to loadout.yaml.">
+              <Field label="Harness id" hint="Short identifier written to kitout.yaml.">
                 <Input
                   value={newHarness()}
                   onInput={(e) => setNewHarness(e.currentTarget.value)}

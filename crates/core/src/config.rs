@@ -1,4 +1,4 @@
-//! The `loadout.yaml` schema.
+//! The `kitout.yaml` schema.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -6,7 +6,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
-pub const CONFIG_FILE: &str = "loadout.yaml";
+pub const CONFIG_FILE: &str = "kitout.yaml";
 pub const SCHEMA_VERSION: u32 = 1;
 
 pub type Vars = BTreeMap<String, serde_yaml_ng::Value>;
@@ -36,7 +36,7 @@ pub struct Host {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct NixHost {
     /// Output name under `darwinConfigurations` / `nixosConfigurations`.
-    /// Defaults to the host name in `loadout.yaml`.
+    /// Defaults to the host name in `kitout.yaml`.
     #[serde(default)]
     pub host: Option<String>,
 }
@@ -168,7 +168,7 @@ pub struct Skills {
 pub struct Packages {
     #[serde(default)]
     pub brew: Brew,
-    /// When set, loadout also writes `~/.config/mise/config.toml`.
+    /// When set, kitout also writes `~/.config/mise/config.toml`.
     #[serde(default)]
     pub mise: Option<Mise>,
     /// Remove packages and tools that are installed but no longer listed.

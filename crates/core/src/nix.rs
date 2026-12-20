@@ -2,8 +2,8 @@
 //! housekeeping, updating the repo's flake inputs, and switching the machine
 //! to the system the repo's flake builds.
 //!
-//! Nix stays outside loadout's package plan: the flake declares the system's
-//! packages, not `loadout.yaml`. This module reports what is there, runs the
+//! Nix stays outside kitout's package plan: the flake declares the system's
+//! packages, not `kitout.yaml`. This module reports what is there, runs the
 //! maintenance commands (garbage collection, old generations), updates the
 //! flake's lock file and lets nix itself build and switch to the flake's
 //! system — always after showing the closure diff that the switch would
@@ -380,7 +380,7 @@ fn switch_flavor(ctx: &SystemContext) -> Result<NixFlavor> {
     }
 }
 
-/// The flake output name: `nix.host` from the host in `loadout.yaml`, else
+/// The flake output name: `nix.host` from the host in `kitout.yaml`, else
 /// the host name itself.
 fn flake_host(host: &str, nix_host: Option<&str>) -> String {
     nix_host

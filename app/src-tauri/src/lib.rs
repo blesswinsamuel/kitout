@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context as _;
-use loadout_core::{
+use kitout_core::{
     ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Maintenance, MaintenanceInfo,
     MaintenanceOutcome, NixAction, NixStatus, Overview, PackageBackend, Plan, Resolution,
     SwitchPlan,
 };
-use loadout_web::Server as WebServer;
+use kitout_web::Server as WebServer;
 use serde::Serialize;
 use tauri::Manager as _;
 use tauri::ipc::Channel;
@@ -49,9 +49,9 @@ async fn machine() -> CmdResult<MachineInfo> {
         Ok(MachineInfo {
             repo: m.repo.map(|r| r.display().to_string()),
             host: m.host,
-            hostname: loadout_core::machine::hostname(),
+            hostname: kitout_core::machine::hostname(),
             config_path: Machine::path()?.display().to_string(),
-            version: loadout_core::VERSION,
+            version: kitout_core::VERSION,
         })
     })
     .await
@@ -67,10 +67,10 @@ struct RepoState {
 #[tauri::command]
 async fn repo_state(path: String) -> CmdResult<RepoState> {
     blocking(move || {
-        let path = loadout_core::paths::expand_home(&path)?;
+        let path = kitout_core::paths::expand_home(&path)?;
         Ok(RepoState {
             exists: path.is_dir(),
-            has_config: path.join(loadout_core::config::CONFIG_FILE).is_file(),
+            has_config: path.join(kitout_core::config::CONFIG_FILE).is_file(),
         })
     })
     .await
@@ -79,10 +79,8 @@ async fn repo_state(path: String) -> CmdResult<RepoState> {
 #[tauri::command]
 async fn clone_repo(url: String, dest: String) -> CmdResult<String> {
     blocking(move || {
-        let dest = loadout_core::paths::expand_home(&dest)?;
-        Ok(loadout_core::repo::clone(&url, &dest)?
-            .display()
-            .to_string())
+        let dest = kitout_core::paths::expand_home(&dest)?;
+        Ok(kitout_core::repo::clone(&url, &dest)?.display().to_string())
     })
     .await
 }
@@ -96,7 +94,7 @@ struct HostInfo {
 #[tauri::command]
 async fn list_hosts(repo: String) -> CmdResult<Vec<HostInfo>> {
     blocking(move || {
-        let repo = loadout_core::paths::expand_home(&repo)?;
+        let repo = kitout_core::paths::expand_home(&repo)?;
         let cfg = Config::load(&repo)?;
         Ok(cfg
             .hosts
@@ -113,7 +111,7 @@ async fn list_hosts(repo: String) -> CmdResult<Vec<HostInfo>> {
 #[tauri::command]
 async fn set_machine(repo: String, host: String) -> CmdResult<()> {
     blocking(move || {
-        let repo = loadout_core::paths::expand_home(&repo)?;
+        let repo = kitout_core::paths::expand_home(&repo)?;
         if !repo.is_dir() {
             anyhow::bail!("repo: {} does not exist", repo.display());
         }
@@ -212,19 +210,19 @@ async fn nix_switch(fingerprint: String, on_event: Channel<ApplyEvent>) -> CmdRe
 
 /// Harnesses, skill sources and skills configured for this host.
 #[tauri::command]
-async fn agents_info() -> CmdResult<loadout_core::agents::AgentsInfo> {
+async fn agents_info() -> CmdResult<kitout_core::agents::AgentsInfo> {
     blocking(|| engine()?.agents_info()).await
 }
 
-/// Writes one profile's agents config back to loadout.yaml.
+/// Writes one profile's agents config back to kitout.yaml.
 #[tauri::command]
-async fn save_agents(profile: String, agents: loadout_core::config::Agents) -> CmdResult<()> {
+async fn save_agents(profile: String, agents: kitout_core::config::Agents) -> CmdResult<()> {
     blocking(move || engine()?.save_agents(&profile, &agents)).await
 }
 
-/// Checks each skill pinned in loadout.lock against its upstream branch.
+/// Checks each skill pinned in kitout.lock against its upstream branch.
 #[tauri::command]
-async fn skills_check() -> CmdResult<Vec<loadout_core::skills::SkillUpdateStatus>> {
+async fn skills_check() -> CmdResult<Vec<kitout_core::skills::SkillUpdateStatus>> {
     blocking(|| engine()?.skills_check()).await
 }
 
@@ -233,13 +231,13 @@ async fn skills_check() -> CmdResult<Vec<loadout_core::skills::SkillUpdateStatus
 async fn skills_update(
     names: Vec<String>,
     force: bool,
-) -> CmdResult<loadout_core::skills::SkillUpdateReport> {
+) -> CmdResult<kitout_core::skills::SkillUpdateReport> {
     blocking(move || engine()?.skills_update(&names, force)).await
 }
 
 /// Providers and models from models.dev (cached; `refresh` fetches again).
 #[tauri::command]
-async fn models(refresh: bool) -> CmdResult<loadout_core::models::Catalog> {
+async fn models(refresh: bool) -> CmdResult<kitout_core::models::Catalog> {
     blocking(move || engine()?.models(refresh)).await
 }
 
@@ -298,10 +296,10 @@ fn lock(state: &WebState) -> std::sync::MutexGuard<'_, Option<WebServer>> {
 fn restart_web(state: &WebState, machine: &Machine) -> anyhow::Result<()> {
     *lock(state) = None;
     if machine.web.enabled {
-        let server = WebServer::start(loadout_web::Config {
+        let server = WebServer::start(kitout_web::Config {
             port: machine.web.port,
             password: machine.web.password.clone(),
-            state_dir: loadout_core::paths::state_dir()?,
+            state_dir: kitout_core::paths::state_dir()?,
         })?;
         *lock(state) = Some(server);
     }
@@ -327,7 +325,7 @@ async fn web_save(
     blocking(move || {
         let mut machine = Machine::load()?;
         if let Some(password) = password.filter(|p| !p.is_empty()) {
-            machine.web.password = Some(loadout_core::auth::hash_password(&password)?);
+            machine.web.password = Some(kitout_core::auth::hash_password(&password)?);
         }
         machine.web.enabled = enabled;
         machine.web.port = port;
@@ -420,5 +418,5 @@ pub fn run() {
             web_open
         ])
         .run(tauri::generate_context!())
-        .expect("error while running loadout");
+        .expect("error while running kitout");
 }

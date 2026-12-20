@@ -118,7 +118,7 @@ export function Sidebar(props: {
         <div data-tauri-drag-region class="h-12 shrink-0 max-md:h-8" />
         <div data-tauri-drag-region class="px-4 pb-3">
           <div data-tauri-drag-region class="text-[15px] font-semibold tracking-tight">
-            loadout
+            kitout
           </div>
           <div data-tauri-drag-region class="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
             <Show when={props.host} fallback={<span class="truncate">not set up</span>}>

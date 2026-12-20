@@ -33,7 +33,7 @@ export function LoginView(props: { onSignedIn: () => void }) {
         <Card>
           <CardHeader>
             <CardTitle>Sign in</CardTitle>
-            <CardDescription>This loadout web UI has a password.</CardDescription>
+            <CardDescription>This kitout web UI has a password.</CardDescription>
           </CardHeader>
           <CardContent class="space-y-3">
             <Input

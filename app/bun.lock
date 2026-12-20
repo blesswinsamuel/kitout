@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "loadout-app",
+      "name": "kitout-app",
       "dependencies": {
         "@kobalte/core": "^0.13.15",
         "@tauri-apps/api": "2.13.0",

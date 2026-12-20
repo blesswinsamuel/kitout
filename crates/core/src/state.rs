@@ -1,5 +1,5 @@
-//! What loadout last applied on this machine. Used to tell safe updates
-//! (the file is as loadout left it) from conflicts (someone changed it).
+//! What kitout last applied on this machine. Used to tell safe updates
+//! (the file is as kitout left it) from conflicts (someone changed it).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -23,7 +23,7 @@ pub enum Entry {
     Content {
         sha256: String,
     },
-    /// Keys loadout last merged into a shared config file. `keys` maps the
+    /// Keys kitout last merged into a shared config file. `keys` maps the
     /// JSON-encoded key path to the sha256 of the value written; values
     /// (including secrets) are never stored.
     Merged {

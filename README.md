@@ -1,8 +1,8 @@
-# loadout
+# kitout
 
 Set up a machine the same way every time, from one git repo: dotfiles,
 packages, and AI coding agents. A desktop app and a CLI that edit and apply
-the same `loadout.yaml`. No telemetry.
+the same `kitout.yaml`. No telemetry.
 
 > **Status: early.** Files (symlinks, copies, templates, secrets, conflict
 > handling), packages (Homebrew formulae, casks and taps; Mac App Store;
@@ -13,16 +13,16 @@ the same `loadout.yaml`. No telemetry.
 
 ## How it works
 
-- Your repo holds `loadout.yaml`: **hosts** (machines) made of **profiles**
+- Your repo holds `kitout.yaml`: **hosts** (machines) made of **profiles**
   (layers like `base`, `darwin`, `work`), each listing files, packages and
   macOS settings to manage.
-- `loadout plan` shows exactly what would change, with diffs.
-- `loadout apply` makes it so. Files that changed on disk, or already
-  existed before loadout managed them, are **conflicts**: loadout shows the
+- `kitout plan` shows exactly what would change, with diffs.
+- `kitout apply` makes it so. Files that changed on disk, or already
+  existed before kitout managed them, are **conflicts**: kitout shows the
   diff and asks you to **overwrite** (the old file is backed up), **adopt**
   (copy it into the repo), or **skip**. It never overwrites silently.
 - Packages are declared, not bundled: `packages.brew` lists taps, formulae,
-  casks and Mac App Store ids, and `packages.mise` lists tools. loadout
+  casks and Mac App Store ids, and `packages.mise` lists tools. kitout
   compares them with `brew list` / `mas list` / `mise ls` and installs the
   difference. The mise config is generated; there is no `Brewfile`. Set
   `packages.prune: true` to also remove packages you no longer list.
@@ -87,10 +87,10 @@ item, not a failed apply.
 ## Install
 
 Download the app (`.dmg`, AppImage, `.deb`) or the CLI (`.tar.gz`) from
-[Releases](https://github.com/blesswinsamuel/loadout/releases).
+[Releases](https://github.com/blesswinsamuel/kitout/releases).
 
 The macOS app is not notarized yet. After moving it to Applications, run
-`xattr -dr com.apple.quarantine /Applications/Loadout.app` once.
+`xattr -dr com.apple.quarantine /Applications/Kitout.app` once.
 
 ## Web UI
 
@@ -111,22 +111,22 @@ URL works in a browser too — `bun tauri dev`, then open
 ## CLI
 
 ```sh
-loadout use ~/my-machines laptop   # point this machine at a repo and host
-loadout plan                       # what would change (--diff for all diffs)
-loadout apply                      # asks about each conflict, then confirms
-loadout apply --package brew       # only Homebrew packages (brew, mas or mise)
-loadout status                     # only what differs; exit code 2 if anything does
-loadout hosts                      # hosts in the repo
-loadout agents                     # harnesses, skills and pinned upstream skills
-loadout skills check               # check loadout.lock pins upstream (exit 2 if updates exist)
-loadout skills update [name...]    # copy pinned skills from upstream and move pins
+kitout use ~/my-machines laptop   # point this machine at a repo and host
+kitout plan                       # what would change (--diff for all diffs)
+kitout apply                      # asks about each conflict, then confirms
+kitout apply --package brew       # only Homebrew packages (brew, mas or mise)
+kitout status                     # only what differs; exit code 2 if anything does
+kitout hosts                      # hosts in the repo
+kitout agents                     # harnesses, skills and pinned upstream skills
+kitout skills check               # check kitout.lock pins upstream (exit 2 if updates exist)
+kitout skills update [name...]    # copy pinned skills from upstream and move pins
 ```
 
 Try the example without touching your real home directory:
 
 ```sh
 export HOME=$(mktemp -d) XDG_CONFIG_HOME= XDG_STATE_HOME=
-loadout --repo examples/basic --host laptop plan
+kitout --repo examples/basic --host laptop plan
 ```
 
 ## Development
@@ -136,11 +136,11 @@ Requirements: Rust (stable), [bun](https://bun.sh).
 ```sh
 (cd app && bun install && bun run build)   # the app crate embeds app/dist
 cargo test --workspace
-cargo run -p loadout-cli -- --help
+cargo run -p kitout-cli -- --help
 (cd app && bun tauri dev)                   # desktop app with hot reload
 ```
 
-Layout: `crates/core` (engine), `crates/cli` (`loadout` binary),
+Layout: `crates/core` (engine), `crates/cli` (`kitout` binary),
 `crates/web` (the UI over HTTP, for a browser), `app/` (SolidJS + Tailwind
 frontend) and `app/src-tauri` (desktop shell).
 See [AGENTS.md](AGENTS.md) for conventions.

@@ -1,7 +1,7 @@
 //! The files layer: plan and apply symlinks, copies and templates.
 //!
 //! Every target gets exactly one action. A target is a **conflict** when what
-//! is on disk is neither what loadout wants nor what loadout last left there.
+//! is on disk is neither what kitout wants nor what kitout last left there.
 //! Conflicts are never overwritten without an explicit resolution.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,7 +34,7 @@ pub enum Action {
     Ok,
     /// Target does not exist yet.
     Create,
-    /// Target is as loadout left it (or equivalent); safe to change.
+    /// Target is as kitout left it (or equivalent); safe to change.
     Update,
     /// Target was removed from the config and is unchanged; safe to delete.
     Remove,
@@ -146,7 +146,7 @@ enum Desired {
         bytes: Vec<u8>,
         private: bool,
     },
-    /// A shared config file with loadout's keys merged in. `keys` maps the
+    /// A shared config file with kitout's keys merged in. `keys` maps the
     /// JSON-encoded key path to the sha256 of the value written.
     Merge {
         bytes: Vec<u8>,
@@ -336,7 +336,7 @@ fn merge_plan(
                 if prev_keys.contains_key(&key) {
                     conflicts.push(format!("{name} changed since last apply"));
                 } else {
-                    conflicts.push(format!("{name} is already set and not managed by loadout"));
+                    conflicts.push(format!("{name} is already set and not managed by kitout"));
                 }
             }
         }
@@ -410,7 +410,7 @@ pub(crate) fn diff(old: &[u8], new: &[u8], target: &str) -> Option<String> {
             .context_radius(3)
             .header(
                 &format!("{target} (on disk)"),
-                &format!("{target} (loadout)"),
+                &format!("{target} (kitout)"),
             )
             .to_string(),
     )
@@ -511,7 +511,7 @@ fn compute(resolved: &Resolved, state: &State, ctx: &FilesContext) -> Result<Vec
             }
             _ if managed_unchanged => (
                 Action::Update,
-                Some("loadout-managed; mode or source changed".into()),
+                Some("kitout-managed; mode or source changed".into()),
             ),
             _ => (Action::Conflict, Some(conflict_reason(entry, &disk))),
         };
@@ -754,7 +754,7 @@ fn conflict_reason(entry: Option<&Entry>, disk: &Disk) -> String {
     match entry {
         Some(_) => format!("changed since last apply ({})", disk.describe()),
         None => format!(
-            "already exists and is not managed by loadout ({})",
+            "already exists and is not managed by kitout ({})",
             disk.describe()
         ),
     }
@@ -943,7 +943,7 @@ fn write(path: &Path, d: &Desired, f: Option<&ResolvedFile>) -> Result<()> {
         .ok_or_else(|| anyhow!("{} has no parent", path.display()))?;
     fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     let tmp = dir.join(format!(
-        ".{}.loadout-tmp",
+        ".{}.kitout-tmp",
         path.file_name().unwrap_or_default().to_string_lossy()
     ));
     let _ = fs::remove_file(&tmp);
@@ -1026,7 +1026,7 @@ mod tests {
             let state = tmp.path().join("state");
             fs::create_dir_all(&home).unwrap();
             fs::create_dir_all(&repo).unwrap();
-            fs::write(repo.join("loadout.yaml"), config).unwrap();
+            fs::write(repo.join("kitout.yaml"), config).unwrap();
             for (p, c) in sources {
                 let p = repo.join(p);
                 fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -1168,7 +1168,7 @@ mod tests {
             &[("a", "a"), ("b", "b")],
         );
         e.apply(&[]);
-        fs::write(e.repo.join("loadout.yaml"), cfg("      ~/.a: a\n")).unwrap();
+        fs::write(e.repo.join("kitout.yaml"), cfg("      ~/.a: a\n")).unwrap();
         assert_eq!(e.action(".b"), Action::Remove);
         e.apply(&[]);
         assert!(!e.home.join(".b").exists());
@@ -1236,7 +1236,7 @@ mod tests {
 
         // Excluding a skill removes it from every harness that had it.
         fs::write(
-            e.repo.join("loadout.yaml"),
+            e.repo.join("kitout.yaml"),
             skills_cfg("{ source: home/agents/skills, exclude: [beta] }"),
         )
         .unwrap();
@@ -1306,9 +1306,9 @@ mod tests {
         e.apply(&[(".config/mise/config.toml", Resolution::Overwrite)]);
         assert_eq!(e.action(".config/mise/config.toml"), Action::Ok);
 
-        // Dropping packages.mise removes the file loadout wrote.
+        // Dropping packages.mise removes the file kitout wrote.
         fs::write(
-            e.repo.join("loadout.yaml"),
+            e.repo.join("kitout.yaml"),
             "version: 1\nhosts: { h: { profiles: [p] } }\nprofiles: { p: {} }",
         )
         .unwrap();
@@ -1360,7 +1360,7 @@ mod tests {
 
         // Changing the provider updates only the managed keys.
         fs::write(
-            e.repo.join("loadout.yaml"),
+            e.repo.join("kitout.yaml"),
             provider_cfg(
                 "          api: anthropic\n          baseUrl: https://new.example.com\n",
                 HARNESS,
@@ -1477,7 +1477,7 @@ mod tests {
         // A missing secret blocks and leaves the file untouched.
         fs::remove_file(e.home.join(".env")).unwrap();
         fs::write(
-            e.repo.join("loadout.yaml"),
+            e.repo.join("kitout.yaml"),
             provider_cfg(
                 "          api: anthropic\n          baseUrl: https://api.example.com\n          apiKey: \"dotenv://~/.env#TOKEN\"\n",
                 "          providers:\n            p:\n              model: claude-x\n          default: p\n",
@@ -1498,7 +1498,7 @@ mod tests {
         e.apply(&[]);
         assert!(claude_settings_path(&e).exists());
         fs::write(
-            e.repo.join("loadout.yaml"),
+            e.repo.join("kitout.yaml"),
             "version: 1\nhosts: { h: { profiles: [p] } }\nprofiles: { p: {} }",
         )
         .unwrap();
@@ -1506,7 +1506,7 @@ mod tests {
         e.apply(&[]);
         assert!(!claude_settings_path(&e).exists());
 
-        // User file: only loadout's keys are pruned; the file stays.
+        // User file: only kitout's keys are pruned; the file stays.
         let e = Env::new(
             &provider_cfg(&format!("          api: anthropic\n{BASE_URL}"), HARNESS),
             &[],
@@ -1516,7 +1516,7 @@ mod tests {
         fs::write(&settings, "{\n  \"theme\": \"dark\"\n}\n").unwrap();
         e.apply(&[]);
         fs::write(
-            e.repo.join("loadout.yaml"),
+            e.repo.join("kitout.yaml"),
             "version: 1\nhosts: { h: { profiles: [p] } }\nprofiles: { p: {} }",
         )
         .unwrap();

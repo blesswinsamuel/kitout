@@ -1,6 +1,6 @@
 //! Machine-local settings: which repo and which host this machine is, and
 //! whether its UI is served to a browser. Stored in
-//! `$XDG_CONFIG_HOME/loadout/machine.yaml`, never in the repo.
+//! `$XDG_CONFIG_HOME/kitout/machine.yaml`, never in the repo.
 
 use std::path::{Path, PathBuf};
 

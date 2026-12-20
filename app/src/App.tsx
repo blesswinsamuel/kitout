@@ -192,7 +192,7 @@ export default function App() {
       </Match>
       <Match when={gate() === "error"}>
         <ErrorState
-          title="Could not reach loadout"
+          title="Could not reach kitout"
           message={gateError() ?? undefined}
           action={
             <Button variant="outline" onClick={() => void check()}>
@@ -204,7 +204,7 @@ export default function App() {
       <Match when={gate() === "checking"}>
         <div class="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
           <Loader2 class="size-5 animate-spin" />
-          <span class="text-xs">Starting loadout…</span>
+          <span class="text-xs">Starting kitout…</span>
         </div>
       </Match>
       <Match when={gate() === "ready"}>

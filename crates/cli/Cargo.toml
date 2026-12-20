@@ -1,17 +1,17 @@
 [package]
-name = "loadout-cli"
-description = "loadout command-line interface"
+name = "kitout-cli"
+description = "kitout command-line interface"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [[bin]]
-name = "loadout"
+name = "kitout"
 path = "src/main.rs"
 
 [dependencies]
-loadout-core.workspace = true
+kitout-core.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 clap = { version = "4", features = ["derive", "env"] }

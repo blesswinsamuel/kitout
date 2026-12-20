@@ -300,7 +300,7 @@ export function NixView() {
             when={s().installed}
             fallback={
               <EmptyState icon={<Snowflake />} title="Nix is not installed">
-                loadout does not install Nix. Its packages come from the repo's flake, applied
+                kitout does not install Nix. Its packages come from the repo's flake, applied
                 with nix-darwin.
               </EmptyState>
             }
@@ -311,7 +311,7 @@ export function NixView() {
                 <CardHeader class="border-b">
                   <CardTitle>System</CardTitle>
                   <CardDescription>
-                    Installed by {flavors[s().flavor]} from the repo's flake; loadout reads it, it
+                    Installed by {flavors[s().flavor]} from the repo's flake; kitout reads it, it
                     does not write it.
                   </CardDescription>
                   <CardAction class="flex flex-wrap justify-end gap-1.5">

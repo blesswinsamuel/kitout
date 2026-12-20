@@ -308,7 +308,7 @@ export function ChangesView(props: {
 
                   <Show when={i().action === "conflict" && i().resolvable}>
                     <div class="space-y-2 rounded-lg border p-3">
-                      <div class="text-xs font-medium">How should loadout handle this file?</div>
+                      <div class="text-xs font-medium">How should kitout handle this file?</div>
                       <Tabs
                         value={resolutionOf(i())}
                         onChange={(value) => {

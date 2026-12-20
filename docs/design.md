@@ -1,4 +1,4 @@
-# loadout design
+# kitout design
 
 Status: milestone 1 in progress. Implemented: config schema with hosts and
 profiles, templates, secret refs (env, dotenv, keychain, 1Password), the
@@ -18,7 +18,7 @@ config in your repo. No telemetry; your own keys.
 
 ## Principles
 
-1. **The repo is the source of truth.** `loadout.yaml` lives in your
+1. **The repo is the source of truth.** `kitout.yaml` lives in your
    dotfiles repo. The app and the CLI are editors and appliers of that file;
    they keep no database of their own. UI edits write back to the YAML
    (comments kept) and show up in `git diff`.
@@ -27,7 +27,7 @@ config in your repo. No telemetry; your own keys.
 3. **Edit native files by default.** Harnesses and programs read their own
    files. No wrapper, no daemon on the default path.
 4. **Own only what you wrote.** In shared files (`~/.claude.json`,
-   `~/.codex/config.toml`, `opencode.json`, mise config), loadout edits only
+   `~/.codex/config.toml`, `opencode.json`, mise config), kitout edits only
    the keys it manages, keeps comments and order, and records those keys in
    a state file so that it can remove them later.
 5. **Symlink when content passes through unchanged**, so edits are live
@@ -36,7 +36,7 @@ config in your repo. No telemetry; your own keys.
    models.dev snapshot, skill sources from git, package versions (via
    `mise.lock`). Same repo + same lock + same host id → same result.
 7. **Delegate, don't reimplement.** mise installs packages, `op`/`bw`/the OS
-   keychain hold secrets, git syncs the repo. loadout drives them.
+   keychain hold secrets, git syncs the repo. kitout drives them.
 8. **Proxy is optional.** Cost tracking and request logs come from an opt-in
    local proxy. Pass-through only, never translating API formats.
 
@@ -61,22 +61,22 @@ depend on config formats that change between versions.
 
 mise first: it is cross-platform and pins versions with a lock file. Its
 backends (aqua, GitHub releases, npm, cargo, go, pipx) cover most CLI tools.
-loadout writes the merged `~/.config/mise/config.toml` (respecting
+kitout writes the merged `~/.config/mise/config.toml` (respecting
 `XDG_CONFIG_HOME`) from `packages.mise` and runs `mise install`.
 
 Homebrew (`packages.brew`) and the Mac App Store (`packages.brew.mas`) cover
 what mise cannot: formulae, casks and App Store apps. Both are declared, not
-bundled — loadout runs `brew list` / `mas list` and compares, so there is no
+bundled — kitout runs `brew list` / `mas list` and compares, so there is no
 `Brewfile` to generate or keep in sync. `packages.prune: true` removes
 installed packages that the profiles do not list; the default is to leave
 them alone. Prune only touches what the user asked for: formulae are taken
 from `brew list --installed-on-request`, intersected with `brew leaves`, so
-dependencies another formula needs are never removed. Tools loadout runs
+dependencies another formula needs are never removed. Tools kitout runs
 itself (`mise`, `mas`, `dockutil`, `utiluti`, `op`, `git`) are never pruned.
 Mise tools are matched by name, so a tool the config renames (say
 `github:can1357/oh-my-pi` to `oh-my-pi`) plans as a remove and a create; apply
 runs mise prunes before installs so the rename leaves the tool in place.
-Nix stays outside loadout's file and package plan: packages come from the
+Nix stays outside kitout's file and package plan: packages come from the
 repo's flake and are applied with nix-darwin or NixOS, never declared here.
 The Nix page reports that state — version and flavor, the system generation
 and its closure size, the user profile's generations and packages, the
@@ -89,8 +89,8 @@ closure against the current one with `nix store diff-closures`, and shows
 the package changes, warnings and size/generation delta first. The switch
 itself (`sudo darwin-rebuild switch --flake <repo>#<host>` or `sudo
 nixos-rebuild switch --flake <repo>#<host>`) only runs while the repo is unchanged since
-the preview; the flake output name defaults to the loadout host and can be
-overridden with `nix.host` on the host in `loadout.yaml`.
+the preview; the flake output name defaults to the kitout host and can be
+overridden with `nix.host` on the host in `kitout.yaml`.
 
 Each backend also owns its own housekeeping and updates, run on demand rather
 than planned: `brew update`, `brew upgrade`, `brew doctor`,
@@ -116,7 +116,7 @@ replay canned output instead of touching the machine.
 ### Agents
 
 `profiles.*.agents` covers skills and provider configuration, editable in the
-app's AI agents page (which writes back to `loadout.yaml`).
+app's AI agents page (which writes back to `kitout.yaml`).
 
 **Harnesses.** A built-in registry knows the skills directory and provider
 config of the common harnesses (Claude Code, Codex, OpenCode, Pi, Hermes,
@@ -124,7 +124,7 @@ OpenClaw, Antigravity, Gemini CLI, Cursor, VS Code/Copilot, Zed, Cline, Qwen
 Code, Windsurf), and any other harness can be added with an explicit
 `skillsDir`. With `agents.skills`, each selected skill directory in the repo
 is symlinked into every enabled harness's directory. Entries already in a
-harness directory that loadout did not create are shown as unmanaged and
+harness directory that kitout did not create are shown as unmanaged and
 left alone; an entry where the repo wants a skill is a conflict.
 
 **Providers.** `agents.providers` defines named endpoints (`api`, `baseUrl`,
@@ -137,7 +137,7 @@ written and nothing is selected at the top level). Multi-provider harnesses
 are Codex (one `profiles.<id>` per provider), OpenCode, Pi and OpenClaw;
 Claude Code and Hermes support a single provider and validation rejects
 more than one. The pickers are backed by the models.dev catalog
-(`loadout models` on the
+(`kitout models` on the
 CLI): adding a models.dev provider fills its API, base URL and default
 `dotenv://~/.env#NAME` key reference, and the model field lists that provider's models
 (typing a custom model or endpoint still works). The repo stays the source of
@@ -157,13 +157,13 @@ config:
 | openclaw    | `~/.openclaw/openclaw.json`        | JSONC  |
 
 These files are shared with the user, so they are merged by key, not written
-whole: loadout parses the file, edits only its own keys (keeping comments,
+whole: kitout parses the file, edits only its own keys (keeping comments,
 ordering and unrelated keys), and records a hash per managed key path in the
-state file — never the values. A key already set on disk that loadout does not
+state file — never the values. A key already set on disk that kitout does not
 manage is a conflict, as is a managed key the user edited after apply;
 overwrite backs up the file and re-merges. Removing a harness's provider or
-key prunes the managed keys; a file loadout created is deleted once nothing
-loadout-managed remains there.
+key prunes the managed keys; a file kitout created is deleted once nothing
+kitout-managed remains there.
 
 `apiKey` must be a secret ref (`dotenv://`, `keychain://`,
 `op://`) — literal keys are rejected at validation. Values resolve at plan
@@ -173,12 +173,12 @@ rotated secret still compares correctly without storing it.
 
 ## New machine
 
-A fresh machine has none of the things loadout normally relies on: no git
+A fresh machine has none of the things kitout normally relies on: no git
 (macOS without Command Line Tools), no repo, no `op`, no SSH key. Setup is
 an ordered flow; every step is idempotent, so the flow can be re-run after
 any failure and continues where it stopped.
 
-1. **Install loadout.** Signed `.dmg` / AppImage for the app, or a one-line
+1. **Install kitout.** Signed `.dmg` / AppImage for the app, or a one-line
    install script for the CLI.
 2. **Prerequisites.** Check and offer to install: Xcode Command Line Tools
    (git), mise.
@@ -186,7 +186,7 @@ any failure and continues where it stopped.
    authenticate, because the repo (and so the config) is not available yet:
    - GitHub device-flow login (token kept in the OS keychain), or
    - an SSH key from 1Password / Bitwarden (sign in to the secret CLI
-     first; loadout installs it with mise if needed), or
+     first; kitout installs it with mise if needed), or
    - generate a new SSH key and show the public key to add to the forge.
    Public repos clone over HTTPS with no auth.
 4. **Pick the host.** Choose an existing host from the repo or create a new
@@ -199,20 +199,20 @@ any failure and continues where it stopped.
 7. **Files, then agents.** Pre-existing files (the default `.zshrc`, a
    harness's first-run config) are conflicts: shown as diffs, backed up if
    overwritten.
-8. **Steps.** User-defined commands for what loadout does not manage
+8. **Steps.** User-defined commands for what kitout does not manage
    (install Nix, `darwin-rebuild switch`, `brew bundle`). Each has a check
    command (`unless:`) so it runs only when needed, and a place in the order
    (`after: packages`).
 9. **Summary.** What was applied, what is blocked and why, what to do next.
 
 The desktop app shows this as a first-run wizard; the CLI runs the same
-flow as `loadout init --from <repo>`.
+flow as `kitout init --from <repo>`.
 
 ## Conflicts
 
-A **conflict** is a target whose on-disk content differs from what loadout
-last applied (or that loadout has never managed but already exists) *and*
-differs from what loadout now wants to write. loadout never overwrites a
+A **conflict** is a target whose on-disk content differs from what kitout
+last applied (or that kitout has never managed but already exists) *and*
+differs from what kitout now wants to write. kitout never overwrites a
 conflict silently.
 
 - `plan` marks conflicts and shows a three-way view: last applied, on disk,
@@ -279,15 +279,15 @@ Config holds refs only. A ref's scheme picks the backend:
 - Resolved values stay in memory for one apply. An optional cache in the
   OS keychain avoids repeated 1Password / Bitwarden unlocks.
 - Where a harness can fetch keys itself (Claude Code `apiKeyHelper`, Codex
-  `env_key`, OpenCode `{env:...}`), loadout wires that up instead of writing
+  `env_key`, OpenCode `{env:...}`), kitout wires that up instead of writing
   the key. Otherwise it writes the key with mode 0600 and `plan` warns.
 
 ## Repo layout
 
 ```text
 my-machines/
-  loadout.yaml          # hosts, profiles, files, packages, agents
-  loadout.lock          # pinned: models.dev snapshot hash, skill commits, ...
+  kitout.yaml          # hosts, profiles, files, packages, agents
+  kitout.lock          # pinned: models.dev snapshot hash, skill commits, ...
   mise.lock             # managed by mise
   files/                # dotfile sources (zsh/, git/, nvim/, ...)
   agents/
@@ -298,10 +298,10 @@ my-machines/
 
 Machine-local state never goes in the repo:
 
-- `$XDG_CONFIG_HOME/loadout/machine.yaml`: `repo` (path) and `host`.
-- `$XDG_STATE_HOME/loadout/state.json`: what was last applied (link targets
+- `$XDG_CONFIG_HOME/kitout/machine.yaml`: `repo` (path) and `host`.
+- `$XDG_STATE_HOME/kitout/state.json`: what was last applied (link targets
   and content hashes), used to tell safe updates from conflicts.
-- `$XDG_STATE_HOME/loadout/backups/<timestamp>/`: files moved aside by
+- `$XDG_STATE_HOME/kitout/backups/<timestamp>/`: files moved aside by
   *overwrite*.
 
 ## Config sketch
@@ -310,7 +310,7 @@ Implemented today: `version`, `hosts` (and `hosts.*.nix.host`), `profiles.*.vars
 `profiles.*.files`, `profiles.*.packages` (brew and mise),
 `profiles.*.macos` (dock, default apps) and `profiles.*.agents` (harnesses,
 skills and providers). `models`, `mcp` and `telemetry` are still the target
-shape. See [examples/basic](../examples/basic/loadout.yaml).
+shape. See [examples/basic](../examples/basic/kitout.yaml).
 
 ```yaml
 version: 1
@@ -344,7 +344,7 @@ profiles:
         anthropic:
           api: anthropic                       # anthropic | openai | openai-responses | google
           baseUrl: https://api.anthropic.com
-          apiKey: keychain://loadout/anthropic # a secret ref, never a literal key
+          apiKey: keychain://kitout/anthropic # a secret ref, never a literal key
         openrouter:
           name: OpenRouter
           api: openai
@@ -398,7 +398,7 @@ Every layer is made of backends with the same small interface:
 Updating changes the repo, not the machine. Other machines then see the bump
 as *pending* and apply it when the user says so.
 
-Some backends are **monitor-only**: loadout does not own the thing, but
+Some backends are **monitor-only**: kitout does not own the thing, but
 reports on it and can bump its pin.
 
 | Backend        | status                      | outdated / update                       | apply                    |
@@ -414,7 +414,7 @@ reports on it and can bump its pin.
 Each backend surfaces what is outdated in its own page: the Packages page
 shows newer versions for brew and mise items and runs their upgrades with the
 other maintenance actions, and the Nix page refreshes flake inputs. Lock
-bumps for the agents layer belong with that layer (`loadout lock update`).
+bumps for the agents layer belong with that layer (`kitout lock update`).
 
 ## Repo sync
 
@@ -424,8 +424,8 @@ The repo should always be current on every machine, without surprises.
 | ------ | -------------------------------------------------------------------- |
 | fetch  | Automatic, every few minutes and on app focus.                       |
 | pull   | Automatic, fast-forward only, only when the work tree is clean.      |
-| commit | Automatic for changes loadout makes (UI edits, `adopt`, lock updates), one commit per action, only the paths loadout touched. Your own uncommitted edits are never included. |
-| push   | Automatic after a loadout commit.                                    |
+| commit | Automatic for changes kitout makes (UI edits, `adopt`, lock updates), one commit per action, only the paths kitout touched. Your own uncommitted edits are never included. |
+| push   | Automatic after a kitout commit.                                    |
 | apply  | Never automatic. New commits from upstream → notification: "3 changes from work-laptop", with the plan diff and an Apply button. |
 
 Guards:
@@ -433,7 +433,7 @@ Guards:
 - Before any commit, scan the staged diff for secrets (key patterns,
   high-entropy strings). `adopt` is the main risk: harness files can hold
   plaintext keys, which must become secret refs before they reach git.
-- Diverged history, merge conflicts, or a dirty tree in a file loadout wants
+- Diverged history, merge conflicts, or a dirty tree in a file kitout wants
   to change → stop syncing and show it in the app. No auto-merge, no
   force-push.
 - Per-machine setting: `sync: { fetch: auto, push: auto | ask | off }`.
@@ -450,11 +450,11 @@ Two kinds of difference, shown separately:
 Manage other machines (servers, a second laptop, cloud dev boxes) over SSH
 from the app or CLI.
 
-- **Same binary on the remote.** loadout installs its static Linux/macOS CLI
-  on the remote (`~/.local/bin/loadout`) and runs it there. No agentless
+- **Same binary on the remote.** kitout installs its static Linux/macOS CLI
+  on the remote (`~/.local/bin/kitout`) and runs it there. No agentless
   file pushing: plan and apply always run where the files live, with the
   same engine and the same conflict rules.
-- **Transport.** `ssh host loadout rpc --stdio`: JSON messages over the SSH
+- **Transport.** `ssh host kitout rpc --stdio`: JSON messages over the SSH
   session. Uses the user's `~/.ssh/config`, agent and keys; no daemon, no
   open ports.
 - **Repo.** The remote has its own clone and syncs through git like any
@@ -500,8 +500,8 @@ The app runs in the tray and can notify on drift. It never auto-applies.
 - Desktop is now a first-class target. Tauri 2 is stable, with tray,
   updater, signing and small binaries. Wails v3 (the Go option) is not
   clearly stable yet.
-- One backend language for the core, the CLI and the app: a `loadout-core`
-  crate, a `loadout` CLI binary, and the Tauri app calling the core
+- One backend language for the core, the CLI and the app: a `kitout-core`
+  crate, a `kitout` CLI binary, and the Tauri app calling the core
   directly.
 - `toml_edit` keeps comments in TOML (Codex, mise); `keyring` covers
   macOS Keychain and Linux Secret Service.
@@ -511,9 +511,9 @@ The app runs in the tray and can notify on drift. It never auto-applies.
 
 ## Model data
 
-1. models.dev `api.json`, cached in `$XDG_STATE_HOME/loadout/models-dev.json`;
-   `loadout models refresh` and the Agents page's Update catalog button fetch
-   a new snapshot. The snapshot hash will go in `loadout.lock`, so every
+1. models.dev `api.json`, cached in `$XDG_STATE_HOME/kitout/models-dev.json`;
+   `kitout models refresh` and the Agents page's Update catalog button fetch
+   a new snapshot. The snapshot hash will go in `kitout.lock`, so every
    machine renders the same model lists until you update it.
 2. Provider `/models` with your key: keep only models your key can use.
 3. Your overrides, last.
@@ -543,7 +543,7 @@ Known traps:
 
 Adapters set each harness's opt-outs (e.g.
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, OpenCode `share: disabled`).
-`loadout doctor` reports which are set and which are unknown. loadout itself
+`kitout doctor` reports which are set and which are unknown. kitout itself
 sends nothing; update checks are opt-in.
 
 ## Releases
@@ -569,22 +569,22 @@ Implemented: `use`, `hosts`, `plan`, `status`, `apply`, `agents`, `models`
 plan, switch), `maintain`. Planned:
 
 ```text
-loadout init [--from <repo>]   clone/point at the repo, set host id
-loadout plan [layer] [--harness x]
-loadout apply [layer] [--harness x]
-loadout status                 drift since last apply
-loadout nix                    nix status: version, generations, packages, flake inputs
-loadout nix gc                 nix store gc
-loadout nix wipe-generations   delete every user profile generation but the current one
-loadout nix update             refresh the repo's flake.lock (`nix flake update`)
-loadout nix plan               build the flake's system and show the closure diff
-loadout nix switch [--yes]     switch to it (previews first; refuses if the repo changed)
-loadout maintain <action>      brew-update, brew-upgrade, brew-doctor, brew-cleanup, mise-update, mise-prune, mise-cache-clear, mas-upgrade
-loadout adopt <path|harness>   pull existing on-disk config into the repo
-loadout lock update [models|skills|packages]
-loadout secret [get|set|check]
-loadout doctor
-loadout proxy                  (optional)
+kitout init [--from <repo>]   clone/point at the repo, set host id
+kitout plan [layer] [--harness x]
+kitout apply [layer] [--harness x]
+kitout status                 drift since last apply
+kitout nix                    nix status: version, generations, packages, flake inputs
+kitout nix gc                 nix store gc
+kitout nix wipe-generations   delete every user profile generation but the current one
+kitout nix update             refresh the repo's flake.lock (`nix flake update`)
+kitout nix plan               build the flake's system and show the closure diff
+kitout nix switch [--yes]     switch to it (previews first; refuses if the repo changed)
+kitout maintain <action>      brew-update, brew-upgrade, brew-doctor, brew-cleanup, mise-update, mise-prune, mise-cache-clear, mas-upgrade
+kitout adopt <path|harness>   pull existing on-disk config into the repo
+kitout lock update [models|skills|packages]
+kitout secret [get|set|check]
+kitout doctor
+kitout proxy                  (optional)
 ```
 
 ## Milestones
@@ -607,6 +607,6 @@ loadout proxy                  (optional)
 
 - Roles: which slots each harness has, and fallbacks when a role is unset.
 - Commands: frontmatter differs per harness; what common subset?
-- Text "managed blocks" (a marked section loadout owns inside a file it
+- Text "managed blocks" (a marked section kitout owns inside a file it
   does not otherwise own): deferred. v1 has link, copy, template, and
   structured merge of JSON/TOML/YAML keys (needed for agents anyway).

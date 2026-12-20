@@ -12,7 +12,7 @@ use serde::Serialize;
 pub enum ApplyEvent {
     /// A stage of the apply starts, and how many steps it will take.
     Stage { label: String, total: usize },
-    /// A step starts. `text` is the command line, or what loadout itself is
+    /// A step starts. `text` is the command line, or what kitout itself is
     /// doing when `command` is false.
     Step {
         index: usize,

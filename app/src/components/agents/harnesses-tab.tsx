@@ -189,7 +189,7 @@ export function HarnessesTab() {
                       <section class="space-y-2">
                         <h3 class="text-[13px] font-semibold">Providers</h3>
                         <div class="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-                          Skills only — loadout does not write provider config for this harness.
+                          Skills only — kitout does not write provider config for this harness.
                         </div>
                       </section>
                     }
@@ -346,7 +346,7 @@ export function HarnessesTab() {
                           </div>
                         </div>
                         <div class="text-[11px] text-muted-foreground">
-                          Managed entries are linked by loadout; unmanaged entries are left alone;
+                          Managed entries are linked by kitout; unmanaged entries are left alone;
                           conflicts ask before replacing when you apply in Changes.
                         </div>
                       </section>

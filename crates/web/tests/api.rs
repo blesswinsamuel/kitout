@@ -7,11 +7,11 @@ use std::net::TcpStream;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
-use loadout_web::{Config, Server};
+use kitout_web::{Config, Server};
 
 fn send(server: &Server, path: &str, body: Option<&str>) -> String {
     let mut stream = TcpStream::connect(("127.0.0.1", server.port())).unwrap();
-    let mut text = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Loadout-UI: 1\r\n");
+    let mut text = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Kitout-UI: 1\r\n");
     text.push_str("Connection: close\r\nContent-Type: application/json\r\n");
     if let Some(body) = body {
         text.push_str(&format!("Content-Length: {}\r\n", body.len()));
@@ -52,7 +52,7 @@ struct Home {
 }
 
 impl Home {
-    /// Points every loadout path at a temporary directory.
+    /// Points every kitout path at a temporary directory.
     fn new() -> Home {
         let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
@@ -60,8 +60,8 @@ impl Home {
             std::env::set_var("HOME", dir.path());
             std::env::set_var("XDG_CONFIG_HOME", dir.path().join("config"));
             std::env::set_var("XDG_STATE_HOME", dir.path().join("state"));
-            std::env::set_var("LOADOUT_REPO", example_repo());
-            std::env::set_var("LOADOUT_HOST", "laptop");
+            std::env::set_var("KITOUT_REPO", example_repo());
+            std::env::set_var("KITOUT_HOST", "laptop");
         }
         Home { dir, _env: guard }
     }
@@ -73,7 +73,7 @@ fn the_api_plans_and_applies_the_example_repo() {
     let server = Server::start(Config {
         port: 0,
         password: None,
-        state_dir: home.dir.path().join("state/loadout"),
+        state_dir: home.dir.path().join("state/kitout"),
     })
     .unwrap();
 
@@ -119,7 +119,7 @@ fn the_api_plans_and_applies_the_example_repo() {
 #[test]
 fn the_models_call_serves_the_cached_catalog() {
     let home = Home::new();
-    let state_dir = home.dir.path().join("state/loadout");
+    let state_dir = home.dir.path().join("state/kitout");
     std::fs::create_dir_all(&state_dir).unwrap();
     std::fs::write(
         state_dir.join("models-dev.json"),

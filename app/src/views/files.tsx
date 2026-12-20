@@ -18,7 +18,7 @@ export function FilesView(props: { plan: Plan | undefined }) {
         when={items().length > 0}
         fallback={
           <EmptyState icon={<FileText />} title="No managed files yet">
-            Add files to <span class="font-mono">loadout.yaml</span> to see them here.
+            Add files to <span class="font-mono">kitout.yaml</span> to see them here.
           </EmptyState>
         }
       >

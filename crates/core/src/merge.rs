@@ -1,7 +1,7 @@
 //! Format-preserving edits to user config files (JSONC, TOML, YAML).
 //!
 //! Provider configs share files with the user (settings.json, config.toml,
-//! config.yaml, …). Loadout only owns the keys it writes: the desired state
+//! config.yaml, …). Kitout only owns the keys it writes: the desired state
 //! is a list of key paths and values, applied as edits so comments, ordering
 //! and unrelated keys stay as they were.
 
@@ -22,7 +22,7 @@ pub enum MergeFormat {
     Yaml,
 }
 
-/// One key loadout wants set. `Secret` is resolved at plan time; its value is
+/// One key kitout wants set. `Secret` is resolved at plan time; its value is
 /// never written to the repo or state.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MergeValue {

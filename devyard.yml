@@ -1,7 +1,7 @@
 # Local development for the desktop app.
 #
 # `bun tauri dev` starts Vite on :1420 and opens the app window; the proxy
-# serves it at loadout.localhost. The same URL works in a browser: Vite
+# serves it at kitout.localhost. The same URL works in a browser: Vite
 # proxies /api to the app's web UI server, which must be turned on in
 # Settings → Web UI (port 1421).
 #
@@ -12,7 +12,7 @@
 #   devyard logs -f
 #   devyard stop
 
-name: loadout
+name: kitout
 primary: app
 
 services:

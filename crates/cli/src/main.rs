@@ -5,30 +5,30 @@ use std::process::ExitCode;
 
 use anyhow::{Result, anyhow, bail};
 use clap::{Parser, Subcommand};
-use loadout_core::config::Mode;
-use loadout_core::macos::MacosKind;
-use loadout_core::maintenance::{Maintenance, MaintenanceOutcome};
-use loadout_core::models::{self, Catalog, CatalogModel, CatalogProvider};
-use loadout_core::nix::{ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
-use loadout_core::packages::{PackageBackend, PackageKind};
-use loadout_core::skills::{SkillCheckState, SkillUpdateState};
-use loadout_core::{
+use kitout_core::config::Mode;
+use kitout_core::macos::MacosKind;
+use kitout_core::maintenance::{Maintenance, MaintenanceOutcome};
+use kitout_core::models::{self, Catalog, CatalogModel, CatalogProvider};
+use kitout_core::nix::{ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
+use kitout_core::packages::{PackageBackend, PackageKind};
+use kitout_core::skills::{SkillCheckState, SkillUpdateState};
+use kitout_core::{
     Action, ApplyEvent, ApplyReport, Config, Context, Engine, Machine, Outcome, Plan, PlanItem,
     Resolution, paths, repo,
 };
 
 #[derive(Parser)]
 #[command(
-    name = "loadout",
+    name = "kitout",
     version,
     about = "Set up a machine from one repo: dotfiles, packages and AI agents"
 )]
 struct Cli {
-    /// Repo containing loadout.yaml (default: machine.yaml, then LOADOUT_REPO)
-    #[arg(long, global = true, env = "LOADOUT_REPO")]
+    /// Repo containing kitout.yaml (default: machine.yaml, then KITOUT_REPO)
+    #[arg(long, global = true, env = "KITOUT_REPO")]
     repo: Option<PathBuf>,
-    /// Host to apply (default: machine.yaml, then LOADOUT_HOST)
-    #[arg(long, global = true, env = "LOADOUT_HOST")]
+    /// Host to apply (default: machine.yaml, then KITOUT_HOST)
+    #[arg(long, global = true, env = "KITOUT_HOST")]
     host: Option<String>,
     /// Output JSON instead of text
     #[arg(long, global = true)]
@@ -61,7 +61,7 @@ enum Command {
     Status,
     /// Show the agent harnesses and skills configured for this host
     Agents,
-    /// Check or update skills pinned in loadout.lock
+    /// Check or update skills pinned in kitout.lock
     Skills {
         #[command(subcommand)]
         action: SkillsCommand,
@@ -75,14 +75,14 @@ enum Command {
     Hosts,
     /// Set this machine's repo and host (stored in machine.yaml)
     Use {
-        /// Path to the repo containing loadout.yaml (`~` is expanded)
+        /// Path to the repo containing kitout.yaml (`~` is expanded)
         #[arg(value_name = "REPO")]
         path: String,
         /// Host name from the repo
         #[arg(value_name = "HOST")]
         name: Option<String>,
     },
-    /// Clone a repo that contains loadout.yaml
+    /// Clone a repo that contains kitout.yaml
     Clone {
         /// Git URL to clone
         #[arg(value_name = "URL")]
@@ -110,7 +110,7 @@ enum SkillsCommand {
     Check,
     /// Copy selected pinned skills from upstream and move their pins
     Update {
-        /// Skill names from loadout.lock; default is every pinned skill
+        /// Skill names from kitout.lock; default is every pinned skill
         #[arg(value_name = "NAME")]
         names: Vec<String>,
         /// Replace skills even when they have uncommitted changes
@@ -245,7 +245,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("Cloned into {}", repo.display());
             println!(
                 "{}",
-                paint("2", &format!("Next: loadout use {} <host>", repo.display()))
+                paint("2", &format!("Next: kitout use {} <host>", repo.display()))
             );
             Ok(ExitCode::SUCCESS)
         }
@@ -353,7 +353,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Models { action } => {
             let state_dir = paths::state_dir()?;
             let fetch =
-                |refresh: bool| models::load(&state_dir, &loadout_core::runner::Command, refresh);
+                |refresh: bool| models::load(&state_dir, &kitout_core::runner::Command, refresh);
             match action {
                 Some(ModelsCommand::Refresh) => {
                     let catalog = fetch(true)?;
@@ -608,9 +608,9 @@ fn short_commit(commit: &str) -> &str {
     &commit[..commit.len().min(7)]
 }
 
-fn print_skill_statuses(statuses: &[loadout_core::skills::SkillUpdateStatus]) {
+fn print_skill_statuses(statuses: &[kitout_core::skills::SkillUpdateStatus]) {
     if statuses.is_empty() {
-        println!("No pinned skills in loadout.lock.");
+        println!("No pinned skills in kitout.lock.");
         return;
     }
     for status in statuses {
@@ -640,7 +640,7 @@ fn print_skill_statuses(statuses: &[loadout_core::skills::SkillUpdateStatus]) {
     }
 }
 
-fn print_skill_report(report: &loadout_core::skills::SkillUpdateReport) {
+fn print_skill_report(report: &kitout_core::skills::SkillUpdateReport) {
     for outcome in &report.outcomes {
         match outcome.state {
             SkillUpdateState::Updated => {
@@ -664,7 +664,7 @@ fn print_skill_report(report: &loadout_core::skills::SkillUpdateReport) {
     }
 }
 
-fn print_agents(info: &loadout_core::agents::AgentsInfo) {
+fn print_agents(info: &kitout_core::agents::AgentsInfo) {
     println!("host: {}", info.host);
     if info.active_harnesses.is_empty() {
         println!("harnesses: none");
@@ -683,9 +683,9 @@ fn print_agents(info: &loadout_core::agents::AgentsInfo) {
             }
             for entry in &harness.entries {
                 let state = match entry.state {
-                    loadout_core::agents::HarnessEntryState::Managed => "managed",
-                    loadout_core::agents::HarnessEntryState::Conflict => "conflict",
-                    loadout_core::agents::HarnessEntryState::Unmanaged => "unmanaged",
+                    kitout_core::agents::HarnessEntryState::Managed => "managed",
+                    kitout_core::agents::HarnessEntryState::Conflict => "conflict",
+                    kitout_core::agents::HarnessEntryState::Unmanaged => "unmanaged",
                 };
                 println!("    {state:<9} {:<30} {}", entry.name, entry.kind);
             }

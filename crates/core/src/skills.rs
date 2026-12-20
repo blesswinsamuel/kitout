@@ -1,7 +1,7 @@
-//! Skills pinned to upstream git repositories in `loadout.lock`.
+//! Skills pinned to upstream git repositories in `kitout.lock`.
 //!
 //! Local skill directories live in the repo's skills source. Entries in
-//! `loadout.lock` name an upstream GitHub repository, branch and subpath,
+//! `kitout.lock` name an upstream GitHub repository, branch and subpath,
 //! and pin the commit those files were copied from. Checking asks git for
 //! the branch head; updating copies the skill from upstream and moves the
 //! pin. Local skills without a lock entry are left alone.
@@ -15,11 +15,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::runner::Executor;
 
-pub const LOCK_FILE: &str = "loadout.lock";
+pub const LOCK_FILE: &str = "kitout.lock";
 
 const GIT_ENV: &[(&str, &str)] = &[("GIT_TERMINAL_PROMPT", "0")];
 
-/// What `loadout.lock` holds: the version and each pinned skill.
+/// What `kitout.lock` holds: the version and each pinned skill.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkillsLock {
@@ -116,7 +116,7 @@ pub struct SkillUpdateReport {
     pub outcomes: Vec<SkillUpdateOutcome>,
 }
 
-/// Reads and validates `loadout.lock`. Returns `None` when the repo has no
+/// Reads and validates `kitout.lock`. Returns `None` when the repo has no
 /// lock file.
 pub fn load_lock(repo: &Path) -> Result<Option<SkillsLock>> {
     let path = repo.join(LOCK_FILE);
@@ -133,7 +133,7 @@ pub fn load_lock(repo: &Path) -> Result<Option<SkillsLock>> {
 
 fn save_lock(repo: &Path, lock: &SkillsLock) -> Result<()> {
     let path = repo.join(LOCK_FILE);
-    let mut text = serde_json::to_string_pretty(lock).context("skills: encode loadout.lock")?;
+    let mut text = serde_json::to_string_pretty(lock).context("skills: encode kitout.lock")?;
     text.push('\n');
     let tmp = repo.join(format!("{LOCK_FILE}.tmp"));
     fs::write(&tmp, text).with_context(|| format!("skills: write {}", tmp.display()))?;
@@ -353,7 +353,7 @@ pub fn check(repo: &Path, exec: &dyn Executor) -> Result<Vec<SkillUpdateStatus>>
 }
 
 /// Copies selected pinned skills from upstream into the repo's skills
-/// source and moves their pins in `loadout.lock`. Refuses to replace a skill
+/// source and moves their pins in `kitout.lock`. Refuses to replace a skill
 /// directory with uncommitted changes unless `force` is set.
 pub fn update(
     repo: &Path,
@@ -703,12 +703,12 @@ mod tests {
         assert!(load_lock(tmp.path()).unwrap().is_none());
         let err = check(tmp.path(), &fake).unwrap_err();
         assert!(
-            err.to_string().contains("loadout.lock does not exist"),
+            err.to_string().contains("kitout.lock does not exist"),
             "{err}"
         );
         let err = update(tmp.path(), "skills", &fake, &[], false).unwrap_err();
         assert!(
-            err.to_string().contains("loadout.lock does not exist"),
+            err.to_string().contains("kitout.lock does not exist"),
             "{err}"
         );
     }
@@ -1060,7 +1060,7 @@ mod tests {
 
         let exec = GitSim::new(&fixture, NEW);
         let err = update(&repo, "skills", &exec, &["nope".to_string()], false).unwrap_err();
-        assert!(err.to_string().contains("not in loadout.lock"), "{err}");
+        assert!(err.to_string().contains("not in kitout.lock"), "{err}");
 
         let report = update(&repo, "skills", &exec, &[], false).unwrap();
         assert_eq!(report.outcomes[0].state, SkillUpdateState::Error);

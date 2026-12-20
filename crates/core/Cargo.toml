@@ -1,6 +1,6 @@
 [package]
-name = "loadout-core"
-description = "Engine for loadout: config, profiles, secrets, plan and apply"
+name = "kitout-core"
+description = "Engine for kitout: config, profiles, secrets, plan and apply"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

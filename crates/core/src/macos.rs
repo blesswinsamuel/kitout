@@ -155,7 +155,7 @@ fn decode_file_url(url: &str) -> String {
     }
 }
 
-/// The sections loadout declares. `recent-apps` is macOS history the config
+/// The sections kitout declares. `recent-apps` is macOS history the config
 /// has no way to express, so comparing it would never converge.
 fn managed_section(section: &str) -> bool {
     matches!(section, "apps" | "others")
@@ -331,7 +331,7 @@ fn basename(path: &str) -> String {
         .unwrap_or_else(|| path.to_string())
 }
 
-/// One line for the apply log: the command, or what loadout itself is doing.
+/// One line for the apply log: the command, or what kitout itself is doing.
 fn describe(it: &MacosItem, macos: &Macos, home: &Path) -> (String, bool) {
     match it.kind {
         MacosKind::DefaultApp => {
@@ -489,7 +489,7 @@ pub fn apply(
 
 fn dock_replace(dock: &Dock, ctx: &SystemContext) -> Result<()> {
     // `dockutil --remove all` also empties `recent-apps`, which the config
-    // cannot declare. Reset only the sections loadout owns.
+    // cannot declare. Reset only the sections kitout owns.
     for section in ["persistent-apps", "persistent-others"] {
         ctx.exec.run(
             "defaults",

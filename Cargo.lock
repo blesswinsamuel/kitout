@@ -1926,6 +1926,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "kitout-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "kitout-core",
+ "kitout-web",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+]
+
+[[package]]
+name = "kitout-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "kitout-core",
+ "serde_json",
+]
+
+[[package]]
+name = "kitout-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hostname",
+ "jsonc-parser",
+ "minijinja",
+ "pbkdf2",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.10.9",
+ "similar",
+ "tempfile",
+ "toml_edit",
+ "yaml-edit",
+]
+
+[[package]]
+name = "kitout-web"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "kitout-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tiny_http",
+]
+
+[[package]]
 name = "libappindicator"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1996,61 +2051,6 @@ name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
-
-[[package]]
-name = "loadout-app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "loadout-core",
- "loadout-web",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
-]
-
-[[package]]
-name = "loadout-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "loadout-core",
- "serde_json",
-]
-
-[[package]]
-name = "loadout-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "hostname",
- "jsonc-parser",
- "minijinja",
- "pbkdf2",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "sha2 0.10.9",
- "similar",
- "tempfile",
- "toml_edit",
- "yaml-edit",
-]
-
-[[package]]
-name = "loadout-web"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "loadout-core",
- "serde",
- "serde_json",
- "tempfile",
- "tiny_http",
-]
 
 [[package]]
 name = "lock_api"

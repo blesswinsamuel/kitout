@@ -295,7 +295,7 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     const entry = catalogById().get(id);
     if (entry && (!entry.api || !entry.baseUrl)) {
       setError(
-        `models.dev lists ${id} with an SDK loadout cannot configure. Pick another provider or use a custom id.`,
+        `models.dev lists ${id} with an SDK kitout cannot configure. Pick another provider or use a custom id.`,
       );
       return;
     }
@@ -395,7 +395,7 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
       await api.saveAgents(current.profile, cleanedDraft());
       await refetch();
       await onSaved();
-      setNotice("Saved to loadout.yaml. Review and apply the changes in Changes.");
+      setNotice("Saved to kitout.yaml. Review and apply the changes in Changes.");
     } catch (e) {
       setError(errorMessage(e));
     } finally {

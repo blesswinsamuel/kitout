@@ -1,11 +1,11 @@
 //! Packages: Homebrew (taps, formulae, casks, mas) and mise tools.
 //!
-//! There is no loadout-owned state here: the plan is the desired config
+//! There is no kitout-owned state here: the plan is the desired config
 //! compared against the live system (`brew list`, `mise ls`, `mas list`).
 //!
 //! Prune only considers what the user asked for: `brew list
 //! --installed-on-request` minus anything another formula still depends on
-//! (`brew leaves`), so dependencies and loadout's own tools are never
+//! (`brew leaves`), so dependencies and kitout's own tools are never
 //! removed.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -279,7 +279,7 @@ fn brew_actual(ctx: &SystemContext) -> Result<BrewActual> {
     })
 }
 
-/// Formulae loadout runs itself; removing them would break the next run.
+/// Formulae kitout runs itself; removing them would break the next run.
 const NEVER_PRUNE: &[&str] = &["mise", "mas", "dockutil", "utiluti", "op", "git"];
 
 /// Formulae prune may remove: installed on request, minus anything another
@@ -581,7 +581,7 @@ fn plan_with(
             for (tool, versions) in &installed {
                 // Never uninstall the running tool, whatever its backend.
                 if mise.config.tools.contains_key(tool)
-                    || tool.rsplit([':', '/']).next() == Some("loadout")
+                    || tool.rsplit([':', '/']).next() == Some("kitout")
                 {
                     continue;
                 }

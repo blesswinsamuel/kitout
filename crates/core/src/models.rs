@@ -2,7 +2,7 @@
 //! `https://models.dev/api.json` and cached in the state dir.
 //!
 //! The repo stays the source of truth: provider ids, base URLs and models are
-//! still written to `loadout.yaml`. This catalog only feeds the pickers and
+//! still written to `kitout.yaml`. This catalog only feeds the pickers and
 //! listings, and refreshes when the user asks (or when no cache exists yet).
 
 use std::collections::BTreeMap;
@@ -30,7 +30,7 @@ pub struct Catalog {
 pub struct CatalogProvider {
     pub id: String,
     pub name: String,
-    /// Wire API loadout uses to talk to this provider; `None` when its
+    /// Wire API kitout uses to talk to this provider; `None` when its
     /// models.dev SDK is not one of the supported ones.
     pub api: Option<ProviderApi>,
     /// Endpoint from models.dev, or the SDK's default for the major providers.
@@ -140,7 +140,7 @@ pub fn parse(bytes: &[u8]) -> Result<Catalog> {
     Ok(Catalog { providers })
 }
 
-/// Maps a models.dev SDK package to the wire API loadout writes.
+/// Maps a models.dev SDK package to the wire API kitout writes.
 fn api_for(npm: &str) -> Option<ProviderApi> {
     match npm {
         "@ai-sdk/openai-compatible" => Some(ProviderApi::OpenAi),

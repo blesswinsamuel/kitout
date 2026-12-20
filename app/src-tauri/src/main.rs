@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    loadout_app_lib::run()
+    kitout_app_lib::run()
 }

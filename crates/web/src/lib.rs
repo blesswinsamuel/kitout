@@ -1,8 +1,8 @@
-//! Serves loadout's UI over HTTP, for a browser instead of the app window:
+//! Serves kitout's UI over HTTP, for a browser instead of the app window:
 //! the same operations as the Tauri commands, plus the built frontend.
 //!
 //! The server binds to loopback only, and every API call must come from a
-//! loopback `Host` (so DNS rebinding fails) with an `X-Loadout-UI: 1` header
+//! loopback `Host` (so DNS rebinding fails) with an `X-Kitout-UI: 1` header
 //! (a custom header, so a page on another origin cannot send it without a
 //! CORS preflight this server never grants). With a password set, calls also
 //! need the token `POST /api/login` hands out. Sessions are kept in the state
@@ -18,9 +18,9 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow};
-use loadout_core::auth::Sessions;
-use loadout_core::{
-    ApplyEvent, ApplyReport, Context as LoadoutContext, Engine, Machine, Maintenance,
+use kitout_core::auth::Sessions;
+use kitout_core::{
+    ApplyEvent, ApplyReport, Context as KitoutContext, Engine, Machine, Maintenance,
     MaintenanceOutcome, NixAction, PackageBackend, Resolution,
 };
 use serde::de::DeserializeOwned;
@@ -40,7 +40,7 @@ const MAX_BODY: u64 = 1 << 20;
 pub struct Config {
     /// Port to listen on; 0 picks a free one.
     pub port: u16,
-    /// A hash from [`loadout_core::auth::hash_password`]. Without one the UI
+    /// A hash from [`kitout_core::auth::hash_password`]. Without one the UI
     /// is open to anything that can reach the port.
     pub password: Option<String>,
     /// Where the signed-in sessions are kept between runs.
@@ -149,7 +149,7 @@ fn handle(request: Request, state: Arc<State>) {
             return respond_json(
                 request,
                 StatusCode(403),
-                &json!({ "error": "web: missing the X-Loadout-UI header" }),
+                &json!({ "error": "web: missing the X-Kitout-UI header" }),
             );
         }
         return api(request, &path, &state);
@@ -193,20 +193,20 @@ fn api(request: Request, path: &str, state: &State) {
     match name {
         "machine" => reply(request, machine_info()),
         "repo_state" => with_body::<PathArgs, _>(request, |args| {
-            let path = loadout_core::paths::expand_home(&args.path)?;
+            let path = kitout_core::paths::expand_home(&args.path)?;
             Ok(json!({
                 "exists": path.is_dir(),
-                "hasConfig": path.join(loadout_core::config::CONFIG_FILE).is_file(),
+                "hasConfig": path.join(kitout_core::config::CONFIG_FILE).is_file(),
             }))
         }),
         "clone_repo" => with_body::<CloneArgs, _>(request, |args| {
-            let dest = loadout_core::paths::expand_home(&args.dest)?;
-            let repo = loadout_core::repo::clone(&args.url, &dest)?;
+            let dest = kitout_core::paths::expand_home(&args.dest)?;
+            let repo = kitout_core::repo::clone(&args.url, &dest)?;
             Ok(json!(repo.display().to_string()))
         }),
         "list_hosts" => with_body::<RepoArgs, _>(request, |args| {
-            let repo = loadout_core::paths::expand_home(&args.repo)?;
-            let config = loadout_core::Config::load(&repo)?;
+            let repo = kitout_core::paths::expand_home(&args.repo)?;
+            let config = kitout_core::Config::load(&repo)?;
             let hosts: Vec<Value> = config
                 .hosts
                 .into_iter()
@@ -245,7 +245,7 @@ fn api(request: Request, path: &str, state: &State) {
             engine()?.run_nix(args.action, on_event)
         }),
         "nix_plan_switch" => {
-            with_body_stream::<EmptyArgs, loadout_core::SwitchPlan, _>(request, |_, on_event| {
+            with_body_stream::<EmptyArgs, kitout_core::SwitchPlan, _>(request, |_, on_event| {
                 engine()?.nix_plan_switch(on_event)
             })
         }
@@ -283,7 +283,7 @@ fn login(mut request: Request, state: &State) {
             );
         }
     };
-    if !loadout_core::auth::verify_password(&args.password, hash) {
+    if !kitout_core::auth::verify_password(&args.password, hash) {
         // Slow a guess down without blocking anyone else.
         thread::sleep(Duration::from_millis(500));
         return respond_json(
@@ -292,7 +292,7 @@ fn login(mut request: Request, state: &State) {
             &json!({ "error": "Wrong password." }),
         );
     }
-    let token = match loadout_core::auth::random_token() {
+    let token = match kitout_core::auth::random_token() {
         Ok(token) => token,
         Err(e) => {
             return respond_json(
@@ -318,7 +318,7 @@ fn login(mut request: Request, state: &State) {
 }
 
 fn engine() -> Result<Engine> {
-    Engine::open(LoadoutContext::discover(None, None)?)
+    Engine::open(KitoutContext::discover(None, None)?)
 }
 
 fn machine_info() -> Result<Value> {
@@ -326,20 +326,20 @@ fn machine_info() -> Result<Value> {
     Ok(json!({
         "repo": machine.repo.map(|repo| repo.display().to_string()),
         "host": machine.host,
-        "hostname": loadout_core::machine::hostname(),
+        "hostname": kitout_core::machine::hostname(),
         "configPath": Machine::path()?.display().to_string(),
-        "version": loadout_core::VERSION,
+        "version": kitout_core::VERSION,
     }))
 }
 
 fn set_machine(repo: &str, host: &str) -> Result<()> {
-    let repo = loadout_core::paths::expand_home(repo)?;
+    let repo = kitout_core::paths::expand_home(repo)?;
     if !repo.is_dir() {
         return Err(anyhow!("repo: {} does not exist", repo.display()));
     }
     let repo = std::fs::canonicalize(&repo)
         .with_context(|| format!("repo: canonicalize {}", repo.display()))?;
-    let config = loadout_core::Config::load(&repo)?;
+    let config = kitout_core::Config::load(&repo)?;
     if !config.hosts.contains_key(host) {
         return Err(anyhow!(
             "host {host:?} is not defined in {}",
@@ -379,7 +379,7 @@ struct ModelsArgs {
 #[derive(Deserialize)]
 struct SaveAgentsArgs {
     profile: String,
-    agents: loadout_core::config::Agents,
+    agents: kitout_core::config::Agents,
 }
 
 #[derive(Deserialize)]
@@ -576,7 +576,7 @@ fn serve_static(request: Request, path: &str) {
         let (status, body) = if is_page {
             (
                 StatusCode(503),
-                "The loadout UI is not in this binary. Run `bun run build` in app/ and rebuild.\n",
+                "The kitout UI is not in this binary. Run `bun run build` in app/ and rebuild.\n",
             )
         } else {
             (StatusCode(404), "not found\n")
@@ -644,7 +644,7 @@ fn has_ui_header(request: &Request) -> bool {
     request
         .headers()
         .iter()
-        .any(|h| h.field.equiv("X-Loadout-UI") && h.value.as_str().trim() == "1")
+        .any(|h| h.field.equiv("X-Kitout-UI") && h.value.as_str().trim() == "1")
 }
 
 fn bearer(request: &Request) -> Option<String> {
@@ -765,7 +765,7 @@ mod tests {
             "GET",
             "/api/session",
             "127.0.0.1",
-            &[("X-Loadout-UI", "1")],
+            &[("X-Kitout-UI", "1")],
             None,
         );
         assert!(text.starts_with("HTTP/1.1 200"), "{text}");
@@ -788,7 +788,7 @@ mod tests {
             "GET",
             "/api/session",
             "rebind.example",
-            &[("X-Loadout-UI", "1")],
+            &[("X-Kitout-UI", "1")],
             None,
         );
         assert!(text.starts_with("HTTP/1.1 403"), "{text}");
@@ -796,9 +796,9 @@ mod tests {
 
     #[test]
     fn a_password_guards_the_api_until_login() {
-        let hash = loadout_core::auth::hash_password("hunter2").unwrap();
+        let hash = kitout_core::auth::hash_password("hunter2").unwrap();
         let server = start(Some(hash));
-        let ui = ("X-Loadout-UI", "1");
+        let ui = ("X-Kitout-UI", "1");
 
         let before = request(&server, "GET", "/api/session", "127.0.0.1", &[ui], None);
         assert!(before.contains("\"authenticated\":false"), "{before}");
@@ -838,8 +838,8 @@ mod tests {
     #[test]
     fn a_session_survives_a_server_restart() {
         let dir = tempfile::tempdir().unwrap();
-        let hash = loadout_core::auth::hash_password("hunter2").unwrap();
-        let ui = ("X-Loadout-UI", "1");
+        let hash = kitout_core::auth::hash_password("hunter2").unwrap();
+        let ui = ("X-Kitout-UI", "1");
         let token = {
             let server = start_in(dir.path(), Some(hash.clone()));
             let login = request(

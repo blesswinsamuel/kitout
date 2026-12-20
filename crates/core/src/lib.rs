@@ -1,4 +1,4 @@
-//! loadout core: shared by the CLI and the desktop app.
+//! kitout core: shared by the CLI and the desktop app.
 
 pub mod agents;
 pub mod auth;
@@ -52,18 +52,18 @@ pub struct Context {
 }
 
 impl Context {
-    /// Builds a context from explicit overrides, then `LOADOUT_REPO` /
-    /// `LOADOUT_HOST`, then `machine.yaml`.
+    /// Builds a context from explicit overrides, then `KITOUT_REPO` /
+    /// `KITOUT_HOST`, then `machine.yaml`.
     pub fn discover(repo: Option<PathBuf>, host: Option<String>) -> Result<Context> {
         let machine = Machine::load()?;
         let repo = repo
-            .or_else(|| std::env::var_os("LOADOUT_REPO").map(PathBuf::from))
+            .or_else(|| std::env::var_os("KITOUT_REPO").map(PathBuf::from))
             .or(machine.repo)
-            .ok_or_else(|| anyhow!("no repo configured; run `loadout use <repo> <host>`"))?;
+            .ok_or_else(|| anyhow!("no repo configured; run `kitout use <repo> <host>`"))?;
         let host = host
-            .or_else(|| std::env::var("LOADOUT_HOST").ok())
+            .or_else(|| std::env::var("KITOUT_HOST").ok())
             .or(machine.host)
-            .ok_or_else(|| anyhow!("no host configured; run `loadout use <repo> <host>`"))?;
+            .ok_or_else(|| anyhow!("no host configured; run `kitout use <repo> <host>`"))?;
         Ok(Context {
             repo,
             host,
@@ -341,13 +341,13 @@ impl Engine {
         })
     }
 
-    /// Checks each skill pinned in `loadout.lock` against its upstream branch.
+    /// Checks each skill pinned in `kitout.lock` against its upstream branch.
     pub fn skills_check(&self) -> Result<Vec<skills::SkillUpdateStatus>> {
         skills::check(&self.ctx.repo, self.exec.as_ref())
     }
 
     /// Copies selected pinned skills from upstream into this host's skills
-    /// source and moves their pins in `loadout.lock`.
+    /// source and moves their pins in `kitout.lock`.
     pub fn skills_update(
         &self,
         names: &[String],
@@ -363,7 +363,7 @@ impl Engine {
         )
     }
 
-    /// Writes one profile's agents config back to `loadout.yaml`.
+    /// Writes one profile's agents config back to `kitout.yaml`.
     pub fn save_agents(&self, profile: &str, agents: &config::Agents) -> Result<()> {
         agents::save_agents(&self.ctx.repo, profile, agents)
     }

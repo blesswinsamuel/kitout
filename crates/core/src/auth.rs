@@ -1,6 +1,6 @@
 //! The web UI's password: a PBKDF2 hash in `machine.yaml`, never the password
 //! itself. Browser sessions use random tokens, of which only a hash is kept,
-//! in `$XDG_STATE_HOME/loadout/web-sessions.json`, so signing in survives a
+//! in `$XDG_STATE_HOME/kitout/web-sessions.json`, so signing in survives a
 //! server restart. Changing the password ends every session.
 
 use std::fmt::Write as _;

@@ -18,7 +18,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           id=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/releases" \
-            -f tag_name="${GITHUB_REF_NAME}" -f name="loadout ${GITHUB_REF_NAME}" \
+            -f tag_name="${GITHUB_REF_NAME}" -f name="kitout ${GITHUB_REF_NAME}" \
             -F draft=true -F generate_release_notes=true -q .id)
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
@@ -44,13 +44,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - run: cargo build --release --locked -p loadout-cli --target ${{ matrix.target }}
+      - run: cargo build --release --locked -p kitout-cli --target ${{ matrix.target }}
       - name: Package and upload
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          name="loadout-${GITHUB_REF_NAME}-${{ matrix.target }}"
-          tar -czf "$name.tar.gz" -C "target/${{ matrix.target }}/release" loadout
+          name="kitout-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          tar -czf "$name.tar.gz" -C "target/${{ matrix.target }}/release" kitout
           shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
           gh release upload "$GITHUB_REF_NAME" "$name.tar.gz" "$name.tar.gz.sha256" --clobber
 

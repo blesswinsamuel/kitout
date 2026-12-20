@@ -1,5 +1,5 @@
-# Example loadout repo. Try it without touching your real home:
-#   HOME=$(mktemp -d) loadout --repo examples/basic --host laptop plan
+# Example kitout repo. Try it without touching your real home:
+#   HOME=$(mktemp -d) kitout --repo examples/basic --host laptop plan
 version: 1
 
 hosts:

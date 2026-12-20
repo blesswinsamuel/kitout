@@ -269,7 +269,7 @@ export function PackagesView(props: {
         fallback={
           <EmptyState icon={<Package />} title="No packages yet">
             Add <span class="font-mono">packages.brew</span> or{" "}
-            <span class="font-mono">packages.mise</span> to a profile in loadout.yaml.
+            <span class="font-mono">packages.mise</span> to a profile in kitout.yaml.
           </EmptyState>
         }
       >

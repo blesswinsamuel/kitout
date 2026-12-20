@@ -10,7 +10,7 @@ use anyhow::{Context as _, Result, bail};
 use crate::config::Config;
 
 /// Clones `url` into `dest` and checks that the result holds a
-/// `loadout.yaml`. Returns the canonical repo path.
+/// `kitout.yaml`. Returns the canonical repo path.
 pub fn clone(url: &str, dest: &Path) -> Result<PathBuf> {
     if dest.exists() {
         bail!("repo: {} already exists", dest.display());
