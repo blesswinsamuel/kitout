@@ -158,12 +158,21 @@ export interface HarnessEntry {
   state: HarnessEntryState;
 }
 
+export interface ExistingProvider {
+  id: string;
+  baseUrl: string | null;
+  models: string[];
+  isDefault: boolean;
+  state: HarnessEntryState;
+}
+
 export interface ActiveHarness {
   id: string;
   label: string;
   skillsDir: string;
   providers: Record<string, HarnessProvider>;
   default: string | null;
+  existingProviders: ExistingProvider[];
   entries: HarnessEntry[];
 }
 

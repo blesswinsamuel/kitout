@@ -393,6 +393,8 @@ pub struct ActiveHarness {
     pub providers: BTreeMap<String, HarnessProvider>,
     /// Provider id the harness uses by default, if one is selected.
     pub default: Option<String>,
+    /// Providers and models already configured in the harness's files on disk.
+    pub existing_providers: Vec<crate::providers::ExistingProvider>,
     /// What is in the skills directory, marked managed or not.
     pub entries: Vec<HarnessEntry>,
 }

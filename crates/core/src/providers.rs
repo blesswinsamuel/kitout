@@ -4,17 +4,32 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::agents::harness_spec;
+use crate::agents::{HarnessEntryState, harness_spec};
 use crate::config::{Harness, Provider, ProviderApi};
-use crate::merge::{MergeFormat, MergeOp, MergeSpec, MergeValue};
+use crate::merge::{self, MergeFormat, MergeOp, MergeSpec, MergeValue};
+use crate::state::{Entry as StateEntry, State};
 
 /// A config file a provider is merged into.
 #[derive(Debug, Clone)]
 pub struct PlannedFile {
     pub path: PathBuf,
     pub spec: MergeSpec,
+}
+
+/// A provider and its models found in a harness's config file on disk.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExistingProvider {
+    pub id: String,
+    pub base_url: Option<String>,
+    pub models: Vec<String>,
+    pub is_default: bool,
+    /// Whether loadout manages this provider's keys, they drifted, or they are
+    /// someone else's config.
+    pub state: HarnessEntryState,
 }
 
 fn literal(path: &[&str], value: Value) -> MergeOp {
@@ -335,6 +350,390 @@ fn openclaw(entries: &[Entry], default: Option<&Entry>) -> Vec<MergeOp> {
         ));
     }
     ops
+}
+
+/// Lists the providers and models already configured in `harness`'s config
+/// file(s) on disk, marking whether loadout manages them.
+pub fn existing(
+    harness: &str,
+    home: &Path,
+    config_home: &Path,
+    state: &State,
+) -> Vec<ExistingProvider> {
+    match harness {
+        "claude-code" => existing_claude_code(home, state),
+        "codex" => existing_codex(home, state),
+        "opencode" => existing_opencode(config_home, state),
+        "pi" => existing_pi(home, state),
+        "hermes" => existing_hermes(home, state),
+        "openclaw" => existing_openclaw(home, state),
+        _ => Vec::new(),
+    }
+}
+
+struct DiskConfig {
+    doc: Value,
+    keys: BTreeMap<String, String>,
+}
+
+impl DiskConfig {
+    fn load(path: &Path, format: MergeFormat, state: &State) -> Option<Self> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let doc = merge::parse_doc(&text, format).ok()?;
+        let keys = match state.files.get(path) {
+            Some(StateEntry::Merged { keys, .. }) => keys.clone(),
+            _ => BTreeMap::new(),
+        };
+        Some(Self { doc, keys })
+    }
+
+    /// Managed keys under `prefixes` decide the state of one provider.
+    fn state_for(&self, prefixes: &[Vec<String>]) -> Option<HarnessEntryState> {
+        let mut found = false;
+        let mut drifted = false;
+        for (key, old_hash) in &self.keys {
+            let path = merge::decode_path(key);
+            if !prefixes.iter().any(|prefix| path.starts_with(prefix)) {
+                continue;
+            }
+            found = true;
+            match merge::get_path(&self.doc, &path) {
+                Some(current) if merge::value_hash(&current) == *old_hash => {}
+                _ => drifted = true,
+            }
+        }
+        if !found {
+            None
+        } else if drifted {
+            Some(HarnessEntryState::Conflict)
+        } else {
+            Some(HarnessEntryState::Managed)
+        }
+    }
+}
+
+#[derive(Default)]
+struct ExistingBuilder {
+    base_url: Option<String>,
+    models: std::collections::BTreeSet<String>,
+    is_default: bool,
+    state: Option<HarnessEntryState>,
+}
+
+impl ExistingBuilder {
+    fn record_state(&mut self, state: Option<HarnessEntryState>) {
+        self.state = match (self.state, state) {
+            (Some(HarnessEntryState::Conflict), _) | (_, Some(HarnessEntryState::Conflict)) => {
+                Some(HarnessEntryState::Conflict)
+            }
+            (Some(HarnessEntryState::Managed), _) | (_, Some(HarnessEntryState::Managed)) => {
+                Some(HarnessEntryState::Managed)
+            }
+            _ => None,
+        };
+    }
+
+    fn finish(self, id: String) -> ExistingProvider {
+        ExistingProvider {
+            id,
+            base_url: self.base_url,
+            models: self.models.into_iter().collect(),
+            is_default: self.is_default,
+            state: self.state.unwrap_or(HarnessEntryState::Unmanaged),
+        }
+    }
+}
+
+fn p(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|part| (*part).to_string()).collect()
+}
+
+fn at<'a>(doc: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    let mut current = doc;
+    for key in path {
+        current = current.as_object()?.get(*key)?;
+    }
+    Some(current)
+}
+
+fn string_at(doc: &Value, path: &[&str]) -> Option<String> {
+    at(doc, path)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn add_model(models: &mut std::collections::BTreeSet<String>, model: Option<String>) {
+    if let Some(model) = model {
+        models.insert(model);
+    }
+}
+
+fn models_from_items(items: &[Value]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            Value::String(model) => Some(model.clone()),
+            Value::Object(map) => map.get("id").and_then(Value::as_str).map(str::to_string),
+            _ => None,
+        })
+        .filter(|model| !model.is_empty())
+        .collect()
+}
+
+fn existing_claude_code(home: &Path, state: &State) -> Vec<ExistingProvider> {
+    let Some(cfg) = DiskConfig::load(
+        &home.join(".claude/settings.json"),
+        MergeFormat::Jsonc,
+        state,
+    ) else {
+        return Vec::new();
+    };
+    let base_url = string_at(&cfg.doc, &["env", "ANTHROPIC_BASE_URL"]);
+    let model = string_at(&cfg.doc, &["model"]);
+    if base_url.is_none() && model.is_none() {
+        return Vec::new();
+    }
+    let mut builder = ExistingBuilder {
+        base_url,
+        is_default: true,
+        ..ExistingBuilder::default()
+    };
+    add_model(&mut builder.models, model);
+    builder.record_state(cfg.state_for(&[
+        p(&["env", "ANTHROPIC_BASE_URL"]),
+        p(&["env", "ANTHROPIC_AUTH_TOKEN"]),
+        p(&["model"]),
+    ]));
+    vec![builder.finish("custom".into())]
+}
+
+fn existing_codex(home: &Path, state: &State) -> Vec<ExistingProvider> {
+    let Some(cfg) = DiskConfig::load(&home.join(".codex/config.toml"), MergeFormat::Toml, state)
+    else {
+        return Vec::new();
+    };
+    let top_provider = string_at(&cfg.doc, &["model_provider"]);
+    let top_model = string_at(&cfg.doc, &["model"]);
+    let mut providers: BTreeMap<String, ExistingBuilder> = BTreeMap::new();
+    if let Some(map) = at(&cfg.doc, &["model_providers"]).and_then(Value::as_object) {
+        for id in map.keys() {
+            let mut builder = ExistingBuilder {
+                base_url: string_at(&cfg.doc, &["model_providers", id, "base_url"]),
+                ..ExistingBuilder::default()
+            };
+            add_model(
+                &mut builder.models,
+                string_at(&cfg.doc, &["profiles", id, "model"]),
+            );
+            let is_default = top_provider.as_deref() == Some(id.as_str());
+            builder.is_default = is_default;
+            if is_default {
+                add_model(&mut builder.models, top_model.clone());
+            }
+            let mut prefixes = vec![p(&["model_providers", id]), p(&["profiles", id])];
+            if is_default {
+                prefixes.push(p(&["model_provider"]));
+                prefixes.push(p(&["model"]));
+            }
+            builder.record_state(cfg.state_for(&prefixes));
+            providers.insert(id.clone(), builder);
+        }
+    }
+    if let Some(id) = top_provider.as_deref() {
+        if !providers.contains_key(id) {
+            let mut builder = ExistingBuilder {
+                is_default: true,
+                ..ExistingBuilder::default()
+            };
+            add_model(&mut builder.models, top_model.clone());
+            builder.record_state(cfg.state_for(&[p(&["model_provider"]), p(&["model"])]));
+            providers.insert(id.to_string(), builder);
+        }
+    } else if top_model.is_some() && providers.is_empty() {
+        let mut builder = ExistingBuilder {
+            is_default: true,
+            ..ExistingBuilder::default()
+        };
+        add_model(&mut builder.models, top_model.clone());
+        builder.record_state(cfg.state_for(&[p(&["model"])]));
+        providers.insert("default".into(), builder);
+    }
+    providers
+        .into_iter()
+        .map(|(id, builder)| builder.finish(id))
+        .collect()
+}
+
+fn existing_opencode(config_home: &Path, state: &State) -> Vec<ExistingProvider> {
+    let dir = config_home.join("opencode");
+    let jsonc = dir.join("opencode.jsonc");
+    let path = if jsonc.exists() {
+        jsonc
+    } else {
+        dir.join("opencode.json")
+    };
+    let Some(cfg) = DiskConfig::load(&path, MergeFormat::Jsonc, state) else {
+        return Vec::new();
+    };
+    let mut providers: BTreeMap<String, ExistingBuilder> = BTreeMap::new();
+    if let Some(map) = at(&cfg.doc, &["provider"]).and_then(Value::as_object) {
+        for id in map.keys() {
+            let mut builder = ExistingBuilder {
+                base_url: string_at(&cfg.doc, &["provider", id, "options", "baseURL"]),
+                ..ExistingBuilder::default()
+            };
+            if let Some(models) =
+                at(&cfg.doc, &["provider", id, "models"]).and_then(Value::as_object)
+            {
+                for model in models.keys() {
+                    add_model(&mut builder.models, Some(model.clone()));
+                }
+            }
+            providers.insert(id.clone(), builder);
+        }
+    }
+    let mut default_id = None;
+    if let Some(model) = string_at(&cfg.doc, &["model"])
+        && let Some((id, model)) = model.split_once('/')
+    {
+        default_id = Some(id.to_string());
+        let builder = providers.entry(id.to_string()).or_default();
+        add_model(&mut builder.models, Some(model.to_string()));
+    }
+    for (id, builder) in providers.iter_mut() {
+        let is_default = default_id.as_deref() == Some(id.as_str());
+        builder.is_default = is_default;
+        let mut prefixes = vec![p(&["provider", id])];
+        if is_default {
+            prefixes.push(p(&["model"]));
+        }
+        builder.record_state(cfg.state_for(&prefixes));
+    }
+    providers
+        .into_iter()
+        .map(|(id, builder)| builder.finish(id))
+        .collect()
+}
+
+fn existing_pi(home: &Path, state: &State) -> Vec<ExistingProvider> {
+    let models_cfg = DiskConfig::load(
+        &home.join(".pi/agent/models.json"),
+        MergeFormat::Jsonc,
+        state,
+    );
+    let settings_cfg = DiskConfig::load(
+        &home.join(".pi/agent/settings.json"),
+        MergeFormat::Jsonc,
+        state,
+    );
+    let mut providers: BTreeMap<String, ExistingBuilder> = BTreeMap::new();
+    if let Some(cfg) = &models_cfg
+        && let Some(map) = at(&cfg.doc, &["providers"]).and_then(Value::as_object)
+    {
+        for id in map.keys() {
+            let mut builder = ExistingBuilder {
+                base_url: string_at(&cfg.doc, &["providers", id, "baseUrl"]),
+                ..ExistingBuilder::default()
+            };
+            if let Some(items) =
+                at(&cfg.doc, &["providers", id, "models"]).and_then(Value::as_array)
+            {
+                for model in models_from_items(items) {
+                    add_model(&mut builder.models, Some(model));
+                }
+            }
+            builder.record_state(cfg.state_for(&[p(&["providers", id])]));
+            providers.insert(id.clone(), builder);
+        }
+    }
+    let default_provider = settings_cfg
+        .as_ref()
+        .and_then(|cfg| string_at(&cfg.doc, &["defaultProvider"]));
+    let default_model = settings_cfg
+        .as_ref()
+        .and_then(|cfg| string_at(&cfg.doc, &["defaultModel"]));
+    if let Some(id) = default_provider.as_deref() {
+        let builder = providers.entry(id.to_string()).or_default();
+        builder.is_default = true;
+        add_model(&mut builder.models, default_model);
+        if let Some(cfg) = &settings_cfg {
+            builder.record_state(cfg.state_for(&[p(&["defaultProvider"]), p(&["defaultModel"])]));
+        }
+    }
+    providers
+        .into_iter()
+        .map(|(id, builder)| builder.finish(id))
+        .collect()
+}
+
+fn existing_hermes(home: &Path, state: &State) -> Vec<ExistingProvider> {
+    let Some(cfg) = DiskConfig::load(&home.join(".hermes/config.yaml"), MergeFormat::Yaml, state)
+    else {
+        return Vec::new();
+    };
+    let base_url = string_at(&cfg.doc, &["model", "base_url"]);
+    let model = string_at(&cfg.doc, &["model", "default"]);
+    if base_url.is_none() && model.is_none() {
+        return Vec::new();
+    }
+    let id = string_at(&cfg.doc, &["model", "provider"]).unwrap_or_else(|| "custom".into());
+    let mut builder = ExistingBuilder {
+        base_url,
+        is_default: true,
+        ..ExistingBuilder::default()
+    };
+    add_model(&mut builder.models, model);
+    builder.record_state(cfg.state_for(&[p(&["model"])]));
+    vec![builder.finish(id)]
+}
+
+fn existing_openclaw(home: &Path, state: &State) -> Vec<ExistingProvider> {
+    let Some(cfg) = DiskConfig::load(
+        &home.join(".openclaw/openclaw.json"),
+        MergeFormat::Jsonc,
+        state,
+    ) else {
+        return Vec::new();
+    };
+    let mut providers: BTreeMap<String, ExistingBuilder> = BTreeMap::new();
+    if let Some(map) = at(&cfg.doc, &["models", "providers"]).and_then(Value::as_object) {
+        for id in map.keys() {
+            let mut builder = ExistingBuilder {
+                base_url: string_at(&cfg.doc, &["models", "providers", id, "baseUrl"]),
+                ..ExistingBuilder::default()
+            };
+            if let Some(items) =
+                at(&cfg.doc, &["models", "providers", id, "models"]).and_then(Value::as_array)
+            {
+                for model in models_from_items(items) {
+                    add_model(&mut builder.models, Some(model));
+                }
+            }
+            builder.record_state(cfg.state_for(&[p(&["models", "providers", id])]));
+            providers.insert(id.clone(), builder);
+        }
+    }
+    let mut default_id = None;
+    if let Some(primary) = string_at(&cfg.doc, &["agents", "defaults", "model", "primary"])
+        && let Some((id, model)) = primary.split_once('/')
+    {
+        default_id = Some(id.to_string());
+        let builder = providers.entry(id.to_string()).or_default();
+        builder.is_default = true;
+        add_model(&mut builder.models, Some(model.to_string()));
+        builder.record_state(cfg.state_for(&[p(&["agents", "defaults", "model", "primary"])]));
+    }
+    for (id, builder) in providers.iter_mut() {
+        if default_id.as_deref() == Some(id.as_str()) {
+            builder.is_default = true;
+        }
+    }
+    providers
+        .into_iter()
+        .map(|(id, builder)| builder.finish(id))
+        .collect()
 }
 
 #[cfg(test)]
@@ -748,5 +1147,158 @@ mod tests {
             p(&["agents", "defaults", "model", "primary"]),
             MergeValue::Literal(json!("zeta/z-model"))
         )));
+    }
+
+    #[test]
+    fn existing_providers_are_read_from_disk_as_unmanaged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let config_home = home.join(".config");
+        let state = State::default();
+
+        std::fs::create_dir_all(home.join(".codex")).unwrap();
+        std::fs::write(
+            home.join(".codex/config.toml"),
+            r#"model_provider = "acme"
+model = "gpt-top"
+
+[model_providers.acme]
+base_url = "https://acme.test/v1"
+
+[model_providers.other]
+base_url = "https://other.test/v1"
+
+[profiles.other]
+model_provider = "other"
+model = "other-model"
+"#,
+        )
+        .unwrap();
+        let codex = existing("codex", home, &config_home, &state);
+        assert_eq!(codex.len(), 2);
+        assert_eq!(codex[0].id, "acme");
+        assert_eq!(codex[0].base_url.as_deref(), Some("https://acme.test/v1"));
+        assert_eq!(codex[0].models, ["gpt-top"]);
+        assert!(codex[0].is_default);
+        assert_eq!(codex[0].state, HarnessEntryState::Unmanaged);
+        assert_eq!(codex[1].id, "other");
+        assert_eq!(codex[1].models, ["other-model"]);
+        assert!(!codex[1].is_default);
+
+        std::fs::create_dir_all(config_home.join("opencode")).unwrap();
+        std::fs::write(
+            config_home.join("opencode/opencode.json"),
+            r#"{
+  "provider": {
+    "acme": {
+      "options": { "baseURL": "https://acme.test/v1" },
+      "models": { "m1": {}, "m2": {} }
+    }
+  },
+  "model": "acme/m2"
+}"#,
+        )
+        .unwrap();
+        let opencode = existing("opencode", home, &config_home, &state);
+        assert_eq!(opencode.len(), 1);
+        assert_eq!(opencode[0].id, "acme");
+        assert_eq!(opencode[0].models, ["m1", "m2"]);
+        assert!(opencode[0].is_default);
+        assert_eq!(opencode[0].state, HarnessEntryState::Unmanaged);
+
+        std::fs::create_dir_all(home.join(".pi/agent")).unwrap();
+        std::fs::write(
+            home.join(".pi/agent/models.json"),
+            r#"{"providers": {"acme": {"baseUrl": "https://acme.test/v1", "models": [{"id": "pm"}]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".pi/agent/settings.json"),
+            r#"{"defaultProvider": "acme", "defaultModel": "dm"}"#,
+        )
+        .unwrap();
+        let pi = existing("pi", home, &config_home, &state);
+        assert_eq!(pi.len(), 1);
+        assert_eq!(pi[0].models, ["dm", "pm"]);
+        assert!(pi[0].is_default);
+
+        std::fs::create_dir_all(home.join(".openclaw")).unwrap();
+        std::fs::write(
+            home.join(".openclaw/openclaw.json"),
+            r#"{
+  "models": {"providers": {"claw": {"baseUrl": "https://claw.test", "models": [{"id": "cm", "name": "CM"}]}}},
+  "agents": {"defaults": {"model": {"primary": "claw/cm"}}}
+}"#,
+        )
+        .unwrap();
+        let openclaw = existing("openclaw", home, &config_home, &state);
+        assert_eq!(openclaw.len(), 1);
+        assert_eq!(openclaw[0].id, "claw");
+        assert_eq!(openclaw[0].models, ["cm"]);
+        assert!(openclaw[0].is_default);
+
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        std::fs::write(
+            home.join(".claude/settings.json"),
+            r#"{"env": {"ANTHROPIC_BASE_URL": "https://claude.test"}, "model": "claude-x"}"#,
+        )
+        .unwrap();
+        let claude = existing("claude-code", home, &config_home, &state);
+        assert_eq!(claude.len(), 1);
+        assert_eq!(claude[0].id, "custom");
+        assert_eq!(claude[0].models, ["claude-x"]);
+
+        std::fs::create_dir_all(home.join(".hermes")).unwrap();
+        std::fs::write(
+            home.join(".hermes/config.yaml"),
+            "model:\n  provider: custom\n  base_url: https://hermes.test\n  default: hm\n",
+        )
+        .unwrap();
+        let hermes = existing("hermes", home, &config_home, &state);
+        assert_eq!(hermes.len(), 1);
+        assert_eq!(hermes[0].base_url.as_deref(), Some("https://hermes.test"));
+        assert_eq!(hermes[0].models, ["hm"]);
+    }
+
+    #[test]
+    fn existing_providers_are_managed_when_tracked_and_conflict_on_drift() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let config_home = home.join(".config");
+        let path = config_home.join("opencode/opencode.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = r#"{
+  "provider": { "acme": { "options": { "baseURL": "https://acme.test/v1" } } },
+  "model": "acme/m"
+}"#;
+        std::fs::write(&path, text).unwrap();
+
+        let doc = merge::parse_doc(text, MergeFormat::Jsonc).unwrap();
+        let mut keys = BTreeMap::new();
+        for path in [
+            p(&["provider", "acme", "options", "baseURL"]),
+            p(&["model"]),
+        ] {
+            let value = merge::get_path(&doc, &path).unwrap();
+            keys.insert(merge::path_key(&path), merge::value_hash(&value));
+        }
+        let state = State {
+            files: BTreeMap::from([(
+                path.clone(),
+                StateEntry::Merged {
+                    format: MergeFormat::Jsonc,
+                    keys,
+                    created: false,
+                },
+            )]),
+        };
+        let managed = existing("opencode", home, &config_home, &state);
+        assert_eq!(managed.len(), 1);
+        assert_eq!(managed[0].state, HarnessEntryState::Managed);
+        assert_eq!(managed[0].models, ["m"]);
+
+        std::fs::write(&path, text.replace("acme.test", "changed.test")).unwrap();
+        let drifted = existing("opencode", home, &config_home, &state);
+        assert_eq!(drifted[0].state, HarnessEntryState::Conflict);
     }
 }

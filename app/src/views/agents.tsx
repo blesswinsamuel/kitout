@@ -939,6 +939,33 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                                 }}
                               </For>
                             </div>
+                            <Show when={h.existingProviders.length > 0}>
+                              <div class="mt-1.5 space-y-1 pl-4">
+                                <div class="text-[11px] text-muted-foreground">
+                                  Configured on disk
+                                </div>
+                                <For each={h.existingProviders}>
+                                  {(provider) => (
+                                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                                      <span class="w-44 truncate font-mono">
+                                        {provider.id}
+                                        {provider.isDefault ? " (default)" : ""}
+                                      </span>
+                                      <Badge tone={entryMeta[provider.state].tone}>
+                                        {entryMeta[provider.state].label}
+                                      </Badge>
+                                      <span class="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                                        {provider.baseUrl ?? ""}
+                                        {provider.baseUrl && provider.models.length > 0
+                                          ? " · "
+                                          : ""}
+                                        {provider.models.join(", ")}
+                                      </span>
+                                    </div>
+                                  )}
+                                </For>
+                              </div>
+                            </Show>
                             <Show
                               when={h.entries.length > 0}
                               fallback={

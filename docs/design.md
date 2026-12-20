@@ -141,7 +141,10 @@ more than one. The pickers are backed by the models.dev catalog
 CLI): adding a models.dev provider fills its API, base URL and default
 `dotenv://~/.env#NAME` key reference, and the model field lists that provider's models
 (typing a custom model or endpoint still works). The repo stays the source of
-truth; the catalog only feeds the pickers. Adapters write the harness's own
+truth; the catalog only feeds the pickers. The agents page also reads each
+harness's config files on disk and lists the providers and models already
+configured there, marked managed, conflict or unmanaged from the state
+file. Adapters write the harness's own
 config:
 
 | Harness     | File                               | Format |
