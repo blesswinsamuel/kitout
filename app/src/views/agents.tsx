@@ -5,13 +5,18 @@ import {
   createResource,
   createSignal,
   For,
+  Match,
   onMount,
   Show,
+  Switch,
+  type JSX,
 } from "solid-js";
 import { PageHeader } from "../components/page";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardHeader } from "../components/ui/card";
+import { Dialog } from "../components/ui/dialog";
+import { Tabs } from "../components/ui/tabs";
 import {
   api,
   errorMessage,
@@ -45,6 +50,13 @@ const entryMeta: Record<
   conflict: { label: "Conflict", tone: "conflict" },
   unmanaged: { label: "Unmanaged", tone: "warning" },
 };
+
+const inputClass =
+  "h-7 w-full rounded-md border bg-background px-2 text-[12px] outline-none placeholder:text-muted-foreground/60 focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base";
+
+type TabId = "overview" | "harnesses" | "providers" | "skills";
+
+const tabIds: TabId[] = ["overview", "harnesses", "providers", "skills"];
 
 function clone(agents: Agents | undefined): Agents {
   return JSON.parse(JSON.stringify(agents ?? {})) as Agents;
@@ -111,10 +123,140 @@ function hasAgents(agents: Agents | undefined): boolean {
   );
 }
 
+/** Order-independent serialization, for comparing a draft with what is saved. */
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined && item !== null)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stable(item)}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function sortedProviderIds(providers: Record<string, unknown> | undefined): string[] {
+  return Object.keys(providers ?? {}).sort((a, b) => a.localeCompare(b));
+}
+
+function isDefaultFor(
+  providers: Record<string, unknown> | undefined,
+  fallback: string | null | undefined,
+  pid: string,
+): boolean {
+  if (!providers) return false;
+  return fallback === pid || (!fallback && Object.keys(providers).length === 1);
+}
+
+function apiLabel(api: ProviderApi): string {
+  return PROVIDER_APIS.find((entry) => entry.value === api)?.label ?? api;
+}
+
+function Field(props: { label: string; hint?: JSX.Element; children: JSX.Element; class?: string }) {
+  return (
+    <label class={cn("block space-y-1", props.class)}>
+      <span class="block text-[11px] font-medium text-muted-foreground">{props.label}</span>
+      {props.children}
+      <Show when={props.hint}>
+        <span class="block text-[11px] text-muted-foreground">{props.hint}</span>
+      </Show>
+    </label>
+  );
+}
+
+function Toggle(props: {
+  checked: boolean;
+  onChange: (on: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={props.checked}
+      aria-label={props.label}
+      disabled={props.disabled}
+      onClick={(e) => {
+        e.stopPropagation();
+        props.onChange(!props.checked);
+      }}
+      class={cn(
+        "relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50",
+        props.checked ? "border-primary bg-primary" : "border-border bg-muted",
+      )}
+    >
+      <span
+        class={cn(
+          "block size-3 rounded-full shadow-xs transition-transform",
+          props.checked
+            ? "translate-x-[16px] bg-primary-foreground"
+            : "translate-x-[2px] bg-background",
+        )}
+      />
+    </button>
+  );
+}
+
+function StatCard(props: {
+  label: string;
+  value: string | number;
+  hint: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      class="rounded-lg border bg-background px-4 py-3 text-left shadow-xs transition-colors outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-primary/40"
+    >
+      <div class="text-xs text-muted-foreground">{props.label}</div>
+      <div class="text-2xl font-semibold tabular-nums">{props.value}</div>
+      <div class="truncate text-[11px] text-muted-foreground">{props.hint}</div>
+    </button>
+  );
+}
+
+function HarnessListItem(props: {
+  id: string;
+  label: string;
+  selected: boolean;
+  enabled: boolean;
+  onSelect: () => void;
+  onToggle: (on: boolean) => void;
+}) {
+  return (
+    <div
+      class={cn(
+        "flex items-center gap-1 rounded-md pr-1.5 transition-colors",
+        props.selected ? "bg-accent" : "hover:bg-accent/50",
+      )}
+    >
+      <button
+        type="button"
+        onClick={props.onSelect}
+        class="flex min-w-0 flex-1 flex-col px-2 py-1 text-left"
+      >
+        <span class="truncate text-[12px]">{props.label}</span>
+        <span class="truncate font-mono text-[10px] text-muted-foreground">{props.id}</span>
+      </button>
+      <Toggle
+        checked={props.enabled}
+        onChange={props.onToggle}
+        label={`Enable ${props.label}`}
+      />
+    </div>
+  );
+}
+
 export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
   const [info, { refetch }] = createResource(api.agentsInfo);
   const [profile, setProfile] = createSignal<string | null>(null);
   const [draft, setDraft] = createSignal<Agents>({});
+  const [tab, setTab] = createSignal<TabId>("overview");
+  const [selectedHarness, setSelectedHarness] = createSignal<string | null>(null);
+  const [addHarnessOpen, setAddHarnessOpen] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [notice, setNotice] = createSignal<string | null>(null);
@@ -165,24 +307,41 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
   };
   const modelsFor = (id?: string) => catalogFor(id)?.models ?? [];
   const providerLabel = (id: string) => {
-    const name = draft().providers?.[id]?.name ?? info()?.providers?.[id]?.name ?? catalogById().get(id)?.name;
+    const name =
+      draft().providers?.[id]?.name ?? info()?.providers?.[id]?.name ?? catalogById().get(id)?.name;
     return name && name !== id ? `${name} (${id})` : id;
   };
 
   const profiles = () => info()?.profiles ?? [];
   const activeProfile = () => profiles().find((p) => p.profile === profile()) ?? undefined;
   const known = () => info()?.knownHarnesses ?? [];
-  const isKnown = (id: string) => known().some((h) => h.id === id);
-  const harnessEntries = () => Object.entries(draft().harnesses ?? {});
-  const customHarnesses = () => harnessEntries().filter(([id]) => !isKnown(id));
-  const providerEntries = () => Object.entries(draft().providers ?? {});
+  const knownById = createMemo(
+    () => new Map(known().map((h) => [h.id, h] as const)),
+  );
+  const isKnown = (id: string) => knownById().has(id);
+  const enabled = (id: string) => !!draft().harnesses?.[id];
+  const customHarnessIds = () =>
+    Object.keys(draft().harnesses ?? {})
+      .filter((id) => !isKnown(id))
+      .sort((a, b) => a.localeCompare(b));
+  const allHarnessIds = () => [...known().map((h) => h.id), ...customHarnessIds()];
+  const enabledCount = () => allHarnessIds().filter((id) => enabled(id)).length;
+  const providerIds = () => sortedProviderIds(draft().providers);
   const providerOptions = (current?: string) => {
     const ids = new Set<string>([
       ...Object.keys(info()?.providers ?? {}),
       ...Object.keys(draft().providers ?? {}),
     ]);
     if (current) ids.add(current);
-    return [...ids].sort();
+    return [...ids].sort((a, b) => a.localeCompare(b));
+  };
+
+  const dirty = () => {
+    const current = activeProfile();
+    if (!info() || !current) return false;
+    return (
+      stable(cleanAgents(draft())) !== stable(cleanAgents(current.agents ?? {}))
+    );
   };
 
   createEffect(() => {
@@ -196,13 +355,23 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
     setDraft(clone(selected?.agents));
   });
 
+  createEffect(() => {
+    const ids = allHarnessIds();
+    const current = selectedHarness();
+    if (current && ids.includes(current)) return;
+    const next =
+      ids.find((id) => !!draft().harnesses?.[id]) ??
+      ids.find((id) => info()?.activeHarnesses.some((h) => h.id === id)) ??
+      ids[0] ??
+      null;
+    setSelectedHarness(next);
+  });
+
   const selectProfile = (name: string) => {
     setProfile(name);
     setError(null);
     setNotice(null);
   };
-
-  const enabled = (id: string) => !!draft().harnesses?.[id];
 
   const toggleHarness = (id: string, on: boolean) =>
     setDraft((d) => {
@@ -264,11 +433,13 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
   const setHarnessDefault = (id: string, providerId: string) =>
     setHarness(id, (h) => (h.providers?.[providerId] ? { ...h, default: providerId } : h));
 
+  const harnessProviderIds = (id: string) => sortedProviderIds(draft().harnesses?.[id]?.providers);
+
   const removeHarness = (id: string) => toggleHarness(id, false);
 
   const addHarness = () => {
     const id = newHarness().trim();
-    if (!id) return;
+    if (!id || allHarnessIds().includes(id)) return;
     const dir = newDir().trim();
     setDraft((d) => ({
       ...d,
@@ -277,6 +448,30 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
     setNewHarness("");
     setNewDir("");
     setNotice(null);
+    setSelectedHarness(id);
+  };
+
+  const closeAddHarness = () => {
+    setAddHarnessOpen(false);
+    setNewHarness("");
+    setNewDir("");
+  };
+
+  const canAddHarness = () => {
+    const id = newHarness().trim();
+    return !!id && !allHarnessIds().includes(id);
+  };
+
+  const providerUsage = (pid: string) => {
+    const used: string[] = [];
+    for (const [hid, settings] of Object.entries(draft().harnesses ?? {})) {
+      if (!settings.providers?.[pid]) continue;
+      const label = knownById().get(hid)?.label ?? hid;
+      const multi = knownById().get(hid)?.multiProvider ?? false;
+      const isDefault = isDefaultFor(settings.providers, settings.default, pid);
+      used.push(multi && isDefault ? `${label} (default)` : label);
+    }
+    return used.sort((a, b) => a.localeCompare(b));
   };
 
   const setProvider = (id: string, patch: Partial<Provider>) =>
@@ -351,6 +546,8 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
   const exclude = () => draft().skills?.exclude ?? [];
   const isSelected = (name: string) =>
     include().length > 0 ? include().includes(name) : !exclude().includes(name);
+  const allSkills = () => info()?.skills ?? [];
+  const linkedSkills = () => allSkills().filter((skill) => isSelected(skill.name));
 
   const toggleSkill = (name: string, on: boolean) =>
     setDraft((d) => {
@@ -366,7 +563,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
           if (inc.length === 0) {
             // An empty include list means "everything"; exclude every skill
             // instead so turning off the last one really turns it off.
-            exc = (info()?.skills ?? []).map((s) => s.name);
+            exc = allSkills().map((s) => s.name);
           }
         }
       } else if (on) {
@@ -482,17 +679,59 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
     }
   };
 
+  const tabs = createMemo(() => [
+    { id: "overview", label: "Overview" },
+    {
+      id: "harnesses",
+      label: "Harnesses",
+      count: enabledCount(),
+      alert: conflicts().length > 0,
+    },
+    { id: "providers", label: "Providers", count: providerIds().length },
+    { id: "skills", label: "Skills", count: allSkills().length },
+  ]);
+
   return (
     <div class="flex h-full flex-col">
       <PageHeader title="AI agents" subtitle={info() ? `host · ${info()!.host}` : undefined}>
+        <Show when={profiles().length > 1}>
+          <label class="flex items-center gap-1.5">
+            <span class="text-xs text-muted-foreground max-sm:hidden">Profile</span>
+            <select
+              value={profile() ?? ""}
+              onChange={(e) => selectProfile(e.currentTarget.value)}
+              aria-label="Profile"
+              class="h-6 rounded-md border bg-background px-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-8 max-sm:text-[13px]"
+            >
+              <For each={profiles()}>
+                {(p) => (
+                  <option value={p.profile}>
+                    {p.profile}
+                    {hasAgents(p.agents) ? " · configured" : ""}
+                  </option>
+                )}
+              </For>
+            </select>
+          </label>
+        </Show>
+        <Show when={dirty()}>
+          <Badge tone="warning" class="max-sm:hidden">
+            Unsaved
+          </Badge>
+        </Show>
         <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={info.loading}>
           <RefreshCcw class={info.loading ? "animate-spin" : ""} />
           Refresh
         </Button>
-        <Button size="sm" onClick={() => void save()} disabled={saving() || !activeProfile()}>
+        <Button
+          size="sm"
+          onClick={() => void save()}
+          disabled={saving() || !activeProfile() || !dirty()}
+        >
           {saving() ? "Saving…" : "Save"}
         </Button>
       </PageHeader>
+
       <Show when={error()}>
         <div class="flex items-center justify-between gap-4 border-b bg-danger/10 px-4 py-2 text-xs text-danger">
           <span class="selectable">{error()}</span>
@@ -509,6 +748,23 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
           </Button>
         </div>
       </Show>
+      <Show when={info()?.blocked}>
+        {(blocked) => (
+          <div class="flex items-start gap-2 border-b bg-danger/10 px-4 py-2 text-xs text-danger">
+            <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
+            <span class="selectable">{blocked()}</span>
+          </div>
+        )}
+      </Show>
+      <Show when={conflicts().length > 0}>
+        <div class="flex items-start gap-2 border-b bg-conflict/10 px-4 py-2 text-xs text-conflict">
+          <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
+          <span class="selectable">
+            Already on disk, not managed by loadout: {conflicts().join(", ")}. Applying will ask you
+            to overwrite, adopt or skip each one in Changes; nothing is replaced automatically.
+          </span>
+        </div>
+      </Show>
       <Show when={info.error}>
         {(err) => (
           <div class="p-4 text-xs text-danger">
@@ -516,699 +772,1174 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
           </div>
         )}
       </Show>
+
       <Show when={info()}>
         {(data) => (
-          <div class="flex-1 overflow-y-auto p-4 sm:p-5">
-            <div class="mx-auto max-w-3xl space-y-4">
-              <Show when={data().blocked}>
-                {(blocked) => (
-                  <div class="flex items-start gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-                    <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
-                    <span class="selectable">{blocked()}</span>
-                  </div>
-                )}
-              </Show>
-
-              <Show when={conflicts().length > 0}>
-                <div class="flex items-start gap-2 rounded-md border border-conflict/40 bg-conflict/10 px-3 py-2 text-xs text-conflict">
-                  <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
-                  <span class="selectable">
-                    Already on disk, not managed by loadout: {conflicts().join(", ")}. Applying
-                    will ask you to overwrite, adopt or skip each one in Changes; nothing is
-                    replaced automatically.
-                  </span>
-                </div>
-              </Show>
-
-              <Show when={profiles().length > 1}>
-                <div class="flex flex-wrap items-center gap-1">
-                  <span class="mr-1 text-xs text-muted-foreground">Profile</span>
-                  <For each={profiles()}>
-                    {(p) => (
-                      <button
-                        type="button"
-                        onClick={() => selectProfile(p.profile)}
-                        class={cn(
-                          "flex h-6 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",
-                          profile() === p.profile
-                            ? "bg-accent font-medium"
-                            : "text-muted-foreground hover:bg-accent/50",
-                        )}
-                      >
-                        {p.profile}
-                        <Show when={hasAgents(p.agents)}>
-                          <span class="size-1.5 rounded-full bg-primary" />
-                        </Show>
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </Show>
-
-              <Show
-                when={activeProfile()}
-                fallback={<div class="text-xs text-muted-foreground">This host has no profiles.</div>}
-              >
-                <div class="text-[11px] text-muted-foreground">
-                  Editing profile{" "}
-                  <span class="font-mono text-foreground">{activeProfile()!.profile}</span> in{" "}
-                  <span class="font-mono">loadout.yaml</span>. Applying links the selected skills into
-                  each enabled harness and merges provider settings into their config files.
-                </div>
-
-                <Card>
-                  <CardHeader
-                    title="Providers"
-                    description="Model endpoints harnesses can use, with providers and models listed from models.dev. API keys are secret refs, resolved only at apply time."
-                  >
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void loadCatalog(true)}
-                      disabled={catalogLoading()}
-                    >
-                      <RefreshCcw class={catalogLoading() ? "animate-spin" : ""} />
-                      Update catalog
-                    </Button>
-                  </CardHeader>
-                  <Show when={catalogError()}>
-                    <div class="border-b bg-danger/10 px-4 py-2 text-[11px] text-danger">
-                      <span class="selectable">models.dev catalog unavailable: {catalogError()}</span>
-                    </div>
-                  </Show>
-                  <div class="divide-y">
-                    <For each={providerEntries()}>
-                      {([id, provider]) => (
-                        <div class="space-y-1.5 px-4 py-2">
-                          <div class="flex flex-wrap items-center gap-2">
-                            <span class="flex w-36 shrink-0 items-center gap-1.5">
-                              <span class="truncate font-mono text-[12px]">{id}</span>
-                              <Show when={catalogById().get(id)}>
-                                {(entry) => (
-                                  <span
-                                    class="shrink-0 text-[10px] text-muted-foreground"
-                                    title={`${entry().models.length} models in models.dev`}
-                                  >
-                                    {entry().models.length}
-                                  </span>
-                                )}
-                              </Show>
-                            </span>
-                            <input
-                              value={provider.name ?? ""}
-                              onInput={(e) => setProvider(id, { name: e.currentTarget.value })}
-                              placeholder="Display name (optional)"
-                              aria-label={`${id} display name`}
-                              class="h-7 min-w-32 flex-1 rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+          <Show
+            when={activeProfile()}
+            fallback={
+              <div class="p-4 text-xs text-muted-foreground">This host has no profiles.</div>
+            }
+          >
+            {(current) => (
+              <>
+                <Tabs
+                  tabs={tabs()}
+                  value={tab()}
+                  onChange={(id) => {
+                    if (tabIds.includes(id as TabId)) setTab(id as TabId);
+                  }}
+                />
+                <div class="min-h-0 flex-1">
+                  <Switch>
+                    <Match when={tab() === "overview"}>
+                      <div class="h-full overflow-y-auto p-4 sm:p-5">
+                        <div class="mx-auto max-w-5xl space-y-4">
+                          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                            <StatCard
+                              label="Active harnesses"
+                              value={data().activeHarnesses.length}
+                              hint={`${enabledCount()} enabled in ${current().profile}`}
+                              onClick={() => setTab("harnesses")}
                             />
-                            <select
-                              value={provider.api}
-                              onChange={(e) =>
-                                setProvider(id, { api: e.currentTarget.value as ProviderApi })
+                            <StatCard
+                              label="Providers"
+                              value={providerIds().length}
+                              hint={`in ${current().profile}`}
+                              onClick={() => setTab("providers")}
+                            />
+                            <StatCard
+                              label="Skills linked"
+                              value={linkedSkills().length}
+                              hint={`of ${allSkills().length} in source`}
+                              onClick={() => setTab("skills")}
+                            />
+                            <StatCard
+                              label="Upstream skills"
+                              value={pinnedSkills().length}
+                              hint="pinned in loadout.lock"
+                              onClick={() => setTab("skills")}
+                            />
+                          </div>
+
+                          <Card>
+                            <CardHeader
+                              title="On this host"
+                              description="Effective harnesses after all of this host's profiles are merged, with what is on disk."
+                            />
+                            <Show
+                              when={data().activeHarnesses.length > 0}
+                              fallback={
+                                <div class="p-4 text-xs text-muted-foreground">
+                                  No harness is enabled on this host yet. Enable one in Harnesses.
+                                </div>
                               }
-                              aria-label={`${id} API`}
-                              class="h-7 rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
                             >
-                              <For each={PROVIDER_APIS}>
-                                {(api) => <option value={api.value}>{api.label}</option>}
-                              </For>
-                            </select>
+                              <div class="divide-y">
+                                <For each={data().activeHarnesses}>
+                                  {(h) => (
+                                    <div class="space-y-3 p-4">
+                                      <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                        <span class="text-[13px] font-medium">{h.label}</span>
+                                        <span class="font-mono text-[11px] text-muted-foreground">
+                                          {h.id}
+                                        </span>
+                                        <span class="selectable ml-auto truncate font-mono text-[11px] text-muted-foreground">
+                                          {h.skillsDir}
+                                        </span>
+                                      </div>
+                                      <div class="grid gap-x-6 gap-y-3 md:grid-cols-2">
+                                        <div class="space-y-1.5">
+                                          <div class="text-[11px] font-medium text-muted-foreground">
+                                            Configured providers
+                                          </div>
+                                          <Show
+                                            when={sortedProviderIds(h.providers).length > 0}
+                                            fallback={
+                                              <div class="text-[11px] text-muted-foreground">
+                                                None configured in the repo.
+                                              </div>
+                                            }
+                                          >
+                                            <div class="flex flex-wrap gap-1.5">
+                                              <For each={sortedProviderIds(h.providers)}>
+                                                {(pid) => {
+                                                  const isDefault = () =>
+                                                    isDefaultFor(h.providers, h.default, pid);
+                                                  return (
+                                                    <Badge
+                                                      tone={isDefault() ? "success" : "neutral"}
+                                                      title={isDefault() ? "Default provider" : undefined}
+                                                    >
+                                                      {providerLabel(pid)}
+                                                      {h.providers[pid]?.model
+                                                        ? ` · ${h.providers[pid].model}`
+                                                        : ""}
+                                                      {isDefault() ? " · default" : ""}
+                                                    </Badge>
+                                                  );
+                                                }}
+                                              </For>
+                                            </div>
+                                          </Show>
+                                        </div>
+                                        <div class="space-y-1.5">
+                                          <div class="text-[11px] font-medium text-muted-foreground">
+                                            Skills directory
+                                          </div>
+                                          <Show
+                                            when={h.entries.length > 0}
+                                            fallback={
+                                              <div class="text-[11px] text-muted-foreground">
+                                                Directory is empty.
+                                              </div>
+                                            }
+                                          >
+                                            <div class="space-y-1">
+                                              <For each={h.entries}>
+                                                {(entry) => (
+                                                  <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                                                    <span class="w-40 truncate font-mono">
+                                                      {entry.name}
+                                                    </span>
+                                                    <Badge tone={entryMeta[entry.state].tone}>
+                                                      {entryMeta[entry.state].label}
+                                                    </Badge>
+                                                    <span class="min-w-0 flex-1 truncate text-muted-foreground">
+                                                      {entry.kind}
+                                                    </span>
+                                                  </div>
+                                                )}
+                                              </For>
+                                            </div>
+                                          </Show>
+                                        </div>
+                                        <Show when={h.existingProviders.length > 0}>
+                                          <div class="space-y-1.5 md:col-span-2">
+                                            <div class="text-[11px] font-medium text-muted-foreground">
+                                              Provider config on disk
+                                            </div>
+                                            <div class="space-y-1">
+                                              <For each={h.existingProviders}>
+                                                {(provider) => (
+                                                  <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                                                    <span class="w-44 truncate font-mono">
+                                                      {provider.id}
+                                                      {provider.isDefault ? " (default)" : ""}
+                                                    </span>
+                                                    <Badge tone={entryMeta[provider.state].tone}>
+                                                      {entryMeta[provider.state].label}
+                                                    </Badge>
+                                                    <span class="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                                                      {[provider.baseUrl, provider.models.join(", ")]
+                                                        .filter(Boolean)
+                                                        .join(" · ")}
+                                                    </span>
+                                                  </div>
+                                                )}
+                                              </For>
+                                            </div>
+                                          </div>
+                                        </Show>
+                                      </div>
+                                    </div>
+                                  )}
+                                </For>
+                              </div>
+                              <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
+                                Applying in Changes links the selected skills into each harness and
+                                merges provider settings into their config files. Managed entries
+                                were written by loadout; unmanaged entries are left alone; conflicts
+                                ask before replacing.
+                              </div>
+                            </Show>
+                          </Card>
+                        </div>
+                      </div>
+                    </Match>
+
+                    <Match when={tab() === "harnesses"}>
+                      <div class="flex h-full min-h-0 flex-col md:flex-row">
+                        <aside class="hidden w-60 shrink-0 flex-col border-r md:flex">
+                          <div class="flex items-center justify-between gap-2 border-b px-3 py-2">
+                            <span class="text-[11px] font-medium text-muted-foreground">
+                              Harnesses
+                            </span>
                             <Button
-                              size="icon"
+                              size="sm"
                               variant="ghost"
-                              aria-label={`Remove provider ${id}`}
-                              onClick={() => removeProvider(id)}
+                              onClick={() => setAddHarnessOpen(true)}
                             >
-                              <Trash2 />
+                              <Plus /> Custom
                             </Button>
                           </div>
-                          <div class="flex flex-wrap gap-2">
-                            <input
-                              value={provider.baseUrl}
-                              onInput={(e) => setProvider(id, { baseUrl: e.currentTarget.value })}
-                              placeholder="https://api.example.com/v1"
-                              aria-label={`${id} base URL`}
-                              class="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
-                            />
-                            <input
-                              value={provider.apiKey ?? ""}
-                              onInput={(e) => setProvider(id, { apiKey: e.currentTarget.value })}
-                              placeholder="API key ref, e.g. dotenv://~/.env#MY_API_KEY"
-                              aria-label={`${id} API key reference`}
-                              class="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </For>
-                    <div class="flex flex-wrap items-center gap-2 px-4 py-2">
-                      <input
-                        list="models-dev-providers"
-                        value={newProvider()}
-                        onInput={(e) => setNewProvider(e.currentTarget.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") addProvider();
-                        }}
-                        placeholder="models.dev provider id"
-                        aria-label="New provider id"
-                        class="h-7 w-44 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
-                      />
-                      <datalist id="models-dev-providers">
-                        <For each={addableProviders()}>
-                          {(provider) => <option value={provider.id}>{provider.name}</option>}
-                        </For>
-                      </datalist>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={addProvider}
-                        disabled={!newProvider().trim() || !!draft().providers?.[newProvider().trim()]}
-                      >
-                        <Plus /> Add provider
-                      </Button>
-                    </div>
-                  </div>
-                  <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
-                    Pick a models.dev provider to fill its API, base URL and default key reference;
-                    any other id is added as a custom endpoint. Use{" "}
-                    <span class="font-mono">dotenv://~/.env#NAME</span>,{" "}
-                    <span class="font-mono">keychain://service/account</span> or{" "}
-                    <span class="font-mono">op://vault/item/field</span> for the API key. Literal keys
-                    are rejected; files that receive a resolved key are written with mode 0600 and
-                    their diffs are hidden.
-                  </div>
-                </Card>
-
-                <Card>
-                  <CardHeader
-                    title="Harnesses"
-                    description="Agent tools that read skills. Enable one to link the skills into its directory and configure its providers."
-                  />
-                  <div class="divide-y">
-                    <For each={known()}>
-                      {(h) => {
-                        const settings = () => draft().harnesses?.[h.id];
-                        return (
-                          <div class="px-4 py-2">
-                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                              <label class="flex w-48 shrink-0 items-center gap-2 text-[13px]">
-                                <input
-                                  type="checkbox"
-                                  checked={enabled(h.id)}
-                                  onChange={(e) => toggleHarness(h.id, e.currentTarget.checked)}
-                                  class="size-3.5 accent-primary"
-                                />
-                                <span class="min-w-0">
-                                  <span class="block truncate">{h.label}</span>
-                                  <span class="block truncate font-mono text-[11px] text-muted-foreground">
-                                    {h.id}
-                                  </span>
-                                </span>
-                              </label>
-                              <input
-                                value={settings()?.skillsDir ?? ""}
-                                onInput={(e) => setSkillsDir(h.id, e.currentTarget.value)}
-                                disabled={!enabled(h.id)}
-                                placeholder={h.defaultSkillsDir}
-                                aria-label={`${h.id} skills directory`}
-                                class="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50 max-sm:h-9 max-sm:text-base"
-                              />
+                          <div class="flex-1 space-y-3 overflow-y-auto p-1.5">
+                            <div class="space-y-0.5">
+                              <div class="px-2 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground">
+                                Built-in
+                              </div>
+                              <For each={known()}>
+                                {(h) => (
+                                  <HarnessListItem
+                                    id={h.id}
+                                    label={h.label}
+                                    selected={selectedHarness() === h.id}
+                                    enabled={enabled(h.id)}
+                                    onSelect={() => setSelectedHarness(h.id)}
+                                    onToggle={(on) => toggleHarness(h.id, on)}
+                                  />
+                                )}
+                              </For>
                             </div>
-                            <Show when={enabled(h.id) && h.providerConfig}>
-                              <div class="mt-1.5 space-y-1.5 pl-5">
-                                <For
-                                  each={Object.entries(settings()?.providers ?? {}).sort(([a], [b]) =>
-                                    a.localeCompare(b),
+                            <Show when={customHarnessIds().length > 0}>
+                              <div class="space-y-0.5">
+                                <div class="px-2 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground">
+                                  Custom
+                                </div>
+                                <For each={customHarnessIds()}>
+                                  {(id) => (
+                                    <HarnessListItem
+                                      id={id}
+                                      label={id}
+                                      selected={selectedHarness() === id}
+                                      enabled={enabled(id)}
+                                      onSelect={() => setSelectedHarness(id)}
+                                      onToggle={(on) => toggleHarness(id, on)}
+                                    />
                                   )}
-                                >
-                                  {([pid]) => {
-                                    const configured = () => settings()?.providers ?? {};
-                                    const isDefault = () =>
-                                      settings()?.default === pid ||
-                                      (!settings()?.default &&
-                                        Object.keys(configured()).length === 1);
-                                    return (
+                                </For>
+                              </div>
+                            </Show>
+                          </div>
+                        </aside>
+
+                        <div class="flex items-center gap-2 border-b p-3 md:hidden">
+                          <select
+                            value={selectedHarness() ?? ""}
+                            onChange={(e) => setSelectedHarness(e.currentTarget.value)}
+                            aria-label="Harness"
+                            class={cn(inputClass, "min-w-0 flex-1")}
+                          >
+                            <For each={allHarnessIds()}>
+                              {(id) => (
+                                <option value={id}>
+                                  {knownById().get(id)?.label ?? id}
+                                  {enabled(id) ? "" : " (disabled)"}
+                                </option>
+                              )}
+                            </For>
+                          </select>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setAddHarnessOpen(true)}
+                            aria-label="Add custom harness"
+                          >
+                            <Plus />
+                          </Button>
+                        </div>
+
+                        <section class="min-w-0 flex-1 overflow-y-auto">
+                          <Show
+                            when={selectedHarness()}
+                            fallback={
+                              <div class="p-6 text-xs text-muted-foreground">
+                                Select a harness to configure it.
+                              </div>
+                            }
+                          >
+                            {(id) => {
+                              const knownEntry = () => knownById().get(id());
+                              const settings = () => draft().harnesses?.[id()];
+                              const active = () =>
+                                info()?.activeHarnesses.find((h) => h.id === id());
+                              const configuredIds = () => harnessProviderIds(id());
+                              const availableProviders = () =>
+                                providerOptions().filter((pid) => !settings()?.providers?.[pid]);
+                              return (
+                                <div class="mx-auto max-w-3xl space-y-6 p-4 sm:p-5">
+                                  <div class="flex flex-wrap items-start justify-between gap-3">
+                                    <div class="min-w-0">
                                       <div class="flex flex-wrap items-center gap-2">
-                                        <Show when={h.multiProvider}>
-                                          <input
-                                            type="radio"
-                                            name={`default-${h.id}`}
-                                            checked={isDefault()}
-                                            onChange={() => setHarnessDefault(h.id, pid)}
-                                            aria-label={`${h.id}: default provider ${pid}`}
-                                            title="Default provider"
-                                            class="size-3.5 accent-primary"
-                                          />
+                                        <h2 class="text-[15px] font-semibold">
+                                          {knownEntry()?.label ?? id()}
+                                        </h2>
+                                        <Show when={!knownEntry()}>
+                                          <Badge tone="neutral">custom</Badge>
                                         </Show>
-                                        <span class="min-w-28 max-w-48 truncate text-[12px]">
-                                          {providerLabel(pid)}
+                                      </div>
+                                      <div class="font-mono text-[11px] text-muted-foreground">
+                                        {id()}
+                                      </div>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                      <label class="flex items-center gap-2 text-xs">
+                                        <span class="text-muted-foreground">
+                                          {enabled(id()) ? "Enabled" : "Disabled"}
                                         </span>
-                                        <input
-                                          list={`models-${h.id}-${pid}`}
-                                          value={settings()?.providers?.[pid]?.model ?? ""}
-                                          onInput={(e) =>
-                                            setHarnessModel(h.id, pid, e.currentTarget.value)
-                                          }
-                                          placeholder={
-                                            modelsFor(pid).length > 0
-                                              ? `model (${modelsFor(pid).length} from models.dev)`
-                                              : "model (optional)"
-                                          }
-                                          aria-label={`${h.id} ${pid} model`}
-                                          class="h-7 min-w-36 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
+                                        <Toggle
+                                          checked={enabled(id())}
+                                          onChange={(on) => toggleHarness(id(), on)}
+                                          label={`Enable ${knownEntry()?.label ?? id()}`}
                                         />
-                                        <datalist id={`models-${h.id}-${pid}`}>
-                                          <For each={modelsFor(pid)}>
-                                            {(model) => <option value={model.id}>{model.name}</option>}
-                                          </For>
-                                        </datalist>
+                                      </label>
+                                      <Show when={!knownEntry()}>
                                         <Button
                                           size="icon"
                                           variant="ghost"
-                                          aria-label={`Remove ${pid} from ${h.id}`}
-                                          onClick={() => removeHarnessProvider(h.id, pid)}
+                                          aria-label={`Remove ${id()}`}
+                                          title="Remove custom harness"
+                                          onClick={() => removeHarness(id())}
                                         >
                                           <Trash2 />
                                         </Button>
+                                      </Show>
+                                    </div>
+                                  </div>
+
+                                  <Show
+                                    when={enabled(id())}
+                                    fallback={
+                                      <div class="rounded-md border bg-muted/30 px-3 py-2.5">
+                                        <div class="text-xs">
+                                          This harness is disabled for the profile{" "}
+                                          <span class="font-mono">{current().profile}</span>.
+                                        </div>
+                                        <div class="mt-0.5 text-[11px] text-muted-foreground">
+                                          Enable it to link skills into its directory
+                                          {knownEntry()?.providerConfig
+                                            ? " and merge provider settings into its config file."
+                                            : "."}
+                                        </div>
+                                        <div class="pt-2">
+                                          <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => toggleHarness(id(), true)}
+                                          >
+                                            <Plus /> Enable {knownEntry()?.label ?? id()}
+                                          </Button>
+                                        </div>
+                                      </div>
+                                    }
+                                  >
+                                    <section class="space-y-2">
+                                      <h3 class="text-[13px] font-semibold">Skills</h3>
+                                      <Field
+                                        label="Skills directory"
+                                        hint={
+                                          knownEntry()?.defaultSkillsDir ? (
+                                            <>
+                                              Leave empty to use the default{" "}
+                                              <span class="font-mono">
+                                                {knownEntry()!.defaultSkillsDir}
+                                              </span>
+                                              .
+                                            </>
+                                          ) : (
+                                            "Required for a custom harness: a ~/… or absolute path."
+                                          )
+                                        }
+                                      >
+                                        <input
+                                          value={settings()?.skillsDir ?? ""}
+                                          onInput={(e) =>
+                                            setSkillsDir(id(), e.currentTarget.value)
+                                          }
+                                          placeholder={
+                                            knownEntry()?.defaultSkillsDir ??
+                                            "~/.my-agent/skills"
+                                          }
+                                          aria-label={`${id()} skills directory`}
+                                          class={cn(inputClass, "font-mono")}
+                                        />
+                                      </Field>
+                                    </section>
+
+                                    <Show
+                                      when={knownEntry()?.providerConfig}
+                                      fallback={
+                                        <section class="space-y-2">
+                                          <h3 class="text-[13px] font-semibold">Providers</h3>
+                                          <div class="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                                            Skills only — loadout does not write provider config for
+                                            this harness.
+                                          </div>
+                                        </section>
+                                      }
+                                    >
+                                      {(configPath) => (
+                                        <section class="space-y-3">
+                                          <div>
+                                            <h3 class="text-[13px] font-semibold">Providers</h3>
+                                            <div class="text-[11px] text-muted-foreground">
+                                              Merged into{" "}
+                                              <span class="selectable font-mono">
+                                                {configPath()}
+                                              </span>
+                                              .
+                                            </div>
+                                          </div>
+                                          <Show when={configuredIds().length > 0}>
+                                            <div class="space-y-2">
+                                              <For each={configuredIds()}>
+                                                {(pid) => {
+                                                  const isDefault = () =>
+                                                    isDefaultFor(
+                                                      settings()?.providers,
+                                                      settings()?.default,
+                                                      pid,
+                                                    );
+                                                  return (
+                                                    <div class="flex flex-wrap items-center gap-2 rounded-md border bg-background px-2.5 py-2">
+                                                      <Show when={knownEntry()?.multiProvider}>
+                                                        <input
+                                                          type="radio"
+                                                          name={`default-${id()}`}
+                                                          checked={isDefault()}
+                                                          onChange={() =>
+                                                            setHarnessDefault(id(), pid)
+                                                          }
+                                                          aria-label={`${id()}: default provider ${pid}`}
+                                                          title="Default provider"
+                                                          class="size-3.5 accent-primary"
+                                                        />
+                                                      </Show>
+                                                      <span
+                                                        class="min-w-32 max-w-56 flex-1 truncate text-[12px]"
+                                                        title={pid}
+                                                      >
+                                                        {providerLabel(pid)}
+                                                      </span>
+                                                      <input
+                                                        list={`models-${id()}-${pid}`}
+                                                        value={
+                                                          settings()?.providers?.[pid]?.model ?? ""
+                                                        }
+                                                        onInput={(e) =>
+                                                          setHarnessModel(
+                                                            id(),
+                                                            pid,
+                                                            e.currentTarget.value,
+                                                          )
+                                                        }
+                                                        placeholder={
+                                                          modelsFor(pid).length > 0
+                                                            ? `Model (${modelsFor(pid).length} available)`
+                                                            : "Model (optional)"
+                                                        }
+                                                        aria-label={`${id()} ${pid} model`}
+                                                        class={cn(
+                                                          inputClass,
+                                                          "min-w-36 flex-1 font-mono sm:max-w-72",
+                                                        )}
+                                                      />
+                                                      <datalist id={`models-${id()}-${pid}`}>
+                                                        <For each={modelsFor(pid)}>
+                                                          {(model) => (
+                                                            <option value={model.id}>
+                                                              {model.name}
+                                                            </option>
+                                                          )}
+                                                        </For>
+                                                      </datalist>
+                                                      <Button
+                                                        size="icon"
+                                                        variant="ghost"
+                                                        aria-label={`Remove ${pid} from ${id()}`}
+                                                        onClick={() =>
+                                                          removeHarnessProvider(id(), pid)
+                                                        }
+                                                      >
+                                                        <Trash2 />
+                                                      </Button>
+                                                    </div>
+                                                  );
+                                                }}
+                                              </For>
+                                            </div>
+                                          </Show>
+                                          <Show
+                                            when={
+                                              knownEntry()?.multiProvider ||
+                                              configuredIds().length === 0
+                                            }
+                                            fallback={
+                                              <div class="text-[11px] text-muted-foreground">
+                                                {knownEntry()?.label} supports one provider.
+                                              </div>
+                                            }
+                                          >
+                                            <div class="flex flex-wrap items-center gap-2">
+                                              <Show
+                                                when={availableProviders().length > 0}
+                                                fallback={
+                                                  <span class="text-[11px] text-muted-foreground">
+                                                    <Show
+                                                      when={providerIds().length === 0}
+                                                      fallback="All providers are configured for this harness."
+                                                    >
+                                                      No providers defined yet.{" "}
+                                                      <button
+                                                        type="button"
+                                                        class="text-primary underline-offset-2 hover:underline"
+                                                        onClick={() => setTab("providers")}
+                                                      >
+                                                        Add one in Providers
+                                                      </button>
+                                                      .
+                                                    </Show>
+                                                  </span>
+                                                }
+                                              >
+                                                <select
+                                                  value=""
+                                                  onChange={(e) => {
+                                                    addHarnessProvider(
+                                                      id(),
+                                                      e.currentTarget.value,
+                                                    );
+                                                    e.currentTarget.value = "";
+                                                  }}
+                                                  aria-label={`${id()} add provider`}
+                                                  class={cn(
+                                                    inputClass,
+                                                    "w-auto min-w-40 sm:max-w-64",
+                                                  )}
+                                                >
+                                                  <option value="">Add provider…</option>
+                                                  <For each={availableProviders()}>
+                                                    {(pid) => (
+                                                      <option value={pid}>
+                                                        {providerLabel(pid)}
+                                                      </option>
+                                                    )}
+                                                  </For>
+                                                </select>
+                                              </Show>
+                                              <Show
+                                                when={
+                                                  configuredIds().length > 0 &&
+                                                  knownEntry()?.multiProvider
+                                                }
+                                              >
+                                                <span class="text-[11px] text-muted-foreground">
+                                                  The selected radio marks the default provider.
+                                                </span>
+                                              </Show>
+                                            </div>
+                                          </Show>
+                                        </section>
+                                      )}
+                                    </Show>
+
+                                    <Show when={active()}>
+                                      {(host) => (
+                                        <section class="space-y-3 border-t pt-4">
+                                          <div>
+                                            <h3 class="text-[13px] font-semibold">On this host</h3>
+                                            <div class="text-[11px] text-muted-foreground">
+                                              After merging all of this host's profiles.
+                                            </div>
+                                          </div>
+                                          <div class="grid gap-4 md:grid-cols-2">
+                                            <div class="space-y-1.5">
+                                              <div class="text-[11px] font-medium text-muted-foreground">
+                                                Skills directory
+                                              </div>
+                                              <div class="selectable truncate font-mono text-[11px] text-muted-foreground">
+                                                {host().skillsDir}
+                                              </div>
+                                              <Show
+                                                when={host().entries.length > 0}
+                                                fallback={
+                                                  <div class="text-[11px] text-muted-foreground">
+                                                    Directory is empty.
+                                                  </div>
+                                                }
+                                              >
+                                                <div class="space-y-1">
+                                                  <For each={host().entries}>
+                                                    {(entry) => (
+                                                      <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                                                        <span class="w-40 truncate font-mono">
+                                                          {entry.name}
+                                                        </span>
+                                                        <Badge tone={entryMeta[entry.state].tone}>
+                                                          {entryMeta[entry.state].label}
+                                                        </Badge>
+                                                        <span class="min-w-0 flex-1 truncate text-muted-foreground">
+                                                          {entry.kind}
+                                                        </span>
+                                                      </div>
+                                                    )}
+                                                  </For>
+                                                </div>
+                                              </Show>
+                                            </div>
+                                            <div class="space-y-1.5">
+                                              <div class="text-[11px] font-medium text-muted-foreground">
+                                                Provider config on disk
+                                              </div>
+                                              <Show
+                                                when={host().existingProviders.length > 0}
+                                                fallback={
+                                                  <div class="text-[11px] text-muted-foreground">
+                                                    No providers found in the harness config.
+                                                  </div>
+                                                }
+                                              >
+                                                <div class="space-y-1">
+                                                  <For each={host().existingProviders}>
+                                                    {(provider) => (
+                                                      <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                                                        <span class="w-36 truncate font-mono">
+                                                          {provider.id}
+                                                          {provider.isDefault ? " (default)" : ""}
+                                                        </span>
+                                                        <Badge
+                                                          tone={entryMeta[provider.state].tone}
+                                                        >
+                                                          {entryMeta[provider.state].label}
+                                                        </Badge>
+                                                        <span class="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                                                          {[
+                                                            provider.baseUrl,
+                                                            provider.models.join(", "),
+                                                          ]
+                                                            .filter(Boolean)
+                                                            .join(" · ")}
+                                                        </span>
+                                                      </div>
+                                                    )}
+                                                  </For>
+                                                </div>
+                                              </Show>
+                                            </div>
+                                          </div>
+                                          <div class="text-[11px] text-muted-foreground">
+                                            Managed entries are linked by loadout; unmanaged entries
+                                            are left alone; conflicts ask before replacing when you
+                                            apply in Changes.
+                                          </div>
+                                        </section>
+                                      )}
+                                    </Show>
+                                    <Show when={enabled(id()) && !active()}>
+                                      <p class="text-[11px] text-muted-foreground">
+                                        Save and refresh to see what this harness has on disk.
+                                      </p>
+                                    </Show>
+                                  </Show>
+                                </div>
+                              );
+                            }}
+                          </Show>
+                        </section>
+                      </div>
+                    </Match>
+
+                    <Match when={tab() === "providers"}>
+                      <div class="h-full overflow-y-auto p-4 sm:p-5">
+                        <div class="mx-auto max-w-4xl space-y-4">
+                          <Card>
+                            <CardHeader
+                              title="Providers"
+                              description="Endpoints harnesses can use. Keys are secret refs, resolved only at apply time."
+                            >
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => void loadCatalog(true)}
+                                disabled={catalogLoading()}
+                              >
+                                <RefreshCcw class={catalogLoading() ? "animate-spin" : ""} />
+                                Update catalog
+                              </Button>
+                            </CardHeader>
+                            <Show when={catalogError()}>
+                              <div class="border-b bg-danger/10 px-4 py-2 text-[11px] text-danger">
+                                <span class="selectable">
+                                  models.dev catalog unavailable: {catalogError()}
+                                </span>
+                              </div>
+                            </Show>
+                            <Show
+                              when={providerIds().length > 0}
+                              fallback={
+                                <div class="p-4 text-xs text-muted-foreground">
+                                  No providers yet. Add one below; picking a models.dev provider
+                                  fills its API, base URL and default key reference.
+                                </div>
+                              }
+                            >
+                              <div class="divide-y">
+                                <For each={providerIds()}>
+                                  {(id) => {
+                                    const provider = () => draft().providers?.[id];
+                                    const entry = () => catalogById().get(id);
+                                    const usage = () => providerUsage(id);
+                                    return (
+                                      <Show when={provider()}>
+                                        {(p) => (
+                                          <div class="space-y-3 p-4">
+                                            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                              <span class="font-mono text-[12px] font-medium">
+                                                {id}
+                                              </span>
+                                              <span class="text-[11px] text-muted-foreground">
+                                                {apiLabel(p().api)}
+                                              </span>
+                                              <Show when={entry()}>
+                                                {(c) => (
+                                                  <Badge
+                                                    tone="neutral"
+                                                    title={`${c().models.length} models in models.dev`}
+                                                  >
+                                                    {c().models.length} models
+                                                  </Badge>
+                                                )}
+                                              </Show>
+                                              <Show when={usage().length > 0}>
+                                                <span class="min-w-0 truncate text-[11px] text-muted-foreground">
+                                                  Used by {usage().join(", ")}
+                                                </span>
+                                              </Show>
+                                              <Button
+                                                size="icon"
+                                                variant="ghost"
+                                                class="ml-auto"
+                                                aria-label={`Remove provider ${id}`}
+                                                title="Remove provider"
+                                                onClick={() => removeProvider(id)}
+                                              >
+                                                <Trash2 />
+                                              </Button>
+                                            </div>
+                                            <div class="grid gap-3 sm:grid-cols-2">
+                                              <Field label="Display name">
+                                                <input
+                                                  value={p().name ?? ""}
+                                                  onInput={(e) =>
+                                                    setProvider(id, {
+                                                      name: e.currentTarget.value,
+                                                    })
+                                                  }
+                                                  placeholder={id}
+                                                  aria-label={`${id} display name`}
+                                                  class={inputClass}
+                                                />
+                                              </Field>
+                                              <Field label="API">
+                                                <select
+                                                  value={p().api}
+                                                  onChange={(e) =>
+                                                    setProvider(id, {
+                                                      api: e.currentTarget.value as ProviderApi,
+                                                    })
+                                                  }
+                                                  aria-label={`${id} API`}
+                                                  class={inputClass}
+                                                >
+                                                  <For each={PROVIDER_APIS}>
+                                                    {(api) => (
+                                                      <option value={api.value}>{api.label}</option>
+                                                    )}
+                                                  </For>
+                                                </select>
+                                              </Field>
+                                              <Field label="Base URL">
+                                                <input
+                                                  value={p().baseUrl}
+                                                  onInput={(e) =>
+                                                    setProvider(id, {
+                                                      baseUrl: e.currentTarget.value,
+                                                    })
+                                                  }
+                                                  placeholder="https://api.example.com/v1"
+                                                  aria-label={`${id} base URL`}
+                                                  class={cn(inputClass, "font-mono")}
+                                                />
+                                              </Field>
+                                              <Field label="API key ref">
+                                                <input
+                                                  value={p().apiKey ?? ""}
+                                                  onInput={(e) =>
+                                                    setProvider(id, {
+                                                      apiKey: e.currentTarget.value,
+                                                    })
+                                                  }
+                                                  placeholder="dotenv://~/.env#MY_API_KEY"
+                                                  aria-label={`${id} API key reference`}
+                                                  class={cn(inputClass, "font-mono")}
+                                                />
+                                              </Field>
+                                            </div>
+                                          </div>
+                                        )}
+                                      </Show>
+                                    );
+                                  }}
+                                </For>
+                              </div>
+                            </Show>
+                            <div class="space-y-1.5 border-t px-4 py-3">
+                              <div class="text-[11px] font-medium text-muted-foreground">
+                                Add provider
+                              </div>
+                              <div class="flex flex-wrap items-center gap-2">
+                                <input
+                                  list="models-dev-providers"
+                                  value={newProvider()}
+                                  onInput={(e) => setNewProvider(e.currentTarget.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") addProvider();
+                                  }}
+                                  placeholder="models.dev provider id or custom id"
+                                  aria-label="New provider id"
+                                  class={cn(
+                                    inputClass,
+                                    "w-auto min-w-52 flex-1 font-mono sm:max-w-80",
+                                  )}
+                                />
+                                <datalist id="models-dev-providers">
+                                  <For each={addableProviders()}>
+                                    {(provider) => (
+                                      <option value={provider.id}>{provider.name}</option>
+                                    )}
+                                  </For>
+                                </datalist>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={addProvider}
+                                  disabled={
+                                    !newProvider().trim() ||
+                                    !!draft().providers?.[newProvider().trim()]
+                                  }
+                                >
+                                  <Plus /> Add provider
+                                </Button>
+                              </div>
+                            </div>
+                            <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
+                              Pick a models.dev provider to fill its API, base URL and default key
+                              reference; any other id is added as a custom endpoint. Use{" "}
+                              <span class="font-mono">dotenv://~/.env#NAME</span>,{" "}
+                              <span class="font-mono">keychain://service/account</span> or{" "}
+                              <span class="font-mono">op://vault/item/field</span> for the API key.
+                              Literal keys are rejected; files that receive a resolved key are
+                              written with mode 0600 and their diffs are hidden.
+                            </div>
+                          </Card>
+                        </div>
+                      </div>
+                    </Match>
+
+                    <Match when={tab() === "skills"}>
+                      <div class="h-full overflow-y-auto p-4 sm:p-5">
+                        <div class="mx-auto max-w-4xl space-y-4">
+                          <Card>
+                            <CardHeader
+                              title="Skills source"
+                              description="Directory in the repo whose subdirectories hold SKILL.md files."
+                            />
+                            <div class="space-y-2 p-4">
+                              <Field
+                                label="Source directory"
+                                hint={
+                                  <>
+                                    Relative to the repo. Leave empty to use{" "}
+                                    <span class="font-mono">{DEFAULT_SOURCE}</span>.
+                                  </>
+                                }
+                              >
+                                <input
+                                  value={source()}
+                                  onInput={(e) => setSource(e.currentTarget.value)}
+                                  placeholder={DEFAULT_SOURCE}
+                                  aria-label="Skills source"
+                                  class={cn(inputClass, "font-mono")}
+                                />
+                              </Field>
+                              <Show when={(source().trim() || DEFAULT_SOURCE) !== data().source}>
+                                <div class="text-[11px] text-warning">
+                                  Save and refresh to rescan the new source.
+                                </div>
+                              </Show>
+                            </div>
+                          </Card>
+
+                          <Card>
+                            <CardHeader
+                              title="Skills"
+                              description={
+                                include().length > 0
+                                  ? "Only the checked skills are linked into enabled harnesses."
+                                  : "Every skill is linked into enabled harnesses except the unchecked ones."
+                              }
+                            >
+                              <Badge tone="neutral">
+                                {linkedSkills().length} of {allSkills().length} linked
+                              </Badge>
+                            </CardHeader>
+                            <Show
+                              when={allSkills().length > 0}
+                              fallback={
+                                <div class="space-y-1 p-4 text-xs text-muted-foreground">
+                                  <div>
+                                    No skills found in{" "}
+                                    <span class="font-mono">{data().source}</span>.
+                                  </div>
+                                  <div>
+                                    Add a{" "}
+                                    <span class="font-mono">&lt;name&gt;/SKILL.md</span> directory
+                                    there, then refresh. If you just changed the source, save first.
+                                  </div>
+                                </div>
+                              }
+                            >
+                              <div class="divide-y">
+                                <For each={allSkills()}>
+                                  {(skill) => {
+                                    const pinned = () =>
+                                      pinnedSkills().some((p) => p.name === skill.name);
+                                    return (
+                                      <label class="flex cursor-pointer items-start gap-3 px-4 py-2.5 hover:bg-accent/40">
+                                        <input
+                                          type="checkbox"
+                                          checked={isSelected(skill.name)}
+                                          onChange={(e) =>
+                                            toggleSkill(skill.name, e.currentTarget.checked)
+                                          }
+                                          class="mt-0.5 size-3.5 accent-primary"
+                                        />
+                                        <span class="min-w-0 flex-1">
+                                          <span class="flex flex-wrap items-center gap-1.5">
+                                            <span class="font-mono text-[12px]">{skill.name}</span>
+                                            <Show when={pinned()}>
+                                              <Badge tone="neutral">upstream</Badge>
+                                            </Show>
+                                          </span>
+                                          <Show when={skill.description}>
+                                            <span class="mt-0.5 block text-[11px] text-muted-foreground">
+                                              {skill.description}
+                                            </span>
+                                          </Show>
+                                        </span>
+                                      </label>
+                                    );
+                                  }}
+                                </For>
+                              </div>
+                            </Show>
+                          </Card>
+
+                          <Card>
+                            <CardHeader
+                              title="Upstream skills"
+                              description="Skills pinned to upstream git repositories in loadout.lock."
+                            >
+                              <div class="flex flex-wrap items-center gap-1.5">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void checkSkills()}
+                                  disabled={
+                                    checking() ||
+                                    updating() !== null ||
+                                    pinnedSkills().length === 0
+                                  }
+                                >
+                                  <RefreshCcw class={checking() ? "animate-spin" : ""} />
+                                  Check for updates
+                                </Button>
+                                <Show when={updatable().length > 0}>
+                                  <Button
+                                    size="sm"
+                                    onClick={() => void updateSkills(updatable())}
+                                    disabled={updating() !== null}
+                                  >
+                                    <Download
+                                      class={updating() === "all" ? "animate-pulse" : ""}
+                                    />
+                                    {updating() === "all"
+                                      ? "Updating…"
+                                      : `Update all (${updatable().length})`}
+                                  </Button>
+                                </Show>
+                              </div>
+                            </CardHeader>
+                            <Show
+                              when={pinnedSkills().length > 0}
+                              fallback={
+                                <div class="p-4 text-xs text-muted-foreground">
+                                  No upstream skills pinned in{" "}
+                                  <span class="font-mono">loadout.lock</span>. Local skills are
+                                  managed directly in the repo.
+                                </div>
+                              }
+                            >
+                              <div class="divide-y">
+                                <For each={pinnedSkills()}>
+                                  {(skill) => {
+                                    const status = () => statusFor(skill.name);
+                                    const canUpdate = () => !skill.dirty && needsUpdate(skill.name);
+                                    return (
+                                      <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
+                                        <span class="w-52 min-w-0 shrink-0">
+                                          <span class="block truncate font-mono text-[12px]">
+                                            {skill.name}
+                                          </span>
+                                          <span class="block truncate font-mono text-[11px] text-muted-foreground">
+                                            {skill.source}@{skill.ref}
+                                            {skill.path ? ` · ${skill.path}` : ""}
+                                          </span>
+                                        </span>
+                                        <span class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                                          <Badge tone={skill.present ? "neutral" : "warning"}>
+                                            {skill.present ? "in repo" : "not in repo"}
+                                          </Badge>
+                                          <Show when={skill.dirty}>
+                                            <Badge tone="warning">uncommitted</Badge>
+                                          </Show>
+                                          <Badge tone={skill.commit ? "neutral" : "warning"}>
+                                            {shortCommit(skill.commit)}
+                                          </Badge>
+                                          <Show when={status()}>
+                                            {(current) => (
+                                              <>
+                                                <Show when={current().state === "up-to-date"}>
+                                                  <Badge tone="success">up to date</Badge>
+                                                </Show>
+                                                <Show
+                                                  when={current().state === "update-available"}
+                                                >
+                                                  <Badge tone="primary">
+                                                    {shortCommit(current().pinned)} →{" "}
+                                                    {shortCommit(current().latest)}
+                                                  </Badge>
+                                                </Show>
+                                                <Show when={current().state === "unpinned"}>
+                                                  <Badge tone="warning">
+                                                    unpinned · {shortCommit(current().latest)}
+                                                  </Badge>
+                                                </Show>
+                                                <Show when={current().state === "error"}>
+                                                  <Badge tone="danger">check failed</Badge>
+                                                </Show>
+                                              </>
+                                            )}
+                                          </Show>
+                                          <Show when={status()?.error}>
+                                            {(message) => (
+                                              <span
+                                                class="selectable min-w-0 flex-1 truncate text-[11px] text-danger"
+                                                title={message()}
+                                              >
+                                                {message()}
+                                              </span>
+                                            )}
+                                          </Show>
+                                        </span>
+                                        <Show when={status() && needsUpdate(skill.name)}>
+                                          <Button
+                                            size="sm"
+                                            variant="outline"
+                                            disabled={!canUpdate() || updating() !== null}
+                                            title={
+                                              skill.dirty
+                                                ? "Commit or discard local changes before updating"
+                                                : undefined
+                                            }
+                                            onClick={() => void updateSkills([skill.name])}
+                                          >
+                                            <Download />
+                                            {updating() === skill.name ? "Updating…" : "Update"}
+                                          </Button>
+                                        </Show>
                                       </div>
                                     );
                                   }}
                                 </For>
-                                <Show
-                                  when={
-                                    h.multiProvider ||
-                                    Object.keys(settings()?.providers ?? {}).length === 0
-                                  }
-                                  fallback={
-                                    <div class="text-[11px] text-muted-foreground">
-                                      {h.label} supports one provider.
-                                    </div>
-                                  }
-                                >
-                                  <div class="flex flex-wrap items-center gap-2">
-                                    <select
-                                      value=""
-                                      onChange={(e) => {
-                                        addHarnessProvider(h.id, e.currentTarget.value);
-                                        e.currentTarget.value = "";
-                                      }}
-                                      aria-label={`${h.id} add provider`}
-                                      class="h-7 min-w-36 rounded-md border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
-                                    >
-                                      <option value="">Add provider…</option>
-                                      <For
-                                        each={providerOptions().filter(
-                                          (id) => !settings()?.providers?.[id],
-                                        )}
-                                      >
-                                        {(id) => <option value={id}>{providerLabel(id)}</option>}
-                                      </For>
-                                    </select>
-                                    <span class="truncate text-[11px] text-muted-foreground">
-                                      → <span class="font-mono">{h.providerConfig}</span>
-                                    </span>
-                                  </div>
-                                </Show>
+                              </div>
+                              <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
+                                Checking asks git for each branch head. Updating copies the skill
+                                from upstream into this host's skills source and moves its pin;
+                                review and commit the git diff. Skills with uncommitted changes are
+                                not replaced.
                               </div>
                             </Show>
-                            <Show when={enabled(h.id) && !h.providerConfig}>
-                              <div class="mt-1 pl-5 text-[11px] text-muted-foreground">
-                                Skills only — loadout does not write provider config for this harness.
-                              </div>
-                            </Show>
-                          </div>
-                        );
-                      }}
-                    </For>
-                    <For each={customHarnesses()}>
-                      {([id, settings]) => (
-                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2">
-                          <div class="flex w-48 shrink-0 items-center gap-2 text-[13px]">
-                            <input
-                              type="checkbox"
-                              checked={enabled(id)}
-                              onChange={(e) => toggleHarness(id, e.currentTarget.checked)}
-                              class="size-3.5 accent-primary"
-                            />
-                            <span class="truncate font-mono text-[12px]">{id}</span>
-                            <Badge tone="neutral">custom</Badge>
-                          </div>
-                          <input
-                            value={settings.skillsDir ?? ""}
-                            onInput={(e) => setSkillsDir(id, e.currentTarget.value)}
-                            disabled={!enabled(id)}
-                            placeholder="~/.my-agent/skills"
-                            aria-label={`${id} skills directory`}
-                            class="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50 max-sm:h-9 max-sm:text-base"
-                          />
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            aria-label={`Remove ${id}`}
-                            onClick={() => removeHarness(id)}
-                          >
-                            <Trash2 />
-                          </Button>
-                        </div>
-                      )}
-                    </For>
-                    <div class="flex flex-wrap items-center gap-2 px-4 py-2">
-                      <input
-                        value={newHarness()}
-                        onInput={(e) => setNewHarness(e.currentTarget.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") addHarness();
-                        }}
-                        placeholder="another-harness"
-                        aria-label="New harness name"
-                        class="h-7 w-44 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
-                      />
-                      <input
-                        value={newDir()}
-                        onInput={(e) => setNewDir(e.currentTarget.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") addHarness();
-                        }}
-                        placeholder="~/.another-agent/skills"
-                        aria-label="New harness skills directory"
-                        class="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
-                      />
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={addHarness}
-                        disabled={!newHarness().trim()}
-                      >
-                        <Plus /> Add
-                      </Button>
-                    </div>
-                  </div>
-                  <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
-                    A custom harness needs an explicit skills directory (`~/…` or an absolute
-                    path).
-                  </div>
-                </Card>
-
-                <Card>
-                  <CardHeader
-                    title="Skills source"
-                    description="Directory in the repo whose subdirectories hold SKILL.md files."
-                  />
-                  <div class="space-y-2 p-4">
-                    <input
-                      value={source()}
-                      onInput={(e) => setSource(e.currentTarget.value)}
-                      placeholder={DEFAULT_SOURCE}
-                      aria-label="Skills source"
-                      class="h-7 w-full rounded-md border bg-background px-2 font-mono text-[12px] outline-none focus:ring-2 focus:ring-primary/40 max-sm:h-9 max-sm:text-base"
-                    />
-                    <div class="text-[11px] text-muted-foreground">
-                      Relative to the repo. Leave empty to use{" "}
-                      <span class="font-mono">{DEFAULT_SOURCE}</span>.
-                    </div>
-                  </div>
-                </Card>
-
-                <Card>
-                  <CardHeader
-                    title="Skills"
-                    description={
-                      include().length > 0
-                        ? "Only the checked skills are linked."
-                        : "Every skill is linked except the unchecked ones."
-                    }
-                  >
-                    <Badge tone="neutral">{data().skills.length} found</Badge>
-                  </CardHeader>
-                  <Show
-                    when={data().skills.length > 0}
-                    fallback={
-                      <div class="space-y-1 p-4 text-xs text-muted-foreground">
-                        <div>
-                          No skills found in <span class="font-mono">{data().source}</span>.
-                        </div>
-                        <div>
-                          Add a <span class="font-mono">&lt;name&gt;/SKILL.md</span> directory there, then
-                          refresh. If you just changed the source, save first.
+                          </Card>
                         </div>
                       </div>
-                    }
-                  >
-                    <div class="divide-y">
-                      <For each={data().skills}>
-                        {(skill) => (
-                          <label class="flex cursor-pointer items-start gap-2.5 px-4 py-2 hover:bg-accent/40">
-                            <input
-                              type="checkbox"
-                              checked={isSelected(skill.name)}
-                              onChange={(e) => toggleSkill(skill.name, e.currentTarget.checked)}
-                              class="mt-0.5 size-3.5 accent-primary"
-                            />
-                            <span class="min-w-0 flex-1">
-                              <span class="block font-mono text-[12px]">{skill.name}</span>
-                              <Show when={skill.description}>
-                                <span class="block text-[11px] text-muted-foreground">
-                                  {skill.description}
-                                </span>
-                              </Show>
-                            </span>
-                          </label>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                </Card>
-
-                <Card>
-                  <CardHeader
-                    title="Upstream skills"
-                    description="Skills pinned to upstream git repositories in loadout.lock."
-                  >
-                    <div class="flex items-center gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void checkSkills()}
-                        disabled={checking() || updating() !== null || pinnedSkills().length === 0}
-                      >
-                        <RefreshCcw class={checking() ? "animate-spin" : ""} />
-                        Check for updates
-                      </Button>
-                      <Show when={updatable().length > 0}>
-                        <Button
-                          size="sm"
-                          onClick={() => void updateSkills(updatable())}
-                          disabled={updating() !== null}
-                        >
-                          <Download class={updating() === "all" ? "animate-pulse" : ""} />
-                          {updating() === "all" ? "Updating…" : `Update all (${updatable().length})`}
-                        </Button>
-                      </Show>
-                    </div>
-                  </CardHeader>
-                  <Show
-                    when={pinnedSkills().length > 0}
-                    fallback={
-                      <div class="p-4 text-xs text-muted-foreground">
-                        No upstream skills pinned in <span class="font-mono">loadout.lock</span>.
-                        Local skills are managed directly in the repo.
-                      </div>
-                    }
-                  >
-                    <div class="divide-y">
-                      <For each={pinnedSkills()}>
-                        {(skill) => {
-                          const status = () => statusFor(skill.name);
-                          const canUpdate = () => !skill.dirty && needsUpdate(skill.name);
-                          return (
-                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
-                              <span class="min-w-0 w-48 shrink-0">
-                                <span class="block truncate font-mono text-[12px]">{skill.name}</span>
-                                <span class="block truncate font-mono text-[11px] text-muted-foreground">
-                                  {skill.source}@{skill.ref}
-                                  {skill.path ? ` · ${skill.path}` : ""}
-                                </span>
-                              </span>
-                              <span class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                                <Badge tone={skill.present ? "neutral" : "warning"}>
-                                  {skill.present ? "in repo" : "not in repo"}
-                                </Badge>
-                                <Show when={skill.dirty}>
-                                  <Badge tone="warning">uncommitted</Badge>
-                                </Show>
-                                <Badge tone={skill.commit ? "neutral" : "warning"}>
-                                  {shortCommit(skill.commit)}
-                                </Badge>
-                                <Show when={status()}>
-                                  {(current) => (
-                                    <>
-                                      <Show when={current().state === "up-to-date"}>
-                                        <Badge tone="success">up to date</Badge>
-                                      </Show>
-                                      <Show when={current().state === "update-available"}>
-                                        <Badge tone="primary">
-                                          {shortCommit(current().pinned)} → {shortCommit(current().latest)}
-                                        </Badge>
-                                      </Show>
-                                      <Show when={current().state === "unpinned"}>
-                                        <Badge tone="warning">
-                                          unpinned · {shortCommit(current().latest)}
-                                        </Badge>
-                                      </Show>
-                                      <Show when={current().state === "error"}>
-                                        <Badge tone="danger">check failed</Badge>
-                                      </Show>
-                                    </>
-                                  )}
-                                </Show>
-                                <Show when={status()?.error}>
-                                  {(message) => (
-                                    <span
-                                      class="selectable min-w-0 flex-1 truncate text-[11px] text-danger"
-                                      title={message()}
-                                    >
-                                      {message()}
-                                    </span>
-                                  )}
-                                </Show>
-                              </span>
-                              <Show when={status() && needsUpdate(skill.name)}>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={!canUpdate() || updating() !== null}
-                                  title={
-                                    skill.dirty
-                                      ? "Commit or discard local changes before updating"
-                                      : undefined
-                                  }
-                                  onClick={() => void updateSkills([skill.name])}
-                                >
-                                  <Download />
-                                  {updating() === skill.name ? "Updating…" : "Update"}
-                                </Button>
-                              </Show>
-                            </div>
-                          );
-                        }}
-                      </For>
-                    </div>
-                    <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
-                      Checking asks git for each branch head. Updating copies the skill from
-                      upstream into this host's skills source and moves its pin; review and commit
-                      the git diff. Skills with uncommitted changes are not replaced.
-                    </div>
-                  </Show>
-                </Card>
-
-                <Card>
-                  <CardHeader
-                    title="Enabled on this host"
-                    description="Effective harnesses after all of this host's profiles are merged."
-                  />
-                  <Show
-                    when={data().activeHarnesses.length > 0}
-                    fallback={
-                      <div class="p-4 text-xs text-muted-foreground">
-                        No harness enabled on this host yet.
-                      </div>
-                    }
-                  >
-                    <div class="divide-y">
-                      <For each={data().activeHarnesses}>
-                        {(h) => (
-                          <div class="px-4 py-2">
-                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
-                              <span class="min-w-0 w-48 shrink-0">
-                                <span class="block truncate">{h.label}</span>
-                                <span class="block truncate font-mono text-[11px] text-muted-foreground">
-                                  {h.id}
-                                </span>
-                              </span>
-                              <span class="selectable min-w-0 flex-1 truncate font-mono text-muted-foreground">
-                                {h.skillsDir}
-                              </span>
-                              <For each={Object.entries(h.providers).sort(([a], [b]) => a.localeCompare(b))}>
-                                {([pid, settings]) => {
-                                  const isDefault = () =>
-                                    h.default === pid ||
-                                    (!h.default && Object.keys(h.providers).length === 1);
-                                  return (
-                                    <Badge tone={isDefault() ? "success" : "neutral"}>
-                                      {pid}
-                                      {settings.model ? ` · ${settings.model}` : ""}
-                                    </Badge>
-                                  );
-                                }}
-                              </For>
-                            </div>
-                            <Show when={h.existingProviders.length > 0}>
-                              <div class="mt-1.5 space-y-1 pl-4">
-                                <div class="text-[11px] text-muted-foreground">
-                                  Configured on disk
-                                </div>
-                                <For each={h.existingProviders}>
-                                  {(provider) => (
-                                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
-                                      <span class="w-44 truncate font-mono">
-                                        {provider.id}
-                                        {provider.isDefault ? " (default)" : ""}
-                                      </span>
-                                      <Badge tone={entryMeta[provider.state].tone}>
-                                        {entryMeta[provider.state].label}
-                                      </Badge>
-                                      <span class="min-w-0 flex-1 truncate font-mono text-muted-foreground">
-                                        {provider.baseUrl ?? ""}
-                                        {provider.baseUrl && provider.models.length > 0
-                                          ? " · "
-                                          : ""}
-                                        {provider.models.join(", ")}
-                                      </span>
-                                    </div>
-                                  )}
-                                </For>
-                              </div>
-                            </Show>
-                            <Show
-                              when={h.entries.length > 0}
-                              fallback={
-                                <div class="pt-1 pl-4 text-[11px] text-muted-foreground">
-                                  Directory is empty.
-                                </div>
-                              }
-                            >
-                              <div class="mt-1.5 space-y-1 pl-4">
-                                <For each={h.entries}>
-                                  {(entry) => (
-                                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
-                                      <span class="w-44 truncate font-mono">{entry.name}</span>
-                                      <Badge tone={entryMeta[entry.state].tone}>
-                                        {entryMeta[entry.state].label}
-                                      </Badge>
-                                      <span class="min-w-0 flex-1 truncate text-muted-foreground">
-                                        {entry.kind}
-                                      </span>
-                                    </div>
-                                  )}
-                                </For>
-                              </div>
-                            </Show>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                    <div class="border-t px-4 py-2 text-[11px] text-muted-foreground">
-                      Unmanaged entries were not created by loadout and are left alone. Entries
-                      already on disk where the repo wants a skill are conflicts; Changes asks
-                      before replacing them.
-                    </div>
-                  </Show>
-                </Card>
-              </Show>
-            </div>
-          </div>
+                    </Match>
+                  </Switch>
+                </div>
+              </>
+            )}
+          </Show>
         )}
       </Show>
+
+      <Dialog
+        open={addHarnessOpen()}
+        title="Add custom harness"
+        onClose={closeAddHarness}
+      >
+        <div class="space-y-3 p-4">
+          <Field
+            label="Harness id"
+            hint="Short identifier written to loadout.yaml."
+          >
+            <input
+              value={newHarness()}
+              onInput={(e) => setNewHarness(e.currentTarget.value)}
+              placeholder="another-harness"
+              aria-label="New harness name"
+              class={cn(inputClass, "font-mono")}
+            />
+          </Field>
+          <Field
+            label="Skills directory"
+            hint="Required for custom harnesses: a ~/… or absolute path."
+          >
+            <input
+              value={newDir()}
+              onInput={(e) => setNewDir(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canAddHarness()) {
+                  addHarness();
+                  setAddHarnessOpen(false);
+                }
+              }}
+              placeholder="~/.another-agent/skills"
+              aria-label="New harness skills directory"
+              class={cn(inputClass, "font-mono")}
+            />
+          </Field>
+          <Show when={newHarness().trim() && allHarnessIds().includes(newHarness().trim())}>
+            <div class="text-[11px] text-danger">
+              A harness with this id already exists.
+            </div>
+          </Show>
+          <div class="flex justify-end gap-2 pt-1">
+            <Button size="sm" variant="ghost" onClick={closeAddHarness}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                addHarness();
+                setAddHarnessOpen(false);
+              }}
+              disabled={!canAddHarness()}
+            >
+              <Plus /> Add harness
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }
