@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::agents;
 use crate::config::{Agents, Config, HarnessProvider, Macos, Mode, Vars};
+use crate::mcp;
 use crate::merge::MergeSpec;
 use crate::packages;
 use crate::paths;
@@ -211,45 +212,70 @@ fn resolve_agents(
         }
     }
 
-    // Provider configs are independent of skills: a harness can configure a
-    // provider without skills being enabled.
+    // Provider and MCP configs are independent of skills: a harness can
+    // configure either without skills being enabled. Both may target the same
+    // file, so their merge ops are combined per harness.
     let mut planned: BTreeMap<PathBuf, String> = BTreeMap::new();
     for (id, settings) in &agents.harnesses {
-        if settings.providers.is_empty() {
+        let has_providers = !settings.providers.is_empty();
+        let has_mcp = !agents.mcp.is_empty() && mcp::supports(id);
+        if !has_providers && !has_mcp {
             continue;
         }
-        match providers::plan(id, settings, &agents.providers, home, config_home) {
-            Ok(planned_files) => {
-                for planned_file in planned_files {
-                    let target = planned_file.path;
-                    if files.contains_key(&target) {
-                        bail!(
-                            "profile {attrs:?}: agents writes {}, which is also in files",
-                            paths::display(&target, home)
-                        );
-                    }
-                    if let Some(other) = planned.get(&target) {
-                        bail!(
-                            "agents: harnesses {other} and {id} both write {}",
-                            paths::display(&target, home)
-                        );
-                    }
-                    planned.insert(target.clone(), id.clone());
-                    files.insert(
-                        target.clone(),
-                        ResolvedFile {
-                            path: target,
-                            source: None,
-                            source_path: None,
-                            mode: Mode::Merge,
-                            generated: None,
-                            merge: Some(planned_file.spec),
-                            profile: attrs.clone(),
-                        },
-                    );
+        let mut planned_files: Vec<providers::PlannedFile> = Vec::new();
+        let mut ok = true;
+        if has_providers {
+            match providers::plan(id, settings, &agents.providers, home, config_home) {
+                Ok(files) => planned_files.extend(files),
+                Err(reason) => {
+                    blocked.push(reason);
+                    ok = false;
                 }
             }
-            Err(reason) => blocked.push(reason),
+        }
+        if ok && has_mcp {
+            match mcp::plan(id, &agents.mcp, home, config_home) {
+                Ok(Some(file)) => {
+                    if let Some(existing) = planned_files
+                        .iter_mut()
+                        .find(|planned| planned.path == file.path)
+                    {
+                        existing.spec.ops.extend(file.spec.ops);
+                    } else {
+                        planned_files.push(file);
+                    }
+                }
+                Ok(None) => {}
+                Err(reason) => blocked.push(reason),
+            }
+        }
+        for planned_file in planned_files {
+            let target = planned_file.path;
+            if files.contains_key(&target) {
+                bail!(
+                    "profile {attrs:?}: agents writes {}, which is also in files",
+                    paths::display(&target, home)
+                );
+            }
+            if let Some(other) = planned.get(&target) {
+                bail!(
+                    "agents: harnesses {other} and {id} both write {}",
+                    paths::display(&target, home)
+                );
+            }
+            planned.insert(target.clone(), id.clone());
+            files.insert(
+                target.clone(),
+                ResolvedFile {
+                    path: target,
+                    source: None,
+                    source_path: None,
+                    mode: Mode::Merge,
+                    generated: None,
+                    merge: Some(planned_file.spec),
+                    profile: attrs.clone(),
+                },
+            );
         }
     }
 
@@ -500,6 +526,74 @@ profiles:
         assert!(text.contains("bun = \"1.2.0\""), "{text}");
         assert!(text.contains("node = \"22\""), "{text}");
         assert!(text.contains("use_versions_host = true"), "{text}");
+    }
+
+    #[test]
+    fn mcp_servers_are_planned_for_supported_harnesses_and_combined_with_providers() {
+        let cfg = Config::parse(
+            r#"
+version: 1
+hosts: { laptop: { profiles: [p] } }
+profiles:
+  p:
+    agents:
+      providers:
+        acme: { api: openai, baseUrl: https://api.example.com, apiKey: "dotenv://~/.env#ACME" }
+      mcp:
+        fs: { command: npx, args: ["-y", "fs-mcp"] }
+        hosted: { url: https://mcp.example.com/mcp }
+      harnesses:
+        claude-code: {}
+        codex: { providers: { acme: {} } }
+        opencode: { providers: { acme: {} } }
+        pi: {}
+"#,
+        )
+        .unwrap();
+        let r = resolve(
+            &cfg,
+            "laptop",
+            Path::new("/repo"),
+            Path::new("/home/u"),
+            Path::new("/home/u/.config"),
+        )
+        .unwrap();
+        assert_eq!(r.agents.blocked, None);
+        let merge = |path: &str| {
+            r.files
+                .iter()
+                .find(|file| file.path == Path::new(path))
+                .and_then(|file| file.merge.as_ref())
+                .unwrap_or_else(|| panic!("no merge file at {path}"))
+        };
+        let claude = merge("/home/u/.claude.json");
+        assert!(
+            claude
+                .ops
+                .iter()
+                .any(|op| op.path == ["mcpServers", "fs", "command"])
+        );
+        let codex = merge("/home/u/.codex/config.toml");
+        assert!(
+            codex
+                .ops
+                .iter()
+                .any(|op| op.path == ["mcp_servers", "fs", "command"])
+        );
+        assert!(codex.ops.iter().any(|op| op.path[0] == "model_providers"));
+        let opencode = merge("/home/u/.config/opencode/opencode.json");
+        assert!(
+            opencode
+                .ops
+                .iter()
+                .any(|op| op.path == ["mcp", "hosted", "type"])
+        );
+        assert!(opencode.ops.iter().any(|op| op.path[0] == "provider"));
+        assert!(
+            !r.files
+                .iter()
+                .any(|file| file.path.starts_with("/home/u/.pi/agent") && file.merge.is_some())
+        );
     }
 
     #[test]

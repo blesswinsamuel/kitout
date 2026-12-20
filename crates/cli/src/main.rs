@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand};
 use kitout_core::config::Mode;
 use kitout_core::macos::MacosKind;
 use kitout_core::maintenance::{Maintenance, MaintenanceOutcome};
+use kitout_core::mcp_registry;
 use kitout_core::models::{self, Catalog, CatalogModel, CatalogProvider};
 use kitout_core::nix::{ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
 use kitout_core::packages::{PackageBackend, PackageKind, Upgrade};
@@ -70,6 +71,11 @@ enum Command {
     Models {
         #[command(subcommand)]
         action: Option<ModelsCommand>,
+    },
+    /// Show configured MCP servers, or search the official MCP registry
+    Mcp {
+        #[command(subcommand)]
+        action: Option<McpCommand>,
     },
     /// List the hosts defined in the repo
     Hosts,
@@ -168,6 +174,16 @@ enum ModelsCommand {
     /// Search providers and models by id or name
     Search {
         #[arg(value_name = "QUERY")]
+        query: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum McpCommand {
+    /// Search the official MCP registry
+    Search {
+        /// What to search for; empty lists the registry's first page
+        #[arg(value_name = "QUERY", default_value = "")]
         query: String,
     },
 }
@@ -449,6 +465,28 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Mcp { action } => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            match action {
+                Some(McpCommand::Search { query }) => {
+                    let results = engine.mcp_search(&query)?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&results)?);
+                    } else {
+                        print_mcp_search(&results);
+                    }
+                }
+                None => {
+                    let info = engine.agents_info()?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&info.mcp)?);
+                    } else {
+                        print_mcp_servers(&info.mcp);
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Apply {
             overwrite,
             yes,
@@ -625,6 +663,73 @@ fn upgrade_items(engine: &Engine, ids: &[String], json: bool) -> Result<ExitCode
     Ok(ExitCode::SUCCESS)
 }
 
+fn print_mcp_servers(servers: &std::collections::BTreeMap<String, kitout_core::config::McpServer>) {
+    if servers.is_empty() {
+        println!("mcp: none");
+        return;
+    }
+    println!("mcp:");
+    for (name, server) in servers {
+        let target = match (&server.url, &server.command) {
+            (Some(url), _) => url.clone(),
+            (None, Some(command)) => {
+                let mut parts = vec![command.clone()];
+                parts.extend(server.args.iter().cloned());
+                parts.join(" ")
+            }
+            (None, None) => "-".to_string(),
+        };
+        println!("  {name:<16} {target}");
+    }
+}
+
+fn print_mcp_search(results: &mcp_registry::SearchResults) {
+    if results.servers.is_empty() {
+        println!("mcp: nothing in the registry matches {:?}", results.query);
+        return;
+    }
+    for server in &results.servers {
+        let title = server
+            .title
+            .as_deref()
+            .filter(|title| *title != server.name)
+            .map(|title| format!("  ({title})"))
+            .unwrap_or_default();
+        let version = if server.version.is_empty() {
+            String::new()
+        } else {
+            format!("  v{}", server.version)
+        };
+        println!("{}{title}{version}", server.name);
+        if let Some(description) = &server.description {
+            println!("  {description}");
+        }
+        match &server.suggestion {
+            Some(suggestion) => {
+                let target = match (&suggestion.server.url, &suggestion.server.command) {
+                    (Some(url), _) => url.clone(),
+                    (None, Some(command)) => {
+                        let mut parts = vec![command.clone()];
+                        parts.extend(suggestion.server.args.iter().cloned());
+                        parts.join(" ")
+                    }
+                    (None, None) => "-".to_string(),
+                };
+                println!("  add as {:<16} {target}", suggestion.name);
+                for (key, value) in suggestion
+                    .server
+                    .env
+                    .iter()
+                    .chain(suggestion.server.headers.iter())
+                {
+                    println!("    {key}={value}");
+                }
+            }
+            None => println!("  no runnable package or remote"),
+        }
+    }
+}
+
 fn print_models_providers(catalog: &Catalog) {
     for provider in &catalog.providers {
         let api = provider.api.map(|api| api.as_str()).unwrap_or("-");
@@ -781,6 +886,7 @@ fn print_agents(info: &kitout_core::agents::AgentsInfo) {
             }
         }
     }
+    print_mcp_servers(&info.mcp);
     if info.providers.is_empty() {
         println!("providers: none");
     } else {

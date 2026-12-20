@@ -189,10 +189,70 @@ export interface Skills {
   exclude?: string[];
 }
 
+/** How a remote MCP server is reached; omitted for the harness's default transport. */
+export type McpTransport = "streamable-http" | "sse";
+
+/** One MCP server: either `command` (stdio) or `url` (remote), never both. */
+export interface McpServer {
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  transport?: McpTransport;
+  /** Header values may be secret refs (`dotenv://`, `keychain://`, `op://`). */
+  headers?: Record<string, string>;
+}
+
 export interface Agents {
   harnesses?: Record<string, Harness>;
   providers?: Record<string, Provider>;
+  mcp?: Record<string, McpServer>;
   skills?: Skills;
+}
+
+export interface RegistryVariable {
+  name: string;
+  description: string | null;
+  isRequired: boolean;
+  isSecret: boolean;
+  default: string | null;
+}
+
+export interface RegistryPackage {
+  registryType: string;
+  identifier: string;
+  version: string | null;
+  runtimeHint: string | null;
+  environmentVariables: RegistryVariable[];
+}
+
+export interface RegistryRemote {
+  type: string;
+  url: string;
+  headers: RegistryVariable[];
+}
+
+export interface SuggestedMcp {
+  name: string;
+  server: McpServer;
+}
+
+/** One server from the official MCP registry, with what kitout would add for it. */
+export interface RegistryServer {
+  name: string;
+  title: string | null;
+  description: string | null;
+  version: string;
+  websiteUrl: string | null;
+  repositoryUrl: string | null;
+  packages: RegistryPackage[];
+  remotes: RegistryRemote[];
+  suggestion: SuggestedMcp | null;
+}
+
+export interface McpSearchResults {
+  query: string;
+  servers: RegistryServer[];
 }
 
 export interface SkillInfo {
@@ -227,6 +287,8 @@ export interface KnownHarness {
   agentModelPath: string | null;
   /** Config path for ordered fallbacks after the default model; null when unsupported. */
   fallbacksPath: string | null;
+  /** Config file MCP servers are merged into; null when unsupported. */
+  mcpConfig: string | null;
 }
 
 export type HarnessEntryState = "managed" | "conflict" | "unmanaged";
@@ -303,6 +365,7 @@ export interface AgentsInfo {
   source: string;
   skills: SkillInfo[];
   providers: Record<string, Provider>;
+  mcp: Record<string, McpServer>;
   activeHarnesses: ActiveHarness[];
   blocked: string | null;
   skillSources: LockedSkill[];
@@ -551,6 +614,8 @@ export const api = {
     call<SkillUpdateReport>("skills_update", { names, force }),
   /** Providers and models from models.dev, cached; `refresh` fetches a new snapshot. */
   models: (refresh = false) => call<ModelsCatalog>("models", { refresh }),
+  /** Searches the official MCP registry; only called when the user asks. */
+  mcpSearch: (query: string) => call<McpSearchResults>("mcp_search", { query }),
   jobsStart: (request: JobRequest) => call<JobSnapshot>("jobs_start", { request }),
   jobsCurrent: () => call<JobSnapshot | null>("jobs_current"),
   jobsLatest: () => call<JobSnapshot | null>("jobs_latest"),

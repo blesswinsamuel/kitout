@@ -226,6 +226,9 @@ fn api(request: Request, path: &str, state: &State) {
             engine()?.skills_update(&args.names, args.force)
         }),
         "models" => with_body::<ModelsArgs, _>(request, |args| engine()?.models(args.refresh)),
+        "mcp_search" => {
+            with_body::<McpSearchArgs, _>(request, |args| engine()?.mcp_search(&args.query))
+        }
         "save_agents" => with_body::<SaveAgentsArgs, _>(request, |args| {
             engine()?.save_agents(&args.profile, &args.agents)?;
             Ok(())
@@ -363,6 +366,12 @@ struct RepoArgs {
 struct ModelsArgs {
     #[serde(default)]
     refresh: bool,
+}
+
+#[derive(Deserialize)]
+struct McpSearchArgs {
+    #[serde(default)]
+    query: String,
 }
 
 #[derive(Deserialize)]

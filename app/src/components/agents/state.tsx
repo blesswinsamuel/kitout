@@ -14,9 +14,12 @@ import {
   type AgentsInfo,
   type CatalogProvider,
   type Harness,
+  type McpSearchResults,
+  type McpServer,
   type ModelsCatalog,
   type Provider,
   type ProviderApi,
+  type RegistryServer,
   type SkillUpdateStatus,
 } from "../../lib/api";
 import {
@@ -24,9 +27,11 @@ import {
   clone,
   hasAgents,
   isDefaultFor,
+  sortedMcpIds,
   sortedProviderIds,
   stable,
   type TabId,
+  validMcpName,
 } from "../../lib/agents";
 
 interface AgentsState {
@@ -74,6 +79,11 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
   const [newHarness, setNewHarness] = createSignal("");
   const [newDir, setNewDir] = createSignal("");
   const [newProvider, setNewProvider] = createSignal("");
+  const [newMcpName, setNewMcpName] = createSignal("");
+  const [mcpQuery, setMcpQuery] = createSignal("");
+  const [mcpResults, setMcpResults] = createSignal<McpSearchResults | null>(null);
+  const [mcpSearching, setMcpSearching] = createSignal(false);
+  const [mcpSearchError, setMcpSearchError] = createSignal<string | null>(null);
   const [catalog, setCatalog] = createSignal<ModelsCatalog | null>(null);
   const [catalogError, setCatalogError] = createSignal<string | null>(null);
   const [catalogLoading, setCatalogLoading] = createSignal(false);
@@ -410,6 +420,91 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
       return { ...d, providers, harnesses };
     });
 
+  const mcpIds = () => sortedMcpIds(draft().mcp);
+  const mcpTargets = () =>
+    allHarnessIds()
+      .filter((id) => enabled(id))
+      .map((id) => knownById().get(id))
+      .filter((harness) => !!harness?.mcpConfig);
+  const enabledHarnesses = () =>
+    allHarnessIds()
+      .filter((id) => enabled(id))
+      .map((id) => {
+        const known = knownById().get(id);
+        return {
+          id,
+          label: known?.label ?? id,
+          mcpConfig: known?.mcpConfig ?? null,
+        };
+      });
+
+  const setMcpServer = (id: string, update: (current: McpServer) => McpServer) =>
+    setDraft((d) => {
+      const current = d.mcp?.[id];
+      if (!current) return d;
+      return { ...d, mcp: { ...(d.mcp ?? {}), [id]: update(current) } };
+    });
+
+  const uniqueMcpName = (base: string) => {
+    const mcp = draft().mcp ?? {};
+    if (!mcp[base]) return base;
+    let n = 2;
+    while (mcp[`${base}-${n}`]) n += 1;
+    return `${base}-${n}`;
+  };
+
+  const addMcpServer = (base: string, server: McpServer) => {
+    const name = uniqueMcpName(base);
+    setDraft((d) => ({ ...d, mcp: { ...(d.mcp ?? {}), [name]: server } }));
+    setError(null);
+    setNotice(`Added ${name} to the draft. Save to write it to kitout.yaml.`);
+    return name;
+  };
+
+  const addManualMcp = () => {
+    const name = newMcpName().trim();
+    if (!name || draft().mcp?.[name] || !validMcpName(name)) return;
+    addMcpServer(name, { command: "" });
+    setNewMcpName("");
+  };
+
+  const canAddMcp = () => {
+    const name = newMcpName().trim();
+    return !!name && !draft().mcp?.[name] && validMcpName(name);
+  };
+
+  const addRegistryServer = (entry: RegistryServer) => {
+    if (!entry.suggestion) return;
+    const server = JSON.parse(JSON.stringify(entry.suggestion.server)) as McpServer;
+    addMcpServer(entry.suggestion.name, server);
+  };
+
+  const removeMcpServer = (id: string) =>
+    setDraft((d) => {
+      const mcp = { ...(d.mcp ?? {}) };
+      delete mcp[id];
+      return { ...d, mcp };
+    });
+
+  const setMcpMode = (id: string, mode: "stdio" | "remote") =>
+    setMcpServer(id, () => (mode === "remote" ? { url: "" } : { command: "" }));
+
+  const setMcpArgs = (id: string, value: string) =>
+    setMcpServer(id, (s) => ({ ...s, args: value.split("\n") }));
+
+  const searchMcpRegistry = async () => {
+    if (mcpSearching()) return;
+    setMcpSearching(true);
+    setMcpSearchError(null);
+    try {
+      setMcpResults(await api.mcpSearch(mcpQuery().trim()));
+    } catch (e) {
+      setMcpSearchError(errorMessage(e));
+    } finally {
+      setMcpSearching(false);
+    }
+  };
+
   const source = () => draft().skills?.source ?? "";
   const setSource = (value: string) =>
     setDraft((d) => {
@@ -646,6 +741,25 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     setProvider,
     addProvider,
     removeProvider,
+    newMcpName,
+    setNewMcpName,
+    mcpQuery,
+    setMcpQuery,
+    mcpResults,
+    mcpSearching,
+    mcpSearchError,
+    mcpIds,
+    mcpTargets,
+    enabledHarnesses,
+    setMcpServer,
+    addMcpServer,
+    addManualMcp,
+    canAddMcp,
+    addRegistryServer,
+    removeMcpServer,
+    setMcpMode,
+    setMcpArgs,
+    searchMcpRegistry,
     source,
     setSource,
     conflicts,

@@ -36,6 +36,8 @@ pub struct HarnessSpec {
     pub default_skills_dir: &'static str,
     /// The config file kitout merges provider settings into, if supported.
     pub provider_config: Option<&'static str>,
+    /// The config file kitout merges MCP servers into, if supported.
+    pub mcp_config: Option<&'static str>,
     /// API dialects the harness accepts; empty when provider config is not
     /// supported.
     pub provider_apis: &'static [ProviderApi],
@@ -96,6 +98,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "Claude Code",
         default_skills_dir: "~/.claude/skills",
         provider_config: Some("~/.claude/settings.json"),
+        mcp_config: Some("~/.claude.json"),
         provider_apis: CLAUDE_APIS,
         multi_provider: false,
         model_slots: CLAUDE_CODE_MODEL_SLOTS,
@@ -107,6 +110,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "Codex",
         default_skills_dir: "~/.codex/skills",
         provider_config: Some("~/.codex/config.toml"),
+        mcp_config: Some("~/.codex/config.toml"),
         provider_apis: CODEX_APIS,
         multi_provider: true,
         model_slots: &[],
@@ -118,6 +122,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "OpenCode",
         default_skills_dir: "~/.config/opencode/skills",
         provider_config: Some("~/.config/opencode/opencode.json"),
+        mcp_config: Some("~/.config/opencode/opencode.json"),
         provider_apis: OPENCODE_APIS,
         multi_provider: true,
         model_slots: OPENCODE_MODEL_SLOTS,
@@ -129,6 +134,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "Pi",
         default_skills_dir: "~/.pi/agent/skills",
         provider_config: Some("~/.pi/agent/models.json"),
+        mcp_config: None,
         provider_apis: OPENCODE_APIS,
         multi_provider: true,
         model_slots: &[],
@@ -140,6 +146,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "Hermes",
         default_skills_dir: "~/.hermes/skills",
         provider_config: Some("~/.hermes/config.yaml"),
+        mcp_config: Some("~/.hermes/config.yaml"),
         provider_apis: HERMES_APIS,
         multi_provider: false,
         model_slots: &[],
@@ -151,6 +158,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "OpenClaw",
         default_skills_dir: "~/.openclaw/skills",
         provider_config: Some("~/.openclaw/openclaw.json"),
+        mcp_config: Some("~/.openclaw/openclaw.json"),
         provider_apis: OPENCODE_APIS,
         multi_provider: true,
         model_slots: &[],
@@ -162,6 +170,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "Antigravity",
         default_skills_dir: "~/.gemini/config/skills",
         provider_config: None,
+        mcp_config: None,
         provider_apis: &[],
         multi_provider: false,
         model_slots: &[],
@@ -173,6 +182,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "Gemini CLI",
         default_skills_dir: "~/.gemini/skills",
         provider_config: None,
+        mcp_config: None,
         provider_apis: &[],
         multi_provider: false,
         model_slots: &[],
@@ -184,6 +194,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "Cursor",
         default_skills_dir: "~/.cursor/skills",
         provider_config: None,
+        mcp_config: None,
         provider_apis: &[],
         multi_provider: false,
         model_slots: &[],
@@ -195,6 +206,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "VS Code / Copilot",
         default_skills_dir: "~/.copilot/skills",
         provider_config: None,
+        mcp_config: None,
         provider_apis: &[],
         multi_provider: false,
         model_slots: &[],
@@ -206,6 +218,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "Zed",
         default_skills_dir: "~/.agents/skills",
         provider_config: None,
+        mcp_config: None,
         provider_apis: &[],
         multi_provider: false,
         model_slots: &[],
@@ -217,6 +230,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "Cline",
         default_skills_dir: "~/.cline/skills",
         provider_config: None,
+        mcp_config: None,
         provider_apis: &[],
         multi_provider: false,
         model_slots: &[],
@@ -228,6 +242,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "Qwen Code",
         default_skills_dir: "~/.qwen/skills",
         provider_config: None,
+        mcp_config: None,
         provider_apis: &[],
         multi_provider: false,
         model_slots: &[],
@@ -239,6 +254,7 @@ pub const KNOWN_HARNESSES: &[HarnessSpec] = &[
         label: "Windsurf",
         default_skills_dir: "~/.codeium/windsurf/skills",
         provider_config: None,
+        mcp_config: None,
         provider_apis: &[],
         multi_provider: false,
         model_slots: &[],
@@ -277,6 +293,9 @@ pub fn skills_source(skills: &Skills) -> String {
 pub fn merge(into: &mut Agents, from: &Agents) {
     for (id, provider) in &from.providers {
         into.providers.insert(id.clone(), provider.clone());
+    }
+    for (name, server) in &from.mcp {
+        into.mcp.insert(name.clone(), server.clone());
     }
     for (id, settings) in &from.harnesses {
         let entry = into.harnesses.entry(id.clone()).or_default();
@@ -459,6 +478,8 @@ pub struct AgentsInfo {
     pub skills: Vec<SkillInfo>,
     /// Providers merged across the host's profiles.
     pub providers: BTreeMap<String, Provider>,
+    /// MCP servers merged across the host's profiles.
+    pub mcp: BTreeMap<String, crate::config::McpServer>,
     /// Harnesses enabled across the host's profiles and where they read skills.
     pub active_harnesses: Vec<ActiveHarness>,
     /// Why skills or provider config cannot be planned, when something is wrong.
@@ -483,6 +504,9 @@ pub struct KnownHarness {
     /// Config file provider settings are merged into; `None` when kitout
     /// cannot configure this harness's provider.
     pub provider_config: Option<String>,
+    /// Config file MCP servers are merged into; `None` when kitout cannot
+    /// configure this harness's MCP servers.
+    pub mcp_config: Option<String>,
     pub provider_apis: Vec<String>,
     pub multi_provider: bool,
     pub model_slots: Vec<ModelSlotSpec>,
@@ -694,6 +718,7 @@ mod tests {
                     },
                 )]
                 .into(),
+                mcp: BTreeMap::new(),
                 skills: Some(Skills {
                     source: Some("a".into()),
                     include: vec!["x".into()],
@@ -735,6 +760,7 @@ mod tests {
                     },
                 )]
                 .into(),
+                mcp: BTreeMap::new(),
                 skills: Some(Skills {
                     source: Some("b".into()),
                     include: vec!["y".into()],
@@ -809,6 +835,20 @@ mod tests {
                 },
             )]
             .into(),
+            mcp: [(
+                "github".to_string(),
+                crate::config::McpServer {
+                    command: Some("npx".into()),
+                    args: vec!["-y".into(), "@modelcontextprotocol/server-github".into()],
+                    env: [(
+                        "TOKEN".to_string(),
+                        "dotenv://~/.env#GITHUB_TOKEN".to_string(),
+                    )]
+                    .into(),
+                    ..Default::default()
+                },
+            )]
+            .into(),
             skills: Some(Skills {
                 source: Some("home/agents/skills".into()),
                 include: vec!["grilling".into()],
@@ -841,11 +881,69 @@ mod tests {
             p.providers["acme"].api_key.as_deref(),
             Some("dotenv://~/.env#ACME_KEY")
         );
+        assert_eq!(p.mcp["github"].command.as_deref(), Some("npx"));
+        assert_eq!(
+            p.mcp["github"].args,
+            ["-y", "@modelcontextprotocol/server-github"]
+        );
+        assert_eq!(p.mcp["github"].env["TOKEN"], "dotenv://~/.env#GITHUB_TOKEN");
 
         save_agents(tmp.path(), "p", &Agents::default()).unwrap();
         let saved = fs::read_to_string(tmp.path().join(CONFIG_FILE)).unwrap();
         assert!(!saved.contains("agents:"), "{saved}");
         assert!(saved.contains("# keep me"), "{saved}");
+    }
+
+    #[test]
+    fn merge_replaces_mcp_servers_by_name() {
+        let mut into = Agents::default();
+        merge(
+            &mut into,
+            &Agents {
+                mcp: [(
+                    "github".to_string(),
+                    crate::config::McpServer {
+                        command: Some("npx".into()),
+                        ..Default::default()
+                    },
+                )]
+                .into(),
+                ..Default::default()
+            },
+        );
+        merge(
+            &mut into,
+            &Agents {
+                mcp: [
+                    (
+                        "github".to_string(),
+                        crate::config::McpServer {
+                            url: Some("https://mcp.example.com/mcp".into()),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        "docs".to_string(),
+                        crate::config::McpServer {
+                            url: Some("https://docs.example.com/mcp".into()),
+                            ..Default::default()
+                        },
+                    ),
+                ]
+                .into(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(into.mcp.len(), 2);
+        assert_eq!(
+            into.mcp["github"].url.as_deref(),
+            Some("https://mcp.example.com/mcp")
+        );
+        assert_eq!(into.mcp["github"].command, None);
+        assert_eq!(
+            into.mcp["docs"].url.as_deref(),
+            Some("https://docs.example.com/mcp")
+        );
     }
 
     #[test]

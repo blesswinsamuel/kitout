@@ -3,6 +3,8 @@ import type {
   Harness,
   HarnessEntryState,
   HarnessProvider,
+  McpServer,
+  McpTransport,
   Provider,
   ProviderApi,
   Skills,
@@ -24,9 +26,24 @@ export const entryMeta: Record<HarnessEntryState, { label: string; tone: Tone }>
   unmanaged: { label: "Unmanaged", tone: "warning" },
 };
 
-export type TabId = "overview" | "harnesses" | "providers" | "skills";
+export type TabId = "overview" | "harnesses" | "mcp" | "providers" | "skills";
 
-export const tabIds: TabId[] = ["overview", "harnesses", "providers", "skills"];
+export const tabIds: TabId[] = ["overview", "harnesses", "mcp", "providers", "skills"];
+
+export const MCP_TRANSPORTS: { value: McpTransport; label: string }[] = [
+  { value: "streamable-http", label: "Streamable HTTP" },
+  { value: "sse", label: "SSE" },
+];
+
+function cleanStringMap(map: Record<string, string> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(map ?? {})) {
+    const name = key.trim();
+    const trimmed = value?.trim();
+    if (name && trimmed) out[name] = trimmed;
+  }
+  return out;
+}
 
 export function clone(agents: Agents | undefined): Agents {
   return JSON.parse(JSON.stringify(agents ?? {})) as Agents;
@@ -87,6 +104,26 @@ export function cleanAgents(agents: Agents): Agents {
     harnesses[name] = harness;
   }
   if (Object.keys(harnesses).length > 0) out.harnesses = harnesses;
+  const mcp: Record<string, McpServer> = {};
+  for (const [id, settings] of Object.entries(agents.mcp ?? {})) {
+    const name = id.trim();
+    if (!name) continue;
+    const server: McpServer = {};
+    if (settings.url !== undefined) {
+      server.url = settings.url.trim();
+      if (settings.transport) server.transport = settings.transport;
+      const headers = cleanStringMap(settings.headers);
+      if (Object.keys(headers).length > 0) server.headers = headers;
+    } else {
+      server.command = settings.command?.trim() ?? "";
+      const args = (settings.args ?? []).map((arg) => arg.trim()).filter(Boolean);
+      if (args.length > 0) server.args = args;
+      const env = cleanStringMap(settings.env);
+      if (Object.keys(env).length > 0) server.env = env;
+    }
+    mcp[name] = server;
+  }
+  if (Object.keys(mcp).length > 0) out.mcp = mcp;
   const skills: Skills = {};
   const source = agents.skills?.source?.trim();
   if (source) skills.source = source;
@@ -103,6 +140,7 @@ export function hasAgents(agents: Agents | undefined): boolean {
   return (
     Object.keys(agents.harnesses ?? {}).length > 0 ||
     Object.keys(agents.providers ?? {}).length > 0 ||
+    Object.keys(agents.mcp ?? {}).length > 0 ||
     !!agents.skills?.source ||
     (agents.skills?.include?.length ?? 0) > 0 ||
     (agents.skills?.exclude?.length ?? 0) > 0
@@ -124,6 +162,15 @@ export function stable(value: unknown): string {
 
 export function sortedProviderIds(providers: Record<string, unknown> | undefined): string[] {
   return Object.keys(providers ?? {}).sort((a, b) => a.localeCompare(b));
+}
+
+export function sortedMcpIds(servers: Record<string, unknown> | undefined): string[] {
+  return Object.keys(servers ?? {}).sort((a, b) => a.localeCompare(b));
+}
+
+/** MCP server names match the backend rule: letters, digits, `-` and `_`. */
+export function validMcpName(name: string): boolean {
+  return /^[A-Za-z0-9_-]+$/.test(name);
 }
 
 export function isDefaultFor(

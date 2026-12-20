@@ -9,6 +9,8 @@ pub mod jobs;
 pub mod machine;
 pub mod macos;
 pub mod maintenance;
+pub mod mcp;
+pub mod mcp_registry;
 pub mod merge;
 pub mod models;
 pub mod nix;
@@ -351,6 +353,7 @@ impl Engine {
                     label: spec.label.to_string(),
                     default_skills_dir: spec.default_skills_dir.to_string(),
                     provider_config: spec.provider_config.map(str::to_string),
+                    mcp_config: spec.mcp_config.map(str::to_string),
                     provider_apis: spec
                         .provider_apis
                         .iter()
@@ -365,6 +368,7 @@ impl Engine {
             source: resolved.agents.source.clone(),
             skills,
             providers: merged.providers,
+            mcp: merged.mcp,
             active_harnesses,
             blocked: resolved.agents.blocked.clone(),
             skill_sources,
@@ -402,6 +406,11 @@ impl Engine {
     /// unless `refresh` fetches a fresh snapshot.
     pub fn models(&self, refresh: bool) -> Result<models::Catalog> {
         models::load(&self.ctx.state_dir, self.exec.as_ref(), refresh)
+    }
+
+    /// Searches the official MCP registry. Runs only when the user asks.
+    pub fn mcp_search(&self, query: &str) -> Result<mcp_registry::SearchResults> {
+        mcp_registry::search(query, self.exec.as_ref())
     }
 
     pub fn overview(&self) -> Result<Overview> {

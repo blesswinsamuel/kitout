@@ -215,6 +215,12 @@ async fn models(refresh: bool) -> CmdResult<kitout_core::models::Catalog> {
     blocking(move || engine()?.models(refresh)).await
 }
 
+/// Searches the official MCP registry (runs only when the user asks).
+#[tauri::command]
+async fn mcp_search(query: String) -> CmdResult<kitout_core::mcp_registry::SearchResults> {
+    blocking(move || engine()?.mcp_search(&query)).await
+}
+
 /// The housekeeping commands a package backend offers.
 #[tauri::command]
 async fn maintenance(backend: PackageBackend) -> CmdResult<Vec<MaintenanceInfo>> {
@@ -387,6 +393,7 @@ pub fn run() {
             skills_check,
             skills_update,
             models,
+            mcp_search,
             maintenance,
             set_mise_pin,
             web_status,

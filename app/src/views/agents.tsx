@@ -4,6 +4,7 @@ import { Banner } from "../components/banner";
 import { Field, TabsCount } from "../components/agents/shared";
 import { createAgentsController, AgentsProvider } from "../components/agents/state";
 import { HarnessesTab } from "../components/agents/harnesses-tab";
+import { McpTab } from "../components/agents/mcp-tab";
 import { OverviewTab } from "../components/agents/overview-tab";
 import { ProvidersTab } from "../components/agents/providers-tab";
 import { SkillsTab } from "../components/agents/skills-tab";
@@ -45,6 +46,7 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
     setTab,
     enabledCount,
     providerIds,
+    mcpIds,
     allSkills,
     activeProfile,
     addHarnessOpen,
@@ -184,6 +186,10 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                     <span class="size-1.5 rounded-full bg-destructive" title="Has conflicts" />
                   </Show>
                 </TabsTrigger>
+                <TabsTrigger value="mcp">
+                  MCP
+                  <TabsCount value={mcpIds().length} />
+                </TabsTrigger>
                 <TabsTrigger value="providers">
                   Providers
                   <TabsCount value={providerIds().length} />
@@ -201,6 +207,9 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                 </Match>
                 <Match when={tab() === "harnesses"}>
                   <HarnessesTab />
+                </Match>
+                <Match when={tab() === "mcp"}>
+                  <McpTab />
                 </Match>
                 <Match when={tab() === "providers"}>
                   <ProvidersTab />

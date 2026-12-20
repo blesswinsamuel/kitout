@@ -67,14 +67,50 @@ pub struct Agents {
     /// Provider id → endpoint. Harnesses configure them under `providers`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub providers: BTreeMap<String, Provider>,
+    /// MCP server name → connection. Every enabled harness that supports MCP
+    /// receives all of these servers.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mcp: BTreeMap<String, McpServer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills: Option<Skills>,
 }
 
 impl Agents {
     pub fn is_empty(&self) -> bool {
-        self.harnesses.is_empty() && self.providers.is_empty() && self.skills.is_none()
+        self.harnesses.is_empty()
+            && self.providers.is_empty()
+            && self.mcp.is_empty()
+            && self.skills.is_none()
     }
+}
+
+/// How a remote MCP server is reached. Defaults to the harness's
+/// streamable HTTP transport when omitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum McpTransport {
+    StreamableHttp,
+    Sse,
+}
+
+/// One MCP server. Set either `command` (stdio) or `url` (remote), not both.
+/// Values in `env` and `headers` may be secret references resolved at apply
+/// time (`dotenv://`, `keychain://`, `op://`); other values are literals.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transport: Option<McpTransport>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -602,6 +638,79 @@ fn validate_agents(profile: &str, agents: &Agents) -> Result<()> {
             );
         }
     }
+    for (name, server) in &agents.mcp {
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            bail!(
+                "profile {profile:?}: agents.mcp has an invalid server name {name:?} (use letters, digits, '-' or '_')"
+            );
+        }
+        let at = format!("agents.mcp.{name}");
+        match (&server.command, &server.url) {
+            (Some(_), Some(_)) => {
+                bail!("profile {profile:?}: {at}: set either command or url, not both")
+            }
+            (None, None) => bail!("profile {profile:?}: {at}: needs a command or a url"),
+            (Some(command), None) => {
+                if command.trim().is_empty() {
+                    bail!("profile {profile:?}: {at}: command must not be empty");
+                }
+                if server.transport.is_some() {
+                    bail!("profile {profile:?}: {at}: transport requires a url");
+                }
+                if !server.headers.is_empty() {
+                    bail!("profile {profile:?}: {at}: headers require a url");
+                }
+            }
+            (None, Some(url)) => {
+                if !(url.starts_with("http://") || url.starts_with("https://"))
+                    || url.chars().any(|c| c.is_whitespace() || c.is_control())
+                {
+                    bail!("profile {profile:?}: {at}: url {url:?} must be an http(s) URL");
+                }
+                if !server.args.is_empty() {
+                    bail!("profile {profile:?}: {at}: args require a command");
+                }
+                if !server.env.is_empty() {
+                    bail!(
+                        "profile {profile:?}: {at}: env requires a command; use headers for remote servers"
+                    );
+                }
+            }
+        }
+        for (label, map, invalid) in [
+            (
+                "env",
+                &server.env,
+                (|c: char| c.is_whitespace() || c == '=') as fn(char) -> bool,
+            ),
+            (
+                "headers",
+                &server.headers,
+                (|c: char| c.is_whitespace() || c == ':' || c.is_control()) as fn(char) -> bool,
+            ),
+        ] {
+            for (key, value) in map {
+                if key.trim().is_empty() || key.chars().any(invalid) {
+                    bail!("profile {profile:?}: {at}.{label}: invalid name {key:?}");
+                }
+                if value.trim().is_empty() {
+                    bail!("profile {profile:?}: {at}.{label}.{key}: value must not be empty");
+                }
+                let scheme = value.split_once("://").map(|(scheme, _)| scheme);
+                if matches!(scheme, Some("dotenv" | "keychain" | "op"))
+                    && !crate::secrets::is_valid_reference(value)
+                {
+                    bail!(
+                        "profile {profile:?}: {at}.{label}.{key}: {value:?} must be a valid secret reference (dotenv://path#NAME, keychain://service/account, op://vault/item/field)"
+                    );
+                }
+            }
+        }
+    }
     if let Some(skills) = &agents.skills {
         if let Some(source) = &skills.source {
             let p = Path::new(source);
@@ -829,6 +938,55 @@ mod tests {
             duplicate_slot.contains("model slot \"small\" is set for both"),
             "{duplicate_slot}"
         );
+    }
+
+    #[test]
+    fn mcp_servers_are_validated() {
+        let body = |server: &str| format!("agents: {{ mcp: {{ github: {server} }} }}");
+        assert!(
+            with_profile(&body(
+                "{ command: npx, args: [\"-y\", \"@modelcontextprotocol/server-github\"], env: { TOKEN: \"dotenv://~/.env#TOKEN\" } }"
+            ))
+            .is_ok()
+        );
+        assert!(
+            with_profile(&body(
+                "{ url: https://mcp.example.com/mcp, headers: { Authorization: \"keychain://mcp/token\" } }"
+            ))
+            .is_ok()
+        );
+        assert!(
+            with_profile(&body(
+                "{ url: https://mcp.example.com/mcp, transport: sse }"
+            ))
+            .is_ok()
+        );
+
+        let both = error(&body("{ command: npx, url: https://x.test }"));
+        assert!(both.contains("not both"), "{both}");
+        let neither = error(&body("{}"));
+        assert!(neither.contains("needs a command or a url"), "{neither}");
+        let bad_url = error(&body("{ url: ftp://x.test }"));
+        assert!(bad_url.contains("http(s) URL"), "{bad_url}");
+        let bad_ref = error(&body(
+            "{ command: npx, env: { TOKEN: \"dotenv://~/.env\" } }",
+        ));
+        assert!(bad_ref.contains("valid secret reference"), "{bad_ref}");
+        let headers = error(&body("{ command: npx, headers: { Authorization: token } }"));
+        assert!(headers.contains("headers require a url"), "{headers}");
+        let env = error(&body("{ url: https://x.test, env: { TOKEN: token } }"));
+        assert!(env.contains("env requires a command"), "{env}");
+        let transport = error(&body("{ command: npx, transport: sse }"));
+        assert!(
+            transport.contains("transport requires a url"),
+            "{transport}"
+        );
+        let args = error(&body("{ url: https://x.test, args: [\"-y\"] }"));
+        assert!(args.contains("args require a command"), "{args}");
+        let name = error("agents: { mcp: { \"bad name\": { command: npx } } }");
+        assert!(name.contains("invalid server name"), "{name}");
+        let empty = error(&body("{ command: npx, env: { TOKEN: \"  \" } }"));
+        assert!(empty.contains("value must not be empty"), "{empty}");
     }
 
     #[test]

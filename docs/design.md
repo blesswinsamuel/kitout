@@ -322,8 +322,8 @@ Machine-local state never goes in the repo:
 Implemented today: `version`, `hosts` (and `hosts.*.nix.host`), `profiles.*.vars`,
 `profiles.*.files`, `profiles.*.packages` (brew and mise),
 `profiles.*.macos` (dock, default apps) and `profiles.*.agents` (harnesses,
-skills and providers). `models`, `mcp` and `telemetry` are still the target
-shape. See [examples/basic](../examples/basic/kitout.yaml).
+skills, providers and MCP servers). `models` and `telemetry` are still the
+target shape. See [examples/basic](../examples/basic/kitout.yaml).
 
 ```yaml
 version: 1
@@ -556,6 +556,12 @@ The app runs in the tray and can notify on drift. It never auto-applies.
 | pi          | `~/.pi/agent/models.json`, `settings.json` (`defaultProvider`) | none by design          | `~/.pi/agent/AGENTS.md`      | `~/.pi/agent/skills`   | `~/.pi/agent/prompts` |
 | hermes      | `~/.hermes/config.yaml`           | `config.yaml`           | ?                            | `~/.hermes/skills`     | ?                   |
 | openclaw    | `~/.openclaw/openclaw.json` `models.providers` | `openclaw.json` | ? | `~/.openclaw/skills` | ? |
+
+MCP servers live once under `profiles.*.agents.mcp` and are merged into
+every enabled harness that supports MCP (claude-code, codex, opencode,
+hermes, openclaw). `kitout mcp search`, the AI agents UI and the web API
+search the official registry (`registry.modelcontextprotocol.io`) only when
+the user asks, and suggest a server entry for each result.
 
 Known traps:
 
