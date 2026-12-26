@@ -30,7 +30,7 @@ and Linux. Keep them green.
 crates/core/       engine: config, resolve (profiles), template, secrets, files, state, machine, paths
 crates/cli/        `kitout` binary (clap); thin layer over core
 crates/web/        the same UI over HTTP, for a browser; embeds app/dist
-app/               SolidJS + Tailwind v4 frontend (bun, vite)
+app/               React + Tailwind v4 + shadcn/ui frontend (bun, vite)
 app/src-tauri/     Tauri shell; commands call core and run off the main thread
 examples/basic/    example repo; also used for manual testing
 ```
@@ -54,9 +54,9 @@ examples/basic/    example repo; also used for manual testing
 - Errors: `anyhow` with context naming the module and the path
   (`"files: read {path}"`). No panics on user input.
 - UI: keep the native-app feel (sidebar, compact density, system font,
-  light/dark from the OS). Primitives in `app/src/components/ui` are
-  generated with the shadcn CLI from the Zaidan registry configured in
-  `app/components.json`. Never hand-edit them; regenerate with
-  `(cd app && bunx shadcn@latest add @zaidan/<name>)` and customise at the
-  call site.
+  light/dark from the OS) and ensure mobile-friendly responsive layouts.
+  Primitives in `app/src/components/ui` are generated with the official
+  shadcn CLI (`app/components.json`). Never hand-edit them; add or
+  regenerate with `(cd app && bunx shadcn@latest add <name>)` and
+  customise at the call site.
 - Commits: conventional (`feat(core): ...`, `fix(app): ...`, `docs: ...`).

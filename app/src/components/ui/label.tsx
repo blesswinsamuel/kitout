@@ -1,22 +1,23 @@
-import type { ComponentProps } from "solid-js";
-import { splitProps } from "solid-js";
-import { cn } from "@/lib/utils";
+"use client"
 
-type LabelProps = ComponentProps<"label">;
+import * as React from "react"
+import { cn } from "cn"
+import { Label as LabelPrimitive } from "radix-ui"
 
-const Label = (props: LabelProps) => {
-  const [local, others] = splitProps(props, ["class"]);
-
+function Label({
+  className,
+  ...props
+}: React.ComponentProps<typeof LabelPrimitive.Root>) {
   return (
-    <label
-      class={cn(
-        "z-label flex items-center select-none group-data-[disabled=true]:pointer-events-none peer-disabled:cursor-not-allowed",
-        local.class,
-      )}
+    <LabelPrimitive.Root
       data-slot="label"
-      {...others}
+      className={cn(
+        "flex items-center gap-2 text-sm leading-none font-medium select-none group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
+        className
+      )}
+      {...props}
     />
-  );
-};
+  )
+}
 
-export { Label };
+export { Label }

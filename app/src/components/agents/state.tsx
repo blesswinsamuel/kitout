@@ -1,27 +1,14 @@
 import {
   createContext,
-  createEffect,
-  createMemo,
-  createResource,
-  createSignal,
+  useCallback,
   useContext,
-  type ParentProps,
-} from "solid-js";
-import {
-  api,
-  errorMessage,
-  type Agents,
-  type AgentsInfo,
-  type CatalogProvider,
-  type Harness,
-  type McpSearchResults,
-  type McpServer,
-  type ModelsCatalog,
-  type Provider,
-  type ProviderApi,
-  type RegistryServer,
-  type SkillUpdateStatus,
-} from "../../lib/api";
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   cleanAgents,
   clone,
@@ -32,164 +19,222 @@ import {
   stable,
   type TabId,
   validMcpName,
-} from "../../lib/agents";
+} from "@/lib/agents";
+import {
+  api,
+  errorMessage,
+  type Agents,
+  type CatalogProvider,
+  type Harness,
+  type McpSearchResults,
+  type McpServer,
+  type ModelsCatalog,
+  type Provider,
+  type ProviderApi,
+  type RegistryServer,
+  type SkillUpdateStatus,
+} from "@/lib/api";
 
-interface AgentsState {
-  info: AgentsInfo | null;
-  error: string | null;
-}
+export type AgentsController = ReturnType<typeof useCreateAgentsController>;
 
-export type AgentsController = ReturnType<typeof createAgentsController>;
+const AgentsContext = createContext<AgentsController | null>(null);
 
-const AgentsContext = createContext<AgentsController>();
-
-export function AgentsProvider(props: ParentProps<{ value: AgentsController }>) {
-  return <AgentsContext.Provider value={props.value}>{props.children}</AgentsContext.Provider>;
+export function AgentsProvider({
+  value,
+  children,
+}: {
+  value: AgentsController;
+  children: ReactNode;
+}) {
+  return <AgentsContext.Provider value={value}>{children}</AgentsContext.Provider>;
 }
 
 export function useAgents(): AgentsController {
-  const controller = useContext(AgentsContext);
-  if (!controller) throw new Error("agents: missing AgentsProvider");
-  return controller;
+  const ctx = useContext(AgentsContext);
+  if (!ctx) throw new Error("agents: missing AgentsProvider");
+  return ctx;
 }
 
-export function createAgentsController(onSaved: () => Promise<void> | void) {
-  let previousInfo: AgentsInfo | null = null;
-  const [state, { refetch }] = createResource(async (): Promise<AgentsState> => {
-    try {
-      const info = await api.agentsInfo();
-      previousInfo = info;
-      return { info, error: null };
-    } catch (e) {
-      return { info: previousInfo, error: errorMessage(e) };
-    }
+export function useCreateAgentsController(onSaved: () => Promise<void> | void) {
+  const infoQuery = useQuery({
+    queryKey: ["agentsInfo"],
+    queryFn: () => api.agentsInfo(),
   });
-  const info = () => state()?.info ?? undefined;
-  const infoError = () => state()?.error ?? null;
-  const infoLoading = () => state.loading;
 
-  const [profile, setProfile] = createSignal<string | null>(null);
-  const [draft, setDraft] = createSignal<Agents>({});
-  const [tab, setTab] = createSignal<TabId>("overview");
-  const [selectedHarness, setSelectedHarness] = createSignal<string | null>(null);
-  const [addHarnessOpen, setAddHarnessOpen] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
-  const [notice, setNotice] = createSignal<string | null>(null);
-  const [newHarness, setNewHarness] = createSignal("");
-  const [newDir, setNewDir] = createSignal("");
-  const [newProvider, setNewProvider] = createSignal("");
-  const [newMcpName, setNewMcpName] = createSignal("");
-  const [mcpQuery, setMcpQuery] = createSignal("");
-  const [mcpResults, setMcpResults] = createSignal<McpSearchResults | null>(null);
-  const [mcpSearching, setMcpSearching] = createSignal(false);
-  const [mcpSearchError, setMcpSearchError] = createSignal<string | null>(null);
-  const [catalog, setCatalog] = createSignal<ModelsCatalog | null>(null);
-  const [catalogError, setCatalogError] = createSignal<string | null>(null);
-  const [catalogLoading, setCatalogLoading] = createSignal(false);
-  const [checking, setChecking] = createSignal(false);
-  const [updating, setUpdating] = createSignal<string | null>(null);
-  const [skillStatuses, setSkillStatuses] = createSignal<Record<string, SkillUpdateStatus>>({});
+  const info = infoQuery.data;
+  const infoError = infoQuery.error ? errorMessage(infoQuery.error) : null;
+  const infoLoading = infoQuery.isFetching;
 
-  const loadCatalog = async (refresh: boolean) => {
+  const [profile, setProfile] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Agents>({});
+  const [tab, setTab] = useState<TabId>("overview");
+  const [selectedHarness, setSelectedHarness] = useState<string | null>(null);
+  const [addHarnessOpen, setAddHarnessOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [newHarness, setNewHarness] = useState("");
+  const [newDir, setNewDir] = useState("");
+  const [newProvider, setNewProvider] = useState("");
+  const [newMcpName, setNewMcpName] = useState("");
+  const [mcpQuery, setMcpQuery] = useState("");
+  const [mcpResults, setMcpResults] = useState<McpSearchResults | null>(null);
+  const [mcpSearching, setMcpSearching] = useState(false);
+  const [mcpSearchError, setMcpSearchError] = useState<string | null>(null);
+
+  const [catalog, setCatalog] = useState<ModelsCatalog | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+
+  const [checking, setChecking] = useState(false);
+  const [updating, setUpdating] = useState<string | null>(null);
+  const [skillStatuses, setSkillStatuses] = useState<Record<string, SkillUpdateStatus>>({});
+
+  const loadCatalog = useCallback(async (refresh: boolean) => {
     setCatalogLoading(true);
     setCatalogError(null);
     try {
-      setCatalog(await api.models(refresh));
+      const next = await api.models(refresh);
+      setCatalog(next);
+      if (refresh) toast.success("Updated models.dev catalog.");
     } catch (e) {
       setCatalogError(errorMessage(e));
     } finally {
       setCatalogLoading(false);
     }
-  };
+  }, []);
 
-  const catalogProviders = () => catalog()?.providers ?? [];
-  const catalogById = createMemo(
-    () => new Map(catalogProviders().map((provider) => [provider.id, provider] as const)),
+  // Load models.dev catalog lazily when entering Providers or Harnesses tab.
+  useEffect(() => {
+    if (tab !== "providers" && tab !== "harnesses") return;
+    if (catalog || catalogLoading || catalogError) return;
+    void loadCatalog(false);
+  }, [tab, catalog, catalogLoading, catalogError, loadCatalog]);
+
+  const catalogProviders = useMemo(() => catalog?.providers ?? [], [catalog]);
+  const catalogById = useMemo(
+    () => new Map(catalogProviders.map((p) => [p.id, p] as const)),
+    [catalogProviders],
   );
-  const addableProviders = createMemo(() =>
-    catalogProviders()
-      .filter((provider) => provider.api && provider.baseUrl)
-      .sort((a, b) => a.name.localeCompare(b.name)),
+  const addableProviders = useMemo(
+    () =>
+      catalogProviders
+        .filter((p) => p.api && p.baseUrl)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [catalogProviders],
   );
 
-  /** The models.dev entry for a configured provider, matched by id, then base URL. */
-  const catalogFor = (id?: string): CatalogProvider | undefined => {
-    if (!id) return undefined;
-    const direct = catalogById().get(id);
-    if (direct) return direct;
-    const url = (draft().providers?.[id] ?? info()?.providers?.[id])?.baseUrl;
-    if (!url) return undefined;
-    const normalized = url.replace(/\/+$/, "");
-    return catalogProviders().find(
-      (provider) => provider.baseUrl?.replace(/\/+$/, "") === normalized,
-    );
-  };
-  const modelsFor = (id?: string) => catalogFor(id)?.models ?? [];
-  const providerLabel = (id: string) => {
-    const name =
-      draft().providers?.[id]?.name ?? info()?.providers?.[id]?.name ?? catalogById().get(id)?.name;
-    return name && name !== id ? `${name} (${id})` : id;
-  };
+  const catalogFor = useCallback(
+    (id?: string): CatalogProvider | undefined => {
+      if (!id) return undefined;
+      const direct = catalogById.get(id);
+      if (direct) return direct;
+      const url = (draft.providers?.[id] ?? info?.providers?.[id])?.baseUrl;
+      if (!url) return undefined;
+      const normalized = url.replace(/\/+$/, "");
+      return catalogProviders.find((p) => p.baseUrl?.replace(/\/+$/, "") === normalized);
+    },
+    [catalogById, catalogProviders, draft.providers, info?.providers],
+  );
 
-  const profiles = () => info()?.profiles ?? [];
-  const activeProfile = () => profiles().find((p) => p.profile === profile()) ?? undefined;
-  const known = () => info()?.knownHarnesses ?? [];
-  const knownById = createMemo(() => new Map(known().map((h) => [h.id, h] as const)));
-  const isKnown = (id: string) => knownById().has(id);
-  const enabled = (id: string) => !!draft().harnesses?.[id];
-  const customHarnessIds = () =>
-    Object.keys(draft().harnesses ?? {})
-      .filter((id) => !isKnown(id))
-      .sort((a, b) => a.localeCompare(b));
-  const allHarnessIds = () => [...known().map((h) => h.id), ...customHarnessIds()];
-  const enabledCount = () => allHarnessIds().filter((id) => enabled(id)).length;
-  const providerIds = () => sortedProviderIds(draft().providers);
-  const providerOptions = (current?: string) => {
-    const ids = new Set<string>([
-      ...Object.keys(info()?.providers ?? {}),
-      ...Object.keys(draft().providers ?? {}),
-    ]);
-    if (current) ids.add(current);
-    return [...ids].sort((a, b) => a.localeCompare(b));
-  };
+  const modelsFor = useCallback((id?: string) => catalogFor(id)?.models ?? [], [catalogFor]);
 
-  const cleanedDraft = createMemo(() => cleanAgents(draft()));
-  const cleanedSaved = createMemo(() => cleanAgents(activeProfile()?.agents ?? {}));
-  const dirty = () => {
-    if (!info() || !activeProfile()) return false;
-    return stable(cleanedDraft()) !== stable(cleanedSaved());
-  };
+  const providerLabel = useCallback(
+    (id: string) => {
+      const name =
+        draft.providers?.[id]?.name ??
+        info?.providers?.[id]?.name ??
+        catalogById.get(id)?.name;
+      return name && name !== id ? `${name} (${id})` : id;
+    },
+    [draft.providers, info?.providers, catalogById],
+  );
 
-  createEffect(() => {
-    const data = info();
-    if (!data) return;
-    let selected = data.profiles.find((p) => p.profile === profile());
+  const profiles = useMemo(() => info?.profiles ?? [], [info]);
+  const activeProfile = useMemo(
+    () => profiles.find((p) => p.profile === profile) ?? undefined,
+    [profiles, profile],
+  );
+  const known = useMemo(() => info?.knownHarnesses ?? [], [info]);
+  const knownById = useMemo(() => new Map(known.map((h) => [h.id, h] as const)), [known]);
+  const isKnown = useCallback((id: string) => knownById.has(id), [knownById]);
+  const enabled = useCallback((id: string) => Boolean(draft.harnesses?.[id]), [draft.harnesses]);
+
+  const customHarnessIds = useMemo(
+    () =>
+      Object.keys(draft.harnesses ?? {})
+        .filter((id) => !knownById.has(id))
+        .sort((a, b) => a.localeCompare(b)),
+    [draft.harnesses, knownById],
+  );
+
+  const allHarnessIds = useMemo(
+    () => [...known.map((h) => h.id), ...customHarnessIds],
+    [known, customHarnessIds],
+  );
+
+  const enabledCount = useMemo(
+    () => allHarnessIds.filter((id) => Boolean(draft.harnesses?.[id])).length,
+    [allHarnessIds, draft.harnesses],
+  );
+
+  const providerIds = useMemo(() => sortedProviderIds(draft.providers), [draft.providers]);
+
+  const providerOptions = useCallback(
+    (current?: string) => {
+      const ids = new Set<string>([
+        ...Object.keys(info?.providers ?? {}),
+        ...Object.keys(draft.providers ?? {}),
+      ]);
+      if (current) ids.add(current);
+      return [...ids].sort((a, b) => a.localeCompare(b));
+    },
+    [info?.providers, draft.providers],
+  );
+
+  const cleanedDraft = useMemo(() => cleanAgents(draft), [draft]);
+  const cleanedSaved = useMemo(
+    () => cleanAgents(activeProfile?.agents ?? {}),
+    [activeProfile],
+  );
+  const dirty = Boolean(
+    info && activeProfile && stable(cleanedDraft) !== stable(cleanedSaved),
+  );
+
+  // Sync profile + draft when info loads or profile switches.
+  useEffect(() => {
+    if (!info) return;
+    let selected = info.profiles.find((p) => p.profile === profile);
     if (!selected) {
-      selected = data.profiles.find((p) => hasAgents(p.agents)) ?? data.profiles[0];
+      selected = info.profiles.find((p) => hasAgents(p.agents)) ?? info.profiles[0];
       if (selected) setProfile(selected.profile);
     }
     setDraft(clone(selected?.agents));
-  });
+  }, [info, profile]);
 
-  createEffect(() => {
-    const ids = allHarnessIds();
-    const current = selectedHarness();
-    if (current && ids.includes(current)) return;
+  // Keep a valid harness selected.
+  useEffect(() => {
+    if (selectedHarness && allHarnessIds.includes(selectedHarness)) return;
     const next =
-      ids.find((id) => !!draft().harnesses?.[id]) ??
-      ids.find((id) => info()?.activeHarnesses.some((h) => h.id === id)) ??
-      ids[0] ??
+      allHarnessIds.find((id) => Boolean(draft.harnesses?.[id])) ??
+      allHarnessIds.find((id) => info?.activeHarnesses.some((h) => h.id === id)) ??
+      allHarnessIds[0] ??
       null;
     setSelectedHarness(next);
-  });
+  }, [allHarnessIds, selectedHarness, draft.harnesses, info?.activeHarnesses]);
 
   const selectProfile = (name: string) => {
     setProfile(name);
     setError(null);
-    setNotice(null);
   };
 
+  const discardDraft = () => {
+    if (!activeProfile) return;
+    setDraft(clone(activeProfile.agents));
+    setError(null);
+  };
+
+  // --- Harness mutations ---------------------------------------------------
   const toggleHarness = (id: string, on: boolean) =>
     setDraft((d) => {
       const harnesses = { ...(d.harnesses ?? {}) };
@@ -224,7 +269,6 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
       providers[providerId] = {};
       return { ...h, providers, default: h.default ?? providerId };
     });
-    setNotice(null);
   };
 
   const removeHarnessProvider = (id: string, providerId: string) =>
@@ -285,8 +329,7 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
       const providers = { ...(h.providers ?? {}) };
       const entry = { ...(providers[providerId] ?? {}) };
       if (entry.agents?.[name] !== undefined) return h;
-      const agents = { ...(entry.agents ?? {}), [name]: "" };
-      entry.agents = agents;
+      entry.agents = { ...(entry.agents ?? {}), [name]: "" };
       providers[providerId] = entry;
       return { ...h, providers };
     });
@@ -327,21 +370,23 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
       return { ...h, default: providerId };
     });
 
-  const harnessProviderIds = (id: string) => sortedProviderIds(draft().harnesses?.[id]?.providers);
-
+  const harnessProviderIds = (id: string) => sortedProviderIds(draft.harnesses?.[id]?.providers);
   const removeHarness = (id: string) => toggleHarness(id, false);
 
+  const canAddHarness = Boolean(
+    newHarness.trim() && !allHarnessIds.includes(newHarness.trim()),
+  );
+
   const addHarness = () => {
-    const id = newHarness().trim();
-    if (!id || allHarnessIds().includes(id)) return;
-    const dir = newDir().trim();
+    const id = newHarness.trim();
+    if (!id || allHarnessIds.includes(id)) return;
+    const dir = newDir.trim();
     setDraft((d) => ({
       ...d,
       harnesses: { ...(d.harnesses ?? {}), [id]: dir ? { skillsDir: dir } : {} },
     }));
     setNewHarness("");
     setNewDir("");
-    setNotice(null);
     setSelectedHarness(id);
   };
 
@@ -351,19 +396,15 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     setNewDir("");
   };
 
-  const canAddHarness = () => {
-    const id = newHarness().trim();
-    return !!id && !allHarnessIds().includes(id);
-  };
-
+  // --- Provider mutations --------------------------------------------------
   const providerUsage = (pid: string) => {
     const used: string[] = [];
-    for (const [hid, settings] of Object.entries(draft().harnesses ?? {})) {
+    for (const [hid, settings] of Object.entries(draft.harnesses ?? {})) {
       if (!settings.providers?.[pid]) continue;
-      const label = knownById().get(hid)?.label ?? hid;
-      const multi = knownById().get(hid)?.multiProvider ?? false;
-      const isDefault = isDefaultFor(settings.providers, settings.default, pid);
-      used.push(multi && isDefault ? `${label} (default)` : label);
+      const label = knownById.get(hid)?.label ?? hid;
+      const multi = knownById.get(hid)?.multiProvider ?? false;
+      const isDef = isDefaultFor(settings.providers, settings.default, pid);
+      used.push(multi && isDef ? `${label} (default)` : label);
     }
     return used.sort((a, b) => a.localeCompare(b));
   };
@@ -377,9 +418,9 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     });
 
   const addProvider = () => {
-    const id = newProvider().trim();
-    if (!id || draft().providers?.[id]) return;
-    const entry = catalogById().get(id);
+    const id = newProvider.trim();
+    if (!id || draft.providers?.[id]) return;
+    const entry = catalogById.get(id);
     if (entry && (!entry.api || !entry.baseUrl)) {
       setError(
         `models.dev lists ${id} with an SDK kitout cannot configure. Pick another provider or use a custom id.`,
@@ -397,7 +438,6 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
       providers: { ...(d.providers ?? {}), [id]: provider },
     }));
     setNewProvider("");
-    setNotice(null);
     setError(null);
   };
 
@@ -420,23 +460,22 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
       return { ...d, providers, harnesses };
     });
 
-  const mcpIds = () => sortedMcpIds(draft().mcp);
-  const mcpTargets = () =>
-    allHarnessIds()
-      .filter((id) => enabled(id))
-      .map((id) => knownById().get(id))
-      .filter((harness) => !!harness?.mcpConfig);
-  const enabledHarnesses = () =>
-    allHarnessIds()
-      .filter((id) => enabled(id))
-      .map((id) => {
-        const known = knownById().get(id);
-        return {
-          id,
-          label: known?.label ?? id,
-          mcpConfig: known?.mcpConfig ?? null,
-        };
-      });
+  // --- MCP mutations -------------------------------------------------------
+  const mcpIds = useMemo(() => sortedMcpIds(draft.mcp), [draft.mcp]);
+  const enabledHarnesses = useMemo(
+    () =>
+      allHarnessIds
+        .filter((id) => Boolean(draft.harnesses?.[id]))
+        .map((id) => {
+          const knownEntry = knownById.get(id);
+          return {
+            id,
+            label: knownEntry?.label ?? id,
+            mcpConfig: knownEntry?.mcpConfig ?? null,
+          };
+        }),
+    [allHarnessIds, draft.harnesses, knownById],
+  );
 
   const setMcpServer = (id: string, update: (current: McpServer) => McpServer) =>
     setDraft((d) => {
@@ -446,7 +485,7 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     });
 
   const uniqueMcpName = (base: string) => {
-    const mcp = draft().mcp ?? {};
+    const mcp = draft.mcp ?? {};
     if (!mcp[base]) return base;
     let n = 2;
     while (mcp[`${base}-${n}`]) n += 1;
@@ -457,20 +496,19 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     const name = uniqueMcpName(base);
     setDraft((d) => ({ ...d, mcp: { ...(d.mcp ?? {}), [name]: server } }));
     setError(null);
-    setNotice(`Added ${name} to the draft. Save to write it to kitout.yaml.`);
+    toast.success(`Added ${name} to the draft. Save to write it to kitout.yaml.`);
     return name;
   };
 
+  const canAddMcp = Boolean(
+    newMcpName.trim() && !draft.mcp?.[newMcpName.trim()] && validMcpName(newMcpName.trim()),
+  );
+
   const addManualMcp = () => {
-    const name = newMcpName().trim();
-    if (!name || draft().mcp?.[name] || !validMcpName(name)) return;
+    const name = newMcpName.trim();
+    if (!name || draft.mcp?.[name] || !validMcpName(name)) return;
     addMcpServer(name, { command: "" });
     setNewMcpName("");
-  };
-
-  const canAddMcp = () => {
-    const name = newMcpName().trim();
-    return !!name && !draft().mcp?.[name] && validMcpName(name);
   };
 
   const addRegistryServer = (entry: RegistryServer) => {
@@ -493,11 +531,11 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     setMcpServer(id, (s) => ({ ...s, args: value.split("\n") }));
 
   const searchMcpRegistry = async () => {
-    if (mcpSearching()) return;
+    if (mcpSearching) return;
     setMcpSearching(true);
     setMcpSearchError(null);
     try {
-      setMcpResults(await api.mcpSearch(mcpQuery().trim()));
+      setMcpResults(await api.mcpSearch(mcpQuery.trim()));
     } catch (e) {
       setMcpSearchError(errorMessage(e));
     } finally {
@@ -505,7 +543,8 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     }
   };
 
-  const source = () => draft().skills?.source ?? "";
+  // --- Skills mutations ----------------------------------------------------
+  const source = draft.skills?.source ?? "";
   const setSource = (value: string) =>
     setDraft((d) => {
       const skills = { ...(d.skills ?? {}) };
@@ -514,19 +553,27 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
       return { ...d, skills };
     });
 
-  const conflicts = () =>
-    (info()?.activeHarnesses ?? []).flatMap((h) =>
-      h.entries
-        .filter((entry) => entry.state === "conflict")
-        .map((entry) => `${h.id}/${entry.name}`),
-    );
+  const conflicts = useMemo(
+    () =>
+      (info?.activeHarnesses ?? []).flatMap((h) =>
+        h.entries
+          .filter((entry) => entry.state === "conflict")
+          .map((entry) => `${h.id}/${entry.name}`),
+      ),
+    [info],
+  );
 
-  const include = () => draft().skills?.include ?? [];
-  const exclude = () => draft().skills?.exclude ?? [];
-  const isSelected = (name: string) =>
-    include().length > 0 ? include().includes(name) : !exclude().includes(name);
-  const allSkills = () => info()?.skills ?? [];
-  const linkedSkills = () => allSkills().filter((skill) => isSelected(skill.name));
+  const include = useMemo(() => draft.skills?.include ?? [], [draft.skills?.include]);
+  const exclude = useMemo(() => draft.skills?.exclude ?? [], [draft.skills?.exclude]);
+  const isSelected = useCallback(
+    (name: string) => (include.length > 0 ? include.includes(name) : !exclude.includes(name)),
+    [include, exclude],
+  );
+  const allSkills = useMemo(() => info?.skills ?? [], [info]);
+  const linkedSkills = useMemo(
+    () => allSkills.filter((skill) => isSelected(skill.name)),
+    [allSkills, isSelected],
+  );
 
   const toggleSkill = (name: string, on: boolean) =>
     setDraft((d) => {
@@ -540,9 +587,7 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
         } else {
           inc = inc.filter((n) => n !== name);
           if (inc.length === 0) {
-            // An empty include list means "everything"; exclude every skill
-            // instead so turning off the last one really turns it off.
-            exc = allSkills().map((s) => s.name);
+            exc = allSkills.map((s) => s.name);
           }
         }
       } else if (on) {
@@ -558,16 +603,14 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     });
 
   const save = async () => {
-    const current = activeProfile();
-    if (!current) return;
+    if (!activeProfile) return;
     setSaving(true);
     setError(null);
-    setNotice(null);
     try {
-      await api.saveAgents(current.profile, cleanedDraft());
-      await refetch();
+      await api.saveAgents(activeProfile.profile, cleanedDraft);
+      await infoQuery.refetch();
       await onSaved();
-      setNotice("Saved to kitout.yaml. Review and apply the changes in Changes.");
+      toast.success("Saved to kitout.yaml. Review and apply the changes in Changes.");
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -577,30 +620,27 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
 
   const refresh = async () => {
     setError(null);
-    setNotice(null);
-    await refetch();
+    await infoQuery.refetch();
   };
 
-  const pinnedSkills = () => info()?.skillSources ?? [];
-  const statusFor = (name: string) => skillStatuses()[name];
+  const pinnedSkills = useMemo(() => info?.skillSources ?? [], [info]);
+  const statusFor = (name: string) => skillStatuses[name];
   const needsUpdate = (name: string) => {
-    const state = statusFor(name)?.state;
-    return state === "update-available" || state === "unpinned";
+    const s = skillStatuses[name]?.state;
+    return s === "update-available" || s === "unpinned";
   };
-  const updatable = () =>
-    pinnedSkills()
-      .filter((skill) => !skill.dirty && needsUpdate(skill.name))
-      .map((skill) => skill.name);
+  const updatable = pinnedSkills
+    .filter((skill) => !skill.dirty && needsUpdate(skill.name))
+    .map((skill) => skill.name);
   const shortCommit = (commit: string | null | undefined) =>
     commit ? commit.slice(0, 7) : "unpinned";
 
   const checkSkills = async () => {
     setChecking(true);
     setError(null);
-    setNotice(null);
     try {
       const statuses = await api.skillsCheck();
-      setSkillStatuses(Object.fromEntries(statuses.map((status) => [status.name, status])));
+      setSkillStatuses(Object.fromEntries(statuses.map((s) => [s.name, s])));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -612,15 +652,14 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     if (names.length === 0) return;
     setUpdating(names.length === 1 ? names[0] : "all");
     setError(null);
-    setNotice(null);
     try {
       const report = await api.skillsUpdate(names);
-      const updated = report.outcomes.filter((outcome) => outcome.state === "updated").length;
-      const errors = report.outcomes.filter((outcome) => outcome.state === "error");
-      await refetch();
+      const updated = report.outcomes.filter((o) => o.state === "updated").length;
+      const errors = report.outcomes.filter((o) => o.state === "error");
+      await infoQuery.refetch();
       await onSaved();
-      setSkillStatuses((previous) => {
-        const next = { ...previous };
+      setSkillStatuses((prev) => {
+        const next = { ...prev };
         for (const outcome of report.outcomes) {
           const current = next[outcome.name];
           if (!current) continue;
@@ -641,15 +680,15 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
       if (errors.length > 0) {
         setError(
           `${updated} updated; ${errors
-            .map((outcome) => `${outcome.name}: ${outcome.error ?? "failed"}`)
+            .map((o) => `${o.name}: ${o.error ?? "failed"}`)
             .join("; ")}`,
         );
       } else if (updated > 0) {
-        setNotice(
+        toast.success(
           `Updated ${updated} skill${updated === 1 ? "" : "s"} in the repo. Review and commit the git diff.`,
         );
       } else {
-        setNotice("Skills are already up to date.");
+        toast.info("Skills are already up to date.");
       }
     } catch (e) {
       setError(errorMessage(e));
@@ -658,57 +697,40 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     }
   };
 
-  // The models.dev catalog is only fetched once a tab that uses it opens, so
-  // the rest of the page renders without waiting on the network.
-  createEffect(() => {
-    const current = tab();
-    if (current !== "providers" && current !== "harnesses") return;
-    if (catalog() || catalogLoading() || catalogError()) return;
-    void loadCatalog(false);
-  });
-
   return {
-    state,
     info,
     infoError,
     infoLoading,
-    refetch,
+    isInitialLoading: infoQuery.isLoading,
     profile,
-    setProfile,
+    selectProfile,
+    profiles,
+    activeProfile,
     draft,
-    setDraft,
+    dirty,
+    discardDraft,
+    saving,
+    error,
+    setError,
     tab,
     setTab,
     selectedHarness,
     setSelectedHarness,
     addHarnessOpen,
     setAddHarnessOpen,
-    saving,
-    error,
-    setError,
-    notice,
-    setNotice,
     newHarness,
     setNewHarness,
     newDir,
     setNewDir,
     newProvider,
     setNewProvider,
-    catalog,
+    catalogById,
+    addableProviders,
     catalogError,
     catalogLoading,
     loadCatalog,
-    checking,
-    updating,
-    skillStatuses,
-    catalogProviders,
-    catalogById,
-    addableProviders,
-    catalogFor,
     modelsFor,
     providerLabel,
-    profiles,
-    activeProfile,
     known,
     knownById,
     isKnown,
@@ -718,10 +740,7 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     enabledCount,
     providerIds,
     providerOptions,
-    dirty,
-    selectProfile,
     toggleHarness,
-    setHarness,
     setSkillsDir,
     addHarnessProvider,
     removeHarnessProvider,
@@ -749,10 +768,8 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     mcpSearching,
     mcpSearchError,
     mcpIds,
-    mcpTargets,
     enabledHarnesses,
     setMcpServer,
-    addMcpServer,
     addManualMcp,
     canAddMcp,
     addRegistryServer,
@@ -764,7 +781,6 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     setSource,
     conflicts,
     include,
-    exclude,
     isSelected,
     allSkills,
     linkedSkills,
@@ -776,6 +792,8 @@ export function createAgentsController(onSaved: () => Promise<void> | void) {
     needsUpdate,
     updatable,
     shortCommit,
+    checking,
+    updating,
     checkSkills,
     updateSkills,
   };

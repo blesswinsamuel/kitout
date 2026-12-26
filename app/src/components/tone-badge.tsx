@@ -1,37 +1,36 @@
-import type { JSX } from "solid-js";
-import { Badge } from "./ui/badge";
-import { cn } from "../lib/utils";
+import type { ReactNode } from "react";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 export type Tone = "neutral" | "success" | "warning" | "danger" | "primary" | "conflict";
 
-const toneVariants: Record<
-  Tone,
-  "secondary" | "success-light" | "warning-light" | "destructive-light" | "primary-light" | "outline"
-> = {
-  neutral: "secondary",
-  success: "success-light",
-  warning: "warning-light",
-  danger: "destructive-light",
-  primary: "primary-light",
-  conflict: "outline",
+const toneClasses: Record<Tone, string> = {
+  neutral: "border-transparent bg-secondary text-secondary-foreground",
+  success: "border-success-foreground/20 bg-success text-success-foreground",
+  warning: "border-warning-foreground/20 bg-warning text-warning-foreground",
+  danger: "border-destructive/25 bg-destructive/10 text-destructive",
+  primary: "border-primary/25 bg-primary/10 text-primary",
+  conflict: "border-conflict/25 bg-conflict-bg text-conflict",
 };
 
-export function ToneBadge(props: {
+export function ToneBadge({
+  tone,
+  children,
+  title,
+  className,
+}: {
   tone: Tone;
-  children: JSX.Element;
+  children: ReactNode;
   title?: string;
-  class?: string;
+  className?: string;
 }) {
   return (
     <Badge
-      variant={toneVariants[props.tone]}
-      title={props.title}
-      class={cn(
-        props.tone === "conflict" && "border-conflict/20 bg-conflict/10 text-conflict",
-        props.class,
-      )}
+      variant="outline"
+      title={title}
+      className={cn("h-5 px-1.5 text-[11px] font-medium", toneClasses[tone], className)}
     >
-      {props.children}
+      {children}
     </Badge>
   );
 }

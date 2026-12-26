@@ -1,6 +1,6 @@
 import path from "node:path";
 import { defineConfig } from "vite";
-import solid from "vite-plugin-solid";
+import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 /**
@@ -11,7 +11,7 @@ import tailwindcss from "@tailwindcss/vite";
 const WEB_UI_PORT = 1421;
 
 export default defineConfig({
-  plugins: [solid(), tailwindcss()],
+  plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),

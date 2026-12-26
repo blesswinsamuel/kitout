@@ -1,10 +1,8 @@
-import { ArrowDown, ArrowUp, GitBranch, RefreshCcw } from "lucide-solid";
-import { For, Show } from "solid-js";
-import { EmptyState, ErrorState, LoadingState, PageHeader } from "../components/page";
-import { StatCard } from "../components/stat-card";
-import { ToneBadge, type Tone } from "../components/tone-badge";
-import { Button } from "../components/ui/button";
-import { Card, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { GitBranch, RefreshCcw } from "lucide-react";
+import { EmptyState, ErrorState, LoadingState, PageHeader, StatusStrip } from "@/components/page";
+import { ToneBadge, type Tone } from "@/components/tone-badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -12,8 +10,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "../components/ui/table";
-import type { ChangeKind, RepoChange, RepoStatus } from "../lib/api";
+} from "@/components/ui/table";
+import type { ChangeKind, RepoChange, RepoStatus } from "@/lib/api";
 
 const kindLabels: Record<ChangeKind, string> = {
   added: "added",
@@ -42,138 +40,129 @@ function stageLabel(change: RepoChange): string {
   return change.staged ? "staged" : "unstaged";
 }
 
-export function RepoView(props: {
+export function RepoView({
+  status,
+  loading,
+  error,
+  onRefresh,
+}: {
   status: RepoStatus | null;
   loading: boolean;
   error: string | null;
   onRefresh: () => void;
 }) {
-  const branchLabel = () => {
-    const status = props.status;
-    if (!status) return undefined;
-    if (status.detached) return "detached HEAD";
-    return status.branch ?? "unknown branch";
-  };
+  const branchLabel = status
+    ? status.detached
+      ? "detached HEAD"
+      : (status.branch ?? "unknown branch")
+    : undefined;
 
   return (
-    <div class="flex h-full flex-col">
-      <PageHeader title="Repo" subtitle={branchLabel()}>
-        <Button size="sm" variant="outline" onClick={props.onRefresh} disabled={props.loading}>
-          <RefreshCcw class={props.loading ? "animate-spin" : ""} />
-          Refresh
+    <div className="flex h-full flex-col">
+      <PageHeader title="Repo" subtitle={branchLabel}>
+        <Button size="sm" variant="outline" onClick={onRefresh} disabled={loading}>
+          <RefreshCcw className={loading ? "size-3.5 animate-spin" : "size-3.5"} />
+          <span className="max-sm:hidden">Refresh</span>
         </Button>
       </PageHeader>
-      <Show when={props.error}>
-        {(error) => (
-          <ErrorState
-            icon={<GitBranch />}
-            title="Could not read git status"
-            message={error()}
-            action={
-              <Button variant="outline" onClick={props.onRefresh}>
-                Try again
-              </Button>
-            }
-          />
-        )}
-      </Show>
-      <Show when={!props.status && !props.error && props.loading}>
-        <LoadingState label="Reading git status…" />
-      </Show>
-      <Show when={props.status}>
-        {(status) => (
-          <Show
-            when={status().isGit}
-            fallback={
-              <EmptyState icon={<GitBranch />} title="Not a git repository">
-                This repo folder is not its own git repository, so there is no branch or sync
-                state to show.
-              </EmptyState>
-            }
-          >
-            <div class="flex-1 overflow-y-auto">
-              <div class="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
-                <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <StatCard
-                    label="Branch"
-                    value={branchLabel() ?? ""}
-                    hint={status().upstream ? `tracks ${status().upstream}` : "no upstream"}
-                    icon={<GitBranch />}
-                  />
-                  <StatCard
-                    label="Ahead"
-                    value={status().ahead}
-                    hint="commits to push"
-                    tone={status().ahead > 0 ? "text-warning-foreground" : undefined}
-                    icon={<ArrowUp />}
-                  />
-                  <StatCard
-                    label="Behind"
-                    value={status().behind}
-                    hint="commits to pull"
-                    tone={status().behind > 0 ? "text-warning-foreground" : undefined}
-                    icon={<ArrowDown />}
-                  />
-                  <StatCard
-                    label="Uncommitted"
-                    value={status().changes.length}
-                    hint="changed paths"
-                    tone={status().changes.length > 0 ? "text-warning-foreground" : undefined}
-                  />
-                </div>
 
-                <Card class="gap-0">
-                  <CardHeader class="border-b">
-                    <CardTitle>Working tree</CardTitle>
-                    <CardDescription>
-                      Ahead and behind are compared with the remote-tracking ref from the last
-                      fetch; kitout does not fetch. Edits made in this app are committed as
-                      kitout's own commits when the file was clean beforehand.
-                    </CardDescription>
-                  </CardHeader>
-                  <Show
-                    when={status().changes.length > 0}
-                    fallback={
-                      <div class="px-4 py-6 text-center text-sm text-muted-foreground">
-                        Clean — no uncommitted changes.
-                      </div>
-                    }
-                  >
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Path</TableHead>
-                          <TableHead>Change</TableHead>
-                          <TableHead>State</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        <For each={status().changes}>
-                          {(change) => (
-                            <TableRow>
-                              <TableCell class="selectable font-mono text-xs break-all">
-                                {change.path}
-                              </TableCell>
-                              <TableCell>
-                                <ToneBadge tone={kindTones[change.kind]}>
-                                  {kindLabels[change.kind]}
-                                </ToneBadge>
-                              </TableCell>
-                              <TableCell class="text-muted-foreground">
-                                {stageLabel(change)}
-                              </TableCell>
-                            </TableRow>
-                          )}
-                        </For>
-                      </TableBody>
-                    </Table>
-                  </Show>
-                </Card>
-              </div>
-            </div>
-          </Show>
-        )}
-      </Show>
+      {error ? (
+        <ErrorState
+          icon={<GitBranch />}
+          title="Could not read git status"
+          message={error}
+          action={
+            <Button variant="outline" onClick={onRefresh}>
+              Try again
+            </Button>
+          }
+        />
+      ) : !status && loading ? (
+        <LoadingState label="Reading git status…" />
+      ) : status && !status.isGit ? (
+        <EmptyState icon={<GitBranch />} title="Not a git repository">
+          This repo folder is not its own git repository, so there is no branch or sync state to
+          show.
+        </EmptyState>
+      ) : status ? (
+        <div className="flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
+            <StatusStrip
+              items={[
+                {
+                  label: "Branch",
+                  value: branchLabel ?? "",
+                  hint: status.upstream ? `tracks ${status.upstream}` : "no upstream",
+                },
+                {
+                  label: "Ahead",
+                  value: status.ahead,
+                  hint: "commits to push",
+                  tone: status.ahead > 0 ? "text-warning-foreground" : undefined,
+                },
+                {
+                  label: "Behind",
+                  value: status.behind,
+                  hint: "commits to pull",
+                  tone: status.behind > 0 ? "text-warning-foreground" : undefined,
+                },
+                {
+                  label: "Uncommitted",
+                  value: status.changes.length,
+                  hint: "changed paths",
+                  tone: status.changes.length > 0 ? "text-warning-foreground" : undefined,
+                },
+              ]}
+            />
+
+            <Card className="gap-0 py-0">
+              <CardHeader className="border-b py-4">
+                <CardTitle className="text-sm">Working tree</CardTitle>
+                <CardDescription className="text-xs">
+                  Ahead and behind are compared with the remote-tracking ref from the last fetch;
+                  kitout does not fetch automatically. Edits made in this app are committed as
+                  kitout&apos;s own commits when the file was clean beforehand.
+                </CardDescription>
+              </CardHeader>
+              {status.changes.length === 0 ? (
+                <div className="px-4 py-6 text-center text-xs text-muted-foreground">
+                  Clean — no uncommitted changes.
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Path</TableHead>
+                      <TableHead>Change</TableHead>
+                      <TableHead className="max-sm:hidden">State</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {status.changes.map((change) => (
+                      <TableRow key={change.path}>
+                        <TableCell className="font-mono text-xs break-all">
+                          {change.path}
+                          <div className="mt-0.5 font-sans text-[11px] text-muted-foreground sm:hidden">
+                            {stageLabel(change)}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <ToneBadge tone={kindTones[change.kind]}>
+                            {kindLabels[change.kind]}
+                          </ToneBadge>
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground max-sm:hidden">
+                          {stageLabel(change)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </Card>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

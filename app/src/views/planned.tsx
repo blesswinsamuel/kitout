@@ -1,9 +1,9 @@
-import { Server } from "lucide-solid";
-import type { JSX } from "solid-js";
-import { EmptyState, PageHeader } from "../components/page";
-import { Badge } from "../components/ui/badge";
+import type { ReactNode } from "react";
+import { Server } from "lucide-react";
+import { EmptyState, PageHeader } from "@/components/page";
+import { ToneBadge } from "@/components/tone-badge";
 
-const planned: Record<string, { title: string; icon: () => JSX.Element; body: string }> = {
+const planned: Record<string, { title: string; icon: () => ReactNode; body: string }> = {
   machines: {
     title: "Machines",
     icon: () => <Server />,
@@ -11,15 +11,15 @@ const planned: Record<string, { title: string; icon: () => JSX.Element; body: st
   },
 };
 
-export function PlannedView(props: { id: keyof typeof planned }) {
-  const p = () => planned[props.id];
+export function PlannedView({ id }: { id: keyof typeof planned }) {
+  const p = planned[id];
   return (
-    <div class="flex h-full flex-col">
-      <PageHeader title={p().title} />
-      <EmptyState icon={p().icon()} title={p().title}>
-        <div class="space-y-3">
-          <Badge variant="primary-light">Planned</Badge>
-          <p>{p().body}</p>
+    <div className="flex h-full flex-col">
+      <PageHeader title={p.title} />
+      <EmptyState icon={p.icon()} title={p.title}>
+        <div className="space-y-3">
+          <ToneBadge tone="primary">Planned</ToneBadge>
+          <p>{p.body}</p>
         </div>
       </EmptyState>
     </div>

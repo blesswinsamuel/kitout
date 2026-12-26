@@ -1,43 +1,40 @@
-import { Show, type JSX } from "solid-js";
-import { cn } from "../lib/utils";
+import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 
-export type BannerTone = "success" | "warning" | "destructive" | "info" | "conflict";
+export type BannerTone = "success" | "destructive" | "conflict" | "warning" | "neutral";
 
-const tones: Record<BannerTone, string> = {
-  success: "bg-success text-success-foreground",
-  warning: "bg-warning text-warning-foreground",
-  destructive: "bg-destructive/10 text-destructive",
-  info: "bg-info text-info-foreground",
-  conflict: "bg-conflict/10 text-conflict",
+const toneClasses: Record<BannerTone, string> = {
+  success: "bg-success/80 text-success-foreground border-success-foreground/15",
+  destructive: "bg-destructive/10 text-destructive border-destructive/20",
+  conflict: "bg-conflict-bg text-conflict border-conflict/20",
+  warning: "bg-warning text-warning-foreground border-warning-foreground/20",
+  neutral: "bg-muted/60 text-foreground border-border",
 };
 
-/** A full-width strip under the page header: errors, notices and apply results. */
-export function Banner(props: {
-  tone?: BannerTone;
-  icon?: JSX.Element;
-  children: JSX.Element;
-  actions?: JSX.Element;
-  class?: string;
+export function Banner({
+  tone,
+  icon,
+  actions,
+  children,
+  className,
+}: {
+  tone: BannerTone;
+  icon?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+  className?: string;
 }) {
   return (
     <div
-      class={cn(
-        "flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b px-4 py-2 text-xs",
-        tones[props.tone ?? "info"],
-        props.class,
+      className={cn(
+        "flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b px-4 py-2 text-xs",
+        toneClasses[tone],
+        className,
       )}
     >
-      <div class="flex min-w-0 flex-1 items-start gap-2">
-        <Show when={props.icon}>
-          <span class="mt-0.5 shrink-0 [&_svg]:size-3.5">{props.icon}</span>
-        </Show>
-        <span class="selectable min-w-0 flex-1 break-words">{props.children}</span>
-      </div>
-      <Show when={props.actions}>
-        <div class="flex shrink-0 items-center gap-1 [&_button]:text-current [&_button:hover]:bg-current/10">
-          {props.actions}
-        </div>
-      </Show>
+      {icon && <span className="shrink-0 [&_svg]:size-3.5">{icon}</span>}
+      <div className="min-w-0 flex-1 break-words">{children}</div>
+      {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
     </div>
   );
 }

@@ -1,38 +1,43 @@
-import { createEffect, createResource, createSignal, For, Show } from "solid-js";
-import { ArrowUpCircle, RefreshCcw, Snowflake, TriangleAlert } from "lucide-solid";
-import { ApplyErrorBanner, ApplyProgressBar } from "../components/apply-log";
-import { EmptyState, ErrorState, LoadingState, PageHeader } from "../components/page";
-import { CommandBlock, RunCommandDialog } from "../components/run-command-dialog";
-import { Alert, AlertDescription } from "../components/ui/alert";
-import { Badge } from "../components/ui/badge";
-import { Button } from "../components/ui/button";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowUpCircle, RefreshCcw, Snowflake, TriangleAlert } from "lucide-react";
+import { ApplyErrorBanner, ApplyProgressBar } from "@/components/apply-log";
+import { EmptyState, ErrorState, LoadingState, PageHeader, StatusStrip } from "@/components/page";
+import { CommandBlock, RunCommandDialog } from "@/components/run-command-dialog";
+import { ToneBadge, type Tone } from "@/components/tone-badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardAction,
-  CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from "../components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "../components/ui/dialog";
+} from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import {
   api,
   errorMessage,
   type ClosureChangeKind,
   type NixAction,
   type NixFlavor,
-  type NixStatus,
   type NixSwitchPlan,
-} from "../lib/api";
-import { jobs } from "../lib/jobs";
+} from "@/lib/api";
+import { jobs, useJobs } from "@/lib/jobs";
 
 const flavors: Record<NixFlavor, string> = {
   darwin: "nix-darwin",
@@ -81,10 +86,10 @@ function date(unix: number | null): string | null {
   });
 }
 
-const changeBadges: Record<ClosureChangeKind, "success-light" | "destructive-light" | "warning-light"> = {
-  added: "success-light",
-  removed: "destructive-light",
-  changed: "warning-light",
+const changeTones: Record<ClosureChangeKind, Tone> = {
+  added: "success",
+  removed: "danger",
+  changed: "warning",
 };
 
 const changeLabels: Record<ClosureChangeKind, string> = {
@@ -110,48 +115,24 @@ function orderedChanges(plan: NixSwitchPlan) {
   return changeOrder.flatMap((kind) => plan.changes.filter((c) => c.kind === kind));
 }
 
-function Stat(props: { label: string; children: string | number | null | undefined }) {
-  return (
-    <div>
-      <div class="text-xs text-muted-foreground">{props.label}</div>
-      <div class="tabular-nums">{props.children ?? "—"}</div>
-    </div>
-  );
-}
-
-interface NixState {
-  status: NixStatus | null;
-  error: string | null;
-}
-
 export function NixView() {
-  const [state, { refetch }] = createResource(async (): Promise<NixState> => {
-    try {
-      return { status: await api.nixStatus(), error: null };
-    } catch (e) {
-      return { status: null, error: errorMessage(e) };
-    }
+  const { current: currentJob, lines: jobLines, running: jobRunning } = useJobs();
+  const nixQuery = useQuery({
+    queryKey: ["nixStatus"],
+    queryFn: () => api.nixStatus(),
   });
-  const status = () => state()?.status ?? undefined;
-  const statusError = () => state()?.error ?? null;
-  const loading = () => state.loading;
-  const [pending, setPending] = createSignal<NixAction | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
 
-  const [switchOpen, setSwitchOpen] = createSignal(false);
-  const [switchPhase, setSwitchPhase] = createSignal<
+  const status = nixQuery.data;
+  const [pending, setPending] = useState<NixAction | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [switchPhase, setSwitchPhase] = useState<
     "idle" | "previewing" | "preview" | "switching" | "error"
   >("idle");
-  const [switchPlan, setSwitchPlan] = createSignal<NixSwitchPlan | null>(null);
-  const [switchError, setSwitchError] = createSignal<string | null>(null);
-  const switching = () => switchPhase() === "previewing" || switchPhase() === "switching";
-
-  // A finished nix job changed the system or its flake; read the status again.
-  createEffect(() => {
-    const job = jobs.current();
-    if (!job || job.status === "running") return;
-    if (job.kind === "nix" || job.kind === "nixSwitch") void refetch();
-  });
+  const [switchPlan, setSwitchPlan] = useState<NixSwitchPlan | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const switching = switchPhase === "previewing" || switchPhase === "switching";
 
   const openSwitch = async () => {
     setError(null);
@@ -175,12 +156,11 @@ export function NixView() {
   };
 
   const applySwitch = async () => {
-    const plan = switchPlan();
-    if (!plan) return;
+    if (!switchPlan) return;
     setSwitchError(null);
     setSwitchPhase("switching");
     try {
-      const done = await jobs.start({ type: "nixSwitch", fingerprint: plan.fingerprint });
+      const done = await jobs.start({ type: "nixSwitch", fingerprint: switchPlan.fingerprint });
       if (done.status === "succeeded") {
         setSwitchPlan(null);
         setSwitchPhase("idle");
@@ -196,7 +176,7 @@ export function NixView() {
   };
 
   const closeSwitch = () => {
-    if (switchPhase() === "switching") return;
+    if (switchPhase === "switching") return;
     setSwitchOpen(false);
   };
 
@@ -205,17 +185,15 @@ export function NixView() {
     const action = actionOf(id);
     if (!action) return "";
     if (action.id !== "updateFlake") return action.command;
-    const repo = status()?.flake?.path.replace(/\/flake\.lock$/, "");
+    const repo = status?.flake?.path.replace(/\/flake\.lock$/, "");
     return repo ? `nix flake update --flake ${repo}` : action.command;
   };
-  const system = () => status()?.system ?? null;
 
-  const subtitle = () => {
-    const s = status();
-    if (!s) return "reading…";
-    if (!s.installed) return "not installed";
-    return [flavors[s.flavor], s.version].filter(Boolean).join(" ");
-  };
+  const subtitle = !status
+    ? "reading…"
+    : !status.installed
+      ? "not installed"
+      : [flavors[status.flavor], status.version].filter(Boolean).join(" ");
 
   const run = async (action: NixAction) => {
     setPending(null);
@@ -227,368 +205,326 @@ export function NixView() {
     }
   };
 
+  const system = status?.system ?? null;
+
   return (
-    <div class="flex h-full flex-col">
-      <PageHeader title="Nix" subtitle={subtitle()}>
+    <div className="flex h-full flex-col">
+      <PageHeader title="Nix" subtitle={subtitle}>
         <Button
           size="sm"
           variant="outline"
-          onClick={() => refetch()}
-          disabled={loading()}
+          onClick={() => void nixQuery.refetch()}
+          disabled={nixQuery.isFetching}
         >
-          <RefreshCcw class={loading() ? "animate-spin" : ""} />
-          Refresh
+          <RefreshCcw className={nixQuery.isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
+          <span className="max-sm:hidden">Refresh</span>
         </Button>
       </PageHeader>
-      <Show when={error()}>
-        {(message) => (
-          <ApplyErrorBanner message={message()} onDismiss={() => setError(null)} />
-        )}
-      </Show>
-      <Show when={statusError()}>
-        {(err) => (
-          <ErrorState
-            icon={<Snowflake />}
-            title="Could not read nix"
-            message={err()}
-            action={
-              <Button variant="outline" onClick={() => void refetch()}>
-                Try again
-              </Button>
-            }
-          />
-        )}
-      </Show>
-      <Show when={!state() && loading()}>
+
+      {error && <ApplyErrorBanner message={error} onDismiss={() => setError(null)} />}
+
+      {nixQuery.isError ? (
+        <ErrorState
+          icon={<Snowflake />}
+          title="Could not read nix"
+          message={errorMessage(nixQuery.error)}
+          action={
+            <Button variant="outline" onClick={() => void nixQuery.refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      ) : nixQuery.isLoading ? (
         <LoadingState label="Reading nix…" />
-      </Show>
-      <Show when={status()}>
-        {(s) => (
-          <Show
-            when={s().installed}
-            fallback={
-              <EmptyState icon={<Snowflake />} title="Nix is not installed">
-                kitout does not install Nix. Its packages come from the repo's flake, applied
-                with nix-darwin.
-              </EmptyState>
-            }
-          >
-            <div class="flex-1 overflow-auto">
-              <div class="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
-                <Card>
-                  <CardHeader class="border-b">
-                    <CardTitle>System</CardTitle>
-                    <CardDescription>
-                      Installed by {flavors[s().flavor]} from the repo's flake; kitout reads it, it
-                      does not write it.
-                    </CardDescription>
-                    <CardAction class="flex flex-wrap justify-end gap-1.5">
-                      <Show when={s().flavor !== "nix"}>
-                        <Button
-                          size="sm"
-                          disabled={jobs.running() || switching() || switchOpen()}
-                          onClick={openSwitch}
-                        >
-                          <ArrowUpCircle />
-                          Switch system
-                        </Button>
-                      </Show>
-                      <For each={actions}>
-                        {(a) => (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={jobs.running() || switching()}
-                            onClick={() => setPending(a.id)}
-                          >
-                            {a.label}
-                          </Button>
-                        )}
-                      </For>
-                    </CardAction>
-                  </CardHeader>
-                  <CardContent class="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
-                    <Stat label="Version">{s().version}</Stat>
-                    <Stat label="Generation">
-                      {system()?.generation == null
-                        ? null
-                        : `${system()!.generation} of ${system()!.count} kept`}
-                    </Stat>
-                    <Stat label="Closure size">{system()?.size}</Stat>
-                    <Stat label="Updated">{date(system()?.created ?? null)}</Stat>
-                  </CardContent>
-                </Card>
+      ) : status && !status.installed ? (
+        <EmptyState icon={<Snowflake />} title="Nix is not installed">
+          kitout does not install Nix. Its packages come from the repo&apos;s flake, applied with
+          nix-darwin.
+        </EmptyState>
+      ) : status ? (
+        <div className="flex-1 overflow-auto">
+          <div className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
+            <StatusStrip
+              items={[
+                { label: "Version", value: status.version ?? "—" },
+                {
+                  label: "Generation",
+                  value:
+                    system?.generation == null
+                      ? "—"
+                      : `${system.generation} / ${system.count} kept`,
+                },
+                { label: "Closure size", value: system?.size ?? "—" },
+                { label: "Updated", value: date(system?.created ?? null) ?? "—" },
+              ]}
+            />
 
-                <Show when={s().generations.length > 0}>
-                  <Card class="gap-0">
-                    <CardHeader class="border-b">
-                      <CardTitle>User profile generations</CardTitle>
-                      <CardDescription>
-                        From nix-env. The current one is what “Delete old generations” keeps.
-                      </CardDescription>
-                    </CardHeader>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Generation</TableHead>
-                          <TableHead>Created</TableHead>
-                          <TableHead>Status</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        <For each={s().generations}>
-                          {(g) => (
-                            <TableRow>
-                              <TableCell class="font-mono tabular-nums">{g.number}</TableCell>
-                              <TableCell class="text-muted-foreground">{g.date}</TableCell>
-                              <TableCell>
-                                <Show when={g.current}>
-                                  <Badge variant="success-light">current</Badge>
-                                </Show>
-                              </TableCell>
-                            </TableRow>
-                          )}
-                        </For>
-                      </TableBody>
-                    </Table>
-                  </Card>
-                </Show>
+            <Card className="py-0">
+              <CardHeader className="py-4">
+                <CardTitle className="text-sm">System &amp; housekeeping</CardTitle>
+                <CardDescription className="text-xs">
+                  Installed by {flavors[status.flavor]} from the repo&apos;s flake; kitout reads
+                  it, it does not write it.
+                </CardDescription>
+                <CardAction className="flex flex-wrap justify-end gap-1.5">
+                  {status.flavor !== "nix" && (
+                    <Button
+                      size="sm"
+                      disabled={jobRunning || switching || switchOpen}
+                      onClick={() => void openSwitch()}
+                    >
+                      <ArrowUpCircle className="size-3.5" />
+                      Switch system
+                    </Button>
+                  )}
+                  {actions.map((a) => (
+                    <Button
+                      key={a.id}
+                      size="sm"
+                      variant="outline"
+                      disabled={jobRunning || switching}
+                      onClick={() => setPending(a.id)}
+                    >
+                      {a.label}
+                    </Button>
+                  ))}
+                </CardAction>
+              </CardHeader>
+            </Card>
 
-                <Show when={s().packages.length > 0}>
-                  <Card class="gap-0">
-                    <CardHeader class="border-b">
-                      <CardTitle>Profile packages</CardTitle>
-                      <CardDescription>
-                        Installed with nix profile, outside the repo's flake.
-                      </CardDescription>
-                    </CardHeader>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Name</TableHead>
-                          <TableHead>Version</TableHead>
-                          <TableHead>Status</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        <For each={s().packages}>
-                          {(p) => (
-                            <TableRow>
-                              <TableCell class="font-mono">{p.name}</TableCell>
-                              <TableCell class="text-muted-foreground">{p.version ?? "—"}</TableCell>
-                              <TableCell>
-                                <Show when={!p.active}>
-                                  <Badge variant="warning-light">inactive</Badge>
-                                </Show>
-                              </TableCell>
-                            </TableRow>
-                          )}
-                        </For>
-                      </TableBody>
-                    </Table>
-                  </Card>
-                </Show>
+            {status.generations.length > 0 && (
+              <Card className="gap-0 py-0">
+                <CardHeader className="border-b py-4">
+                  <CardTitle className="text-sm">User profile generations</CardTitle>
+                  <CardDescription className="text-xs">
+                    From nix-env. The current one is what “Delete old generations” keeps.
+                  </CardDescription>
+                </CardHeader>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Generation</TableHead>
+                      <TableHead>Created</TableHead>
+                      <TableHead className="text-right">Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {status.generations.map((g) => (
+                      <TableRow key={g.number}>
+                        <TableCell className="font-mono text-xs tabular-nums">{g.number}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{g.date}</TableCell>
+                        <TableCell className="text-right">
+                          {g.current && <ToneBadge tone="success">current</ToneBadge>}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+            )}
 
-                <Show when={(s().flake?.inputs.length ?? 0) > 0}>
-                  <Card class="gap-0">
-                    <CardHeader class="border-b">
-                      <CardTitle>Flake inputs</CardTitle>
-                      <CardDescription>
-                        Locked versions in {s().flake!.path}/flake.lock.
-                      </CardDescription>
-                    </CardHeader>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Input</TableHead>
-                          <TableHead>Source</TableHead>
-                          <TableHead>Updated</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        <For each={s().flake?.inputs ?? []}>
-                          {(input) => (
-                            <TableRow>
-                              <TableCell class="font-mono">{input.name}</TableCell>
-                              <TableCell class="selectable whitespace-normal break-all font-mono text-muted-foreground">
-                                {input.source}
-                              </TableCell>
-                              <TableCell class="text-muted-foreground">
-                                {date(input.lastModified) ?? "—"}
-                              </TableCell>
-                            </TableRow>
-                          )}
-                        </For>
-                      </TableBody>
-                    </Table>
-                  </Card>
-                </Show>
-              </div>
-            </div>
-          </Show>
-        )}
-      </Show>
+            {status.packages.length > 0 && (
+              <Card className="gap-0 py-0">
+                <CardHeader className="border-b py-4">
+                  <CardTitle className="text-sm">Profile packages</CardTitle>
+                  <CardDescription className="text-xs">
+                    Installed with nix profile, outside the repo&apos;s flake.
+                  </CardDescription>
+                </CardHeader>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Version</TableHead>
+                      <TableHead className="text-right">Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {status.packages.map((p) => (
+                      <TableRow key={p.name}>
+                        <TableCell className="font-mono text-xs">{p.name}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {p.version ?? "—"}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {!p.active && <ToneBadge tone="warning">inactive</ToneBadge>}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+            )}
+
+            {(status.flake?.inputs.length ?? 0) > 0 && (
+              <Card className="gap-0 py-0">
+                <CardHeader className="border-b py-4">
+                  <CardTitle className="text-sm">Flake inputs</CardTitle>
+                  <CardDescription className="text-xs">
+                    Locked versions in {status.flake!.path}/flake.lock.
+                  </CardDescription>
+                </CardHeader>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Input</TableHead>
+                      <TableHead>Source</TableHead>
+                      <TableHead className="text-right max-sm:hidden">Updated</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {status.flake!.inputs.map((input) => (
+                      <TableRow key={input.name}>
+                        <TableCell className="font-mono text-xs">{input.name}</TableCell>
+                        <TableCell className="whitespace-normal break-all font-mono text-xs text-muted-foreground">
+                          {input.source}
+                        </TableCell>
+                        <TableCell className="text-right text-xs text-muted-foreground max-sm:hidden">
+                          {date(input.lastModified) ?? "—"}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       <RunCommandDialog
-        open={pending() !== null}
-        onOpenChange={(open) => {
-          if (!open) setPending(null);
-        }}
-        title={actionOf(pending())?.label ?? "Nix"}
-        description={actionOf(pending())?.description}
-        command={commandOf(pending())}
-        destructive={actionOf(pending())?.destructive}
-        onConfirm={() => {
-          const action = pending();
-          if (action) void run(action);
-        }}
+        open={pending !== null}
+        onOpenChange={(open) => !open && setPending(null)}
+        title={actionOf(pending)?.label ?? "Nix"}
+        description={actionOf(pending)?.description}
+        command={commandOf(pending)}
+        destructive={actionOf(pending)?.destructive}
+        onConfirm={() => pending && void run(pending)}
       />
 
-      <Dialog
-        open={switchOpen()}
-        onOpenChange={(open) => {
-          if (!open) closeSwitch();
-        }}
-      >
-        <DialogContent class="sm:max-w-lg">
+      <Dialog open={switchOpen} onOpenChange={(open) => !open && closeSwitch()}>
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Switch system</DialogTitle>
           </DialogHeader>
-          <Show when={switching()}>
+          {switching && (
             <ApplyProgressBar
-              class="rounded-md border"
+              className="rounded-md border"
               label={
-                jobs.current()?.label ??
-                (switchPhase() === "previewing" ? "Preview switch" : "Switch system")
+                currentJob?.label ??
+                (switchPhase === "previewing" ? "Preview switch" : "Switch system")
               }
-              progress={jobs.current()?.progress ?? null}
+              progress={currentJob?.progress ?? null}
               onShowLog={() => jobs.setLogOpen(true)}
             />
-          </Show>
-          <div class="space-y-3 text-xs">
-            <Show when={switchPhase() === "previewing"}>
-              <p class="text-muted-foreground">
-                Building the system from the repo's flake and comparing it with the running one…
+          )}
+          <div className="space-y-3 text-xs">
+            {switchPhase === "previewing" && (
+              <p className="text-muted-foreground">
+                Building the system from the repo&apos;s flake and comparing it with the running
+                one…
               </p>
-            </Show>
-            <Show when={switchError()}>
-              <Alert variant="destructive" class="selectable">
-                <TriangleAlert />
-                <AlertDescription>{switchError()}</AlertDescription>
+            )}
+            {switchError && (
+              <Alert variant="destructive">
+                <TriangleAlert className="size-4" />
+                <AlertDescription>{switchError}</AlertDescription>
               </Alert>
-            </Show>
-            <Show when={switchPlan()}>
-              {(plan) => (
-                <>
-                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    <span class="selectable font-mono">{plan().flake}</span>
-                    <Show
-                      when={
-                        plan().currentGeneration != null && plan().nextGeneration != null
-                      }
-                    >
-                      <span>
-                        generation {plan().currentGeneration} → {plan().nextGeneration}
-                      </span>
-                    </Show>
-                    <Show when={plan().sizeBefore && plan().sizeAfter}>
-                      <span>
-                        closure {plan().sizeBefore} → {plan().sizeAfter}
-                      </span>
-                    </Show>
+            )}
+            {switchPlan && (
+              <>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span className="font-mono">{switchPlan.flake}</span>
+                  {switchPlan.currentGeneration != null && switchPlan.nextGeneration != null && (
+                    <span>
+                      generation {switchPlan.currentGeneration} → {switchPlan.nextGeneration}
+                    </span>
+                  )}
+                  {switchPlan.sizeBefore && switchPlan.sizeAfter && (
+                    <span>
+                      closure {switchPlan.sizeBefore} → {switchPlan.sizeAfter}
+                    </span>
+                  )}
+                </div>
+                <CommandBlock command={switchPlan.command} />
+                {switchPlan.warnings.length > 0 && (
+                  <div className="space-y-1 rounded-md border border-warning-foreground/25 bg-warning px-3 py-2 text-warning-foreground">
+                    {switchPlan.warnings.map((warning, idx) => (
+                      <div key={idx} className="flex items-start gap-1.5">
+                        <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                        <span>{warning}</span>
+                      </div>
+                    ))}
                   </div>
-                  <CommandBlock command={plan().command} />
-                  <Show when={plan().warnings.length > 0}>
-                    <div class="space-y-1 rounded-md border border-warning-foreground/25 bg-warning px-3 py-2 text-warning-foreground">
-                      <For each={plan().warnings}>
-                        {(warning) => (
-                          <div class="flex items-start gap-1.5">
-                            <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
-                            <span class="selectable">{warning}</span>
-                          </div>
-                        )}
-                      </For>
+                )}
+                {switchPlan.upToDate ? (
+                  <p className="text-muted-foreground">
+                    Already running the system this repo builds.
+                  </p>
+                ) : switchPlan.changes.length === 0 ? (
+                  <p className="text-muted-foreground">No package changes in the closure.</p>
+                ) : (
+                  <div className="overflow-hidden rounded-md border">
+                    <div className="flex flex-wrap items-center gap-1.5 border-b bg-muted/40 px-2 py-1.5">
+                      {changeOrder.map((kind) => {
+                        const n = countChanges(switchPlan, kind);
+                        if (n === 0) return null;
+                        return (
+                          <ToneBadge key={kind} tone={changeTones[kind]}>
+                            {n} {changeLabels[kind]}
+                          </ToneBadge>
+                        );
+                      })}
                     </div>
-                  </Show>
-                  <Show
-                    when={plan().upToDate}
-                    fallback={
-                      <Show
-                        when={plan().changes.length > 0}
-                        fallback={
-                          <p class="text-muted-foreground">No package changes in the closure.</p>
-                        }
-                      >
-                        <div class="overflow-hidden rounded-md border">
-                          <div class="flex flex-wrap items-center gap-1.5 border-b bg-muted/40 px-2 py-1.5">
-                            <For each={changeOrder}>
-                              {(kind) => (
-                                <Show when={countChanges(plan(), kind) > 0}>
-                                  <Badge variant={changeBadges[kind]}>
-                                    {countChanges(plan(), kind)} {changeLabels[kind]}
-                                  </Badge>
-                                </Show>
-                              )}
-                            </For>
+                    <div className="max-h-56 divide-y overflow-auto">
+                      {orderedChanges(switchPlan).map((change, idx) => (
+                        <div key={`${change.name}-${idx}`} className="flex items-baseline gap-2 px-2.5 py-1.5">
+                          <div className="min-w-0 flex-1">
+                            <span className="font-mono text-xs">{change.name}</span>
+                            <span className="ml-2 text-muted-foreground">
+                              {changeVersions(change.from, change.to)}
+                            </span>
                           </div>
-                          <div class="max-h-56 divide-y overflow-auto">
-                            <For each={orderedChanges(plan())}>
-                              {(change) => (
-                                <div class="flex items-baseline gap-2 px-2 py-1">
-                                  <div class="min-w-0 flex-1">
-                                    <span class="font-mono text-xs">{change.name}</span>
-                                    <span class="ml-2 text-muted-foreground">
-                                      {changeVersions(change.from, change.to)}
-                                    </span>
-                                  </div>
-                                  <Badge variant={changeBadges[change.kind]}>
-                                    {changeLabels[change.kind]}
-                                  </Badge>
-                                  <span class="w-20 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">
-                                    {change.sizeDelta ?? ""}
-                                  </span>
-                                </div>
-                              )}
-                            </For>
-                          </div>
+                          <ToneBadge tone={changeTones[change.kind]}>
+                            {changeLabels[change.kind]}
+                          </ToneBadge>
+                          <span className="w-20 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">
+                            {change.sizeDelta ?? ""}
+                          </span>
                         </div>
-                      </Show>
-                    }
-                  >
-                    <p class="text-muted-foreground">
-                      Already running the system this repo builds.
-                    </p>
-                  </Show>
-                </>
-              )}
-            </Show>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
           <DialogFooter>
-            <Show when={switchError() && jobs.lines().length > 0}>
+            {switchError && jobLines.length > 0 && (
               <Button size="sm" variant="ghost" onClick={() => jobs.setLogOpen(true)}>
                 Log
               </Button>
-            </Show>
+            )}
             <Button
               size="sm"
               variant="ghost"
-              disabled={switchPhase() === "switching"}
+              disabled={switchPhase === "switching"}
               onClick={closeSwitch}
             >
               Close
             </Button>
-            <Show when={switchPhase() === "error"}>
-              <Button size="sm" variant="outline" onClick={openSwitch}>
+            {switchPhase === "error" && (
+              <Button size="sm" variant="outline" onClick={() => void openSwitch()}>
                 Preview again
               </Button>
-            </Show>
-            <Show when={switchPhase() === "preview" && switchPlan() && !switchPlan()!.upToDate}>
-              <Button size="sm" onClick={applySwitch}>
-                {switchPlan()!.nextGeneration == null
+            )}
+            {switchPhase === "preview" && switchPlan && !switchPlan.upToDate && (
+              <Button size="sm" onClick={() => void applySwitch()}>
+                {switchPlan.nextGeneration == null
                   ? "Switch system"
-                  : `Switch to generation ${switchPlan()!.nextGeneration}`}
+                  : `Switch to generation ${switchPlan.nextGeneration}`}
               </Button>
-            </Show>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

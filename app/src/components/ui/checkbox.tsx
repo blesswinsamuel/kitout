@@ -1,63 +1,29 @@
-import * as CheckboxPrimitive from "@kobalte/core/checkbox";
-import type { PolymorphicProps } from "@kobalte/core/polymorphic";
-import { CheckIcon } from "lucide-solid";
-import { type ComponentProps, splitProps, type ValidComponent } from "solid-js";
+import * as React from "react"
+import { cn } from "cn"
+import { CheckIcon } from "lucide-react"
+import { Checkbox as CheckboxPrimitive } from "radix-ui"
 
-import { cn } from "@/lib/utils";
-
-type CheckboxProps<T extends ValidComponent = "div"> = PolymorphicProps<
-  T,
-  CheckboxPrimitive.CheckboxRootProps<T>
-> &
-  Pick<ComponentProps<T>, "class">;
-
-const Checkbox = <T extends ValidComponent = "div">(props: CheckboxProps<T>) => {
-  const [local, others] = splitProps(props as CheckboxProps, ["class", "id"]);
+function Checkbox({
+  className,
+  ...props
+}: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
   return (
     <CheckboxPrimitive.Root
       data-slot="checkbox"
-      class="peer data-disabled:cursor-not-allowed data-disabled:opacity-50"
-      {...others}
-    >
-      <CheckboxPrimitive.Input data-slot="checkbox-input" class="peer sr-only" id={local.id} />
-      <CheckboxPrimitive.Control
-        onClick={(e) => e.preventDefault()}
-        class={cn(
-          "relative z-checkbox shrink-0 outline-none after:absolute after:-inset-x-3 after:-inset-y-2",
-          local.class,
-        )}
-      >
-        <CheckboxPrimitive.Indicator
-          data-slot="checkbox-indicator"
-          class="z-checkbox-indicator grid place-content-center text-current transition-none"
-        >
-          <CheckIcon class="size-3.5" />
-        </CheckboxPrimitive.Indicator>
-      </CheckboxPrimitive.Control>
-    </CheckboxPrimitive.Root>
-  );
-};
-
-type CheckboxLabelProps<T extends ValidComponent = "label"> = PolymorphicProps<
-  T,
-  CheckboxPrimitive.CheckboxLabelProps<T>
-> &
-  Pick<ComponentProps<T>, "class" | "children">;
-
-const CheckboxLabel = <T extends ValidComponent = "label">(props: CheckboxLabelProps<T>) => {
-  const [local, others] = splitProps(props as CheckboxLabelProps, ["class", "children"]);
-  return (
-    <CheckboxPrimitive.Label
-      data-slot="checkbox-label"
-      class={cn(
-        "font-medium text-sm leading-none peer-data-disabled:cursor-not-allowed peer-data-disabled:opacity-70",
-        local.class,
+      className={cn(
+        "peer size-4 shrink-0 rounded-[4px] border border-input shadow-xs transition-shadow outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:bg-input/30 dark:aria-invalid:ring-destructive/40 dark:data-[state=checked]:bg-primary",
+        className
       )}
-      {...others}
+      {...props}
     >
-      {local.children}
-    </CheckboxPrimitive.Label>
-  );
-};
+      <CheckboxPrimitive.Indicator
+        data-slot="checkbox-indicator"
+        className="grid place-content-center text-current transition-none"
+      >
+        <CheckIcon className="size-3.5" />
+      </CheckboxPrimitive.Indicator>
+    </CheckboxPrimitive.Root>
+  )
+}
 
-export { Checkbox, CheckboxLabel };
+export { Checkbox }

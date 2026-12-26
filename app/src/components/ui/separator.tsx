@@ -1,31 +1,25 @@
-import type { PolymorphicProps } from "@kobalte/core/polymorphic";
-import { Separator as SeparatorPrimitive, type SeparatorRootProps } from "@kobalte/core/separator";
-import { type ComponentProps, mergeProps, splitProps, type ValidComponent } from "solid-js";
-import { cn } from "@/lib/utils";
+import * as React from "react"
+import { cn } from "cn"
+import { Separator as SeparatorPrimitive } from "radix-ui"
 
-type SeparatorProps<T extends ValidComponent = "div"> = PolymorphicProps<T, SeparatorRootProps<T>> &
-  Pick<ComponentProps<T>, "class">;
-
-const Separator = <T extends ValidComponent = "div">(props: SeparatorProps<T>) => {
-  const mergedProps = mergeProps({ as: "div", orientation: "horizontal" } as const, props);
-  const [local, others] = splitProps(mergedProps as SeparatorProps, ["class", "orientation"]);
-
+function Separator({
+  className,
+  orientation = "horizontal",
+  decorative = true,
+  ...props
+}: React.ComponentProps<typeof SeparatorPrimitive.Root>) {
   return (
-    <SeparatorPrimitive
+    <SeparatorPrimitive.Root
       data-slot="separator"
-      role="separator"
-      aria-orientation={local.orientation}
-      orientation={local.orientation}
-      class={cn(
-        "z-separator shrink-0 bg-border",
-        local.orientation === "horizontal"
-          ? "z-separator-horizontal h-px w-full"
-          : "z-separator-vertical w-px self-stretch",
-        local.class,
+      decorative={decorative}
+      orientation={orientation}
+      className={cn(
+        "shrink-0 bg-border data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px",
+        className
       )}
-      {...others}
+      {...props}
     />
-  );
-};
+  )
+}
 
-export { Separator, type SeparatorProps };
+export { Separator }

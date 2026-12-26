@@ -1,5 +1,4 @@
-import { cn } from "../lib/utils";
-import { Button } from "./ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -7,23 +6,39 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "./ui/dialog";
+} from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 
-export function CommandBlock(props: { command: string; class?: string }) {
+export function CommandBlock({
+  command,
+  className,
+}: {
+  command: string;
+  className?: string;
+}) {
   return (
     <p
-      class={cn(
-        "selectable rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-xs break-words text-muted-foreground",
-        props.class,
+      className={cn(
+        "rounded-md border bg-muted/50 px-2.5 py-2 font-mono text-xs break-words text-foreground",
+        className,
       )}
     >
-      {props.command}
+      {command}
     </p>
   );
 }
 
 /** Confirms a command before running it: Cancel or Run. */
-export function RunCommandDialog(props: {
+export function RunCommandDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  command,
+  confirmLabel,
+  destructive,
+  onConfirm,
+}: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -34,23 +49,23 @@ export function RunCommandDialog(props: {
   onConfirm: () => void;
 }) {
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent class="sm:max-w-md">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{props.title}</DialogTitle>
-          <DialogDescription>{props.description}</DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
-        <CommandBlock command={props.command} />
+        <CommandBlock command={command} />
         <DialogFooter>
-          <Button size="sm" variant="outline" onClick={() => props.onOpenChange(false)}>
+          <Button size="sm" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button
             size="sm"
-            variant={props.destructive ? "destructive" : "default"}
-            onClick={props.onConfirm}
+            variant={destructive ? "destructive" : "default"}
+            onClick={onConfirm}
           >
-            {props.confirmLabel ?? "Run"}
+            {confirmLabel ?? "Run"}
           </Button>
         </DialogFooter>
       </DialogContent>

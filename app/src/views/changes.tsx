@@ -1,20 +1,20 @@
-import { CheckCircle2, ChevronLeft, RotateCw } from "lucide-solid";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { ActionBadge, ActionIcon } from "../components/action";
-import { ApplyErrorBanner } from "../components/apply-log";
-import { DiffView } from "../components/diff-view";
-import { EmptyState, PageHeader } from "../components/page";
-import { Button } from "../components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { useEffect, useMemo, useState } from "react";
+import { CheckCircle2, ChevronLeft, RotateCw } from "lucide-react";
+import { ActionBadge, ActionIcon } from "@/components/action";
+import { ApplyErrorBanner } from "@/components/apply-log";
+import { DiffView } from "@/components/diff-view";
+import { EmptyState, PageHeader } from "@/components/page";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   errorMessage,
   type Action,
   type Mode,
   type Plan,
   type Resolution,
-} from "../lib/api";
-import { jobs } from "../lib/jobs";
-import { cn } from "../lib/utils";
+} from "@/lib/api";
+import { jobs, useJobs } from "@/lib/jobs";
+import { cn } from "@/lib/utils";
 
 const order: Action[] = ["conflict", "create", "update", "remove", "blocked"];
 const groupLabel: Record<Action, string> = {
@@ -32,12 +32,10 @@ const resolutionOptions: readonly (readonly [Resolution, string, string])[] = [
   ["skip", "Skip", "Leave it alone for now."],
 ];
 
-/** One row of the change list, whatever section it came from. */
 interface Change {
   id: string;
   action: Action;
   title: string;
-  /** The identifier behind a friendly title, when they differ. */
   identifier: string | null;
   section: "file" | "package" | "macOS";
   kind: string;
@@ -47,7 +45,6 @@ interface Change {
   reason: string | null;
   diff: string | null;
   canAdopt: boolean;
-  /** Conflicts are the only rows apply asks about. */
   resolvable: boolean;
 }
 
@@ -102,44 +99,54 @@ function changesOf(plan: Plan | undefined): Change[] {
   ];
 }
 
-export function ChangesView(props: {
+export function ChangesView({
+  plan,
+  loading,
+  onRefresh,
+}: {
   plan: Plan | undefined;
   loading: boolean;
   onRefresh: () => void;
 }) {
-  const [selected, setSelected] = createSignal<string | null>(null);
-  const [resolutions, setResolutions] = createSignal<Record<string, Resolution>>({});
-  const [error, setError] = createSignal<string | null>(null);
-  const applying = () => {
-    const job = jobs.current();
-    return job?.status === "running" && job.kind === "apply";
-  };
+  const [selected, setSelected] = useState<string | null>(null);
+  const [resolutions, setResolutions] = useState<Record<string, Resolution>>({});
+  const [error, setError] = useState<string | null>(null);
+  const { current: currentJob, running: jobRunning } = useJobs();
+  const applying = currentJob?.status === "running" && currentJob.kind === "apply";
 
-  const pending = createMemo(() =>
-    changesOf(props.plan)
-      .filter((i) => i.action !== "ok")
-      .sort((a, b) => order.indexOf(a.action) - order.indexOf(b.action)),
-  );
-  const current = createMemo<Change | undefined>(
-    () => pending().find((i) => i.id === selected()) ?? pending()[0],
-  );
-  const resolutionOf = (i: Change): Resolution => resolutions()[i.id] ?? "skip";
-  const applyCount = createMemo(
+  const pending = useMemo(
     () =>
-      pending().filter((i) =>
-        i.action === "conflict" ? resolutionOf(i) !== "skip" : i.action !== "blocked",
-      ).length,
+      changesOf(plan)
+        .filter((i) => i.action !== "ok")
+        .sort((a, b) => order.indexOf(a.action) - order.indexOf(b.action)),
+    [plan],
   );
 
-  createEffect(() => {
-    const id = selected();
-    if (id && !pending().some((i) => i.id === id)) setSelected(null);
-  });
+  const current = useMemo<Change | undefined>(
+    () => pending.find((i) => i.id === selected) ?? pending[0],
+    [pending, selected],
+  );
+
+  const resolutionOf = (i: Change): Resolution => resolutions[i.id] ?? "skip";
+
+  const applyCount = useMemo(
+    () =>
+      pending.filter((i) =>
+        i.action === "conflict" ? (resolutions[i.id] ?? "skip") !== "skip" : i.action !== "blocked",
+      ).length,
+    [pending, resolutions],
+  );
+
+  useEffect(() => {
+    if (selected && !pending.some((i) => i.id === selected)) {
+      setSelected(null);
+    }
+  }, [pending, selected]);
 
   const apply = async () => {
     setError(null);
     try {
-      const done = await jobs.start({ type: "apply", resolutions: resolutions() });
+      const done = await jobs.start({ type: "apply", resolutions });
       if (done.status === "succeeded") {
         setResolutions({});
         setSelected(null);
@@ -150,179 +157,178 @@ export function ChangesView(props: {
   };
 
   return (
-    <div class="flex h-full flex-col">
-      <PageHeader title="Changes" subtitle={`${pending().length} pending`}>
-        <Button variant="ghost" size="icon" title="Refresh" onClick={props.onRefresh} disabled={props.loading}>
-          <RotateCw class={cn(props.loading && "animate-spin")} />
+    <div className="flex h-full flex-col">
+      <PageHeader title="Changes" subtitle={`${pending.length} pending`}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8 md:size-7"
+          title="Refresh"
+          onClick={onRefresh}
+          disabled={loading}
+        >
+          <RotateCw className={cn("size-3.5", loading && "animate-spin")} />
         </Button>
-        <Button onClick={apply} disabled={applying() || jobs.running() || applyCount() === 0}>
-          {applying() ? "Applying…" : `Apply ${applyCount()} change${applyCount() === 1 ? "" : "s"}`}
+        <Button
+          size="sm"
+          onClick={() => void apply()}
+          disabled={applying || jobRunning || applyCount === 0}
+        >
+          {applying ? "Applying…" : `Apply ${applyCount} change${applyCount === 1 ? "" : "s"}`}
         </Button>
       </PageHeader>
 
-      <Show when={error()}>
-        {(message) => (
-          <ApplyErrorBanner message={message()} onDismiss={() => setError(null)} />
-        )}
-      </Show>
+      {error && <ApplyErrorBanner message={error} onDismiss={() => setError(null)} />}
 
-      <Show
-        when={pending().length > 0}
-        fallback={
-          <EmptyState icon={<CheckCircle2 />} title="Everything matches the repo">
-            Files, packages and macOS settings on this machine are exactly what the repo describes.
-          </EmptyState>
-        }
-      >
-        <div class="flex min-h-0 flex-1">
+      {pending.length === 0 ? (
+        <EmptyState icon={<CheckCircle2 />} title="Everything matches the repo">
+          Files, packages and macOS settings on this machine are exactly what the repo describes.
+        </EmptyState>
+      ) : (
+        <div className="flex min-h-0 flex-1">
           <div
-            class={cn(
-              // A phone has no room for two panes: the list fills the width and
-              // steps aside while one change is open.
+            className={cn(
               "w-80 shrink-0 overflow-y-auto border-r py-2 max-md:w-full max-md:border-r-0",
-              selected() && "max-md:hidden",
+              selected && "max-md:hidden",
             )}
           >
-            <For each={order}>
-              {(action) => {
-                const items = () => pending().filter((i) => i.action === action);
-                return (
-                  <Show when={items().length > 0}>
-                    <div class="sticky top-0 z-10 bg-background/95 px-4 pt-2 pb-1 text-xs font-medium text-muted-foreground backdrop-blur">
-                      {groupLabel[action]} · {items().length}
-                    </div>
-                    <div class="px-2">
-                      <For each={items()}>
-                        {(i) => (
-                          <button
-                            type="button"
-                            onClick={() => setSelected(i.id)}
-                            class={cn(
-                              "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                              current()?.id === i.id
-                                ? "bg-accent text-accent-foreground"
-                                : "hover:bg-accent/60",
-                            )}
-                          >
-                            <ActionIcon action={i.action} />
-                            <div class="min-w-0 flex-1">
-                              <div class="truncate font-mono">{i.title}</div>
-                              <div class="truncate text-xs text-muted-foreground capitalize">
-                                {i.action === "conflict"
-                                  ? resolutionOf(i)
-                                  : `${i.section} · ${i.kind}`}
-                              </div>
-                            </div>
-                          </button>
+            {order.map((action) => {
+              const items = pending.filter((i) => i.action === action);
+              if (items.length === 0) return null;
+              return (
+                <div key={action}>
+                  <div className="sticky top-0 z-10 bg-background/95 px-4 pt-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground backdrop-blur">
+                    {groupLabel[action]} · {items.length}
+                  </div>
+                  <div className="space-y-0.5 px-2">
+                    {items.map((i) => (
+                      <button
+                        key={i.id}
+                        type="button"
+                        onClick={() => setSelected(i.id)}
+                        className={cn(
+                          "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring md:py-1.5",
+                          current?.id === i.id
+                            ? "bg-accent text-accent-foreground"
+                            : "hover:bg-accent/60",
                         )}
-                      </For>
-                    </div>
-                  </Show>
-                );
-              }}
-            </For>
+                      >
+                        <ActionIcon action={i.action} />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-mono text-xs">{i.title}</div>
+                          <div className="truncate text-[11px] text-muted-foreground capitalize">
+                            {i.action === "conflict"
+                              ? resolutionOf(i)
+                              : `${i.section} · ${i.kind}`}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
-          <div class={cn("min-w-0 flex-1 overflow-y-auto", !selected() && "max-md:hidden")}>
-            <Show when={current()}>
-              {(i) => (
-                <div class="space-y-4 p-4 sm:p-5">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="-ml-2 md:hidden"
-                    onClick={() => setSelected(null)}
-                  >
-                    <ChevronLeft /> All changes
-                  </Button>
-                  <div class="space-y-1">
-                    <div class="flex items-center gap-2">
-                      <span class="selectable font-mono text-sm font-medium">{i().title}</span>
-                      <ActionBadge action={i().action} />
-                    </div>
-                    <div class="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
-                      <span>
-                        {i().section === "file" ? "file" : i().section} <span class="text-foreground">{i().kind}</span>
-                      </span>
-                      <Show when={i().source}>
-                        <span>
-                          source <span class="font-mono text-foreground">{i().source}</span>
-                        </span>
-                      </Show>
-                      <Show when={i().section === "file" && i().mode === "generated"}>
-                        <span>written from packages.mise</span>
-                      </Show>
-                      <Show when={i().section === "file" && i().mode === "merge"}>
-                        <span>keys merged into an existing config</span>
-                      </Show>
-                      <Show when={i().identifier}>
-                        <span>
-                          id <span class="font-mono text-foreground">{i().identifier}</span>
-                        </span>
-                      </Show>
-                      <Show when={i().profile}>
-                        <span>
-                          profile <span class="text-foreground">{i().profile}</span>
-                        </span>
-                      </Show>
-                    </div>
-                    <Show when={i().reason}>
-                      <div class="text-xs">{i().reason}</div>
-                    </Show>
+          <div className={cn("min-w-0 flex-1 overflow-y-auto", !selected && "max-md:hidden")}>
+            {current && (
+              <div className="space-y-4 p-4 sm:p-5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="-ml-2 md:hidden"
+                  onClick={() => setSelected(null)}
+                >
+                  <ChevronLeft className="size-4" /> All changes
+                </Button>
+
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-sm font-medium break-all">
+                      {current.title}
+                    </span>
+                    <ActionBadge action={current.action} />
                   </div>
-
-                  <Show when={i().action === "conflict" && i().resolvable}>
-                    <div class="space-y-2 rounded-lg border p-3">
-                      <div class="text-xs font-medium">How should kitout handle this file?</div>
-                      <Tabs
-                        value={resolutionOf(i())}
-                        onChange={(value) => {
-                          const next = resolutionOptions.find(([id]) => id === value);
-                          if (next) setResolutions({ ...resolutions(), [i().id]: next[0] });
-                        }}
-                      >
-                        <TabsList>
-                          <For each={resolutionOptions}>
-                            {([value, label, hint]) => (
-                              <TabsTrigger
-                                value={value}
-                                title={hint}
-                                disabled={value === "adopt" && !i().canAdopt}
-                              >
-                                {label}
-                              </TabsTrigger>
-                            )}
-                          </For>
-                        </TabsList>
-                      </Tabs>
-                      <div class="text-xs text-muted-foreground">
-                        {resolutionOf(i()) === "overwrite"
-                          ? "The current file is moved to the backups folder before writing."
-                          : resolutionOf(i()) === "adopt"
-                            ? "The repo source is replaced with what is on disk."
-                            : "Nothing happens to this file on apply."}
-                      </div>
-                    </div>
-                  </Show>
-
-                  <Show
-                    when={i().diff}
-                    fallback={
-                      <div class="text-xs text-muted-foreground">
-                        {i().action === "create"
-                          ? "This does not exist on the machine yet."
-                          : "No text diff for this change."}
-                      </div>
-                    }
-                  >
-                    {(d) => <DiffView diff={d()} />}
-                  </Show>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span>
+                      {current.section === "file" ? "file" : current.section}{" "}
+                      <span className="text-foreground">{current.kind}</span>
+                    </span>
+                    {current.source && (
+                      <span>
+                        source <span className="font-mono text-foreground">{current.source}</span>
+                      </span>
+                    )}
+                    {current.section === "file" && current.mode === "generated" && (
+                      <span>written from packages.mise</span>
+                    )}
+                    {current.section === "file" && current.mode === "merge" && (
+                      <span>keys merged into an existing config</span>
+                    )}
+                    {current.identifier && (
+                      <span>
+                        id <span className="font-mono text-foreground">{current.identifier}</span>
+                      </span>
+                    )}
+                    {current.profile && (
+                      <span>
+                        profile <span className="text-foreground">{current.profile}</span>
+                      </span>
+                    )}
+                  </div>
+                  {current.reason && <div className="text-xs">{current.reason}</div>}
                 </div>
-              )}
-            </Show>
+
+                {current.action === "conflict" && current.resolvable && (
+                  <div className="space-y-2 rounded-lg border bg-card p-3.5">
+                    <div className="text-xs font-medium">How should kitout handle this file?</div>
+                    <Tabs
+                      value={resolutionOf(current)}
+                      onValueChange={(value) => {
+                        const next = resolutionOptions.find(([id]) => id === value);
+                        if (next) {
+                          setResolutions((prev) => ({ ...prev, [current.id]: next[0] }));
+                        }
+                      }}
+                    >
+                      <TabsList>
+                        {resolutionOptions.map(([value, label, hint]) => (
+                          <TabsTrigger
+                            key={value}
+                            value={value}
+                            title={hint}
+                            disabled={value === "adopt" && !current.canAdopt}
+                            className="text-xs"
+                          >
+                            {label}
+                          </TabsTrigger>
+                        ))}
+                      </TabsList>
+                    </Tabs>
+                    <div className="text-xs text-muted-foreground">
+                      {resolutionOf(current) === "overwrite"
+                        ? "The current file is moved to the backups folder before writing."
+                        : resolutionOf(current) === "adopt"
+                          ? "The repo source is replaced with what is on disk."
+                          : "Nothing happens to this file on apply."}
+                    </div>
+                  </div>
+                )}
+
+                {current.diff ? (
+                  <DiffView diff={current.diff} />
+                ) : (
+                  <div className="rounded-md border border-dashed px-4 py-6 text-center text-xs text-muted-foreground">
+                    {current.action === "create"
+                      ? "This does not exist on the machine yet."
+                      : "No text diff for this change."}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
-      </Show>
+      )}
     </div>
   );
 }

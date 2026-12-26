@@ -1,116 +1,103 @@
-import { cva, type VariantProps } from "class-variance-authority";
-import type { ComponentProps } from "solid-js";
-import { mergeProps, splitProps } from "solid-js";
-import { cn } from "@/lib/utils";
+import { cva, type VariantProps } from "class-variance-authority"
+import { cn } from "cn"
 
-type EmptyProps = ComponentProps<"div">;
-
-const Empty = (props: EmptyProps) => {
-  const [local, others] = splitProps(props, ["class"]);
-
+function Empty({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="empty"
-      class={cn(
-        "z-empty flex w-full min-w-0 flex-1 flex-col items-center justify-center text-balance text-center",
-        local.class,
+      className={cn(
+        "flex min-w-0 flex-1 flex-col items-center justify-center gap-6 rounded-lg border-dashed p-6 text-center text-balance md:p-12",
+        className
       )}
-      {...others}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type EmptyHeaderProps = ComponentProps<"div">;
-
-const EmptyHeader = (props: EmptyHeaderProps) => {
-  const [local, others] = splitProps(props, ["class"]);
-
+function EmptyHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="empty-header"
-      class={cn("z-empty-header flex max-w-sm flex-col items-center", local.class)}
-      {...others}
+      className={cn(
+        "flex max-w-sm flex-col items-center gap-2 text-center",
+        className
+      )}
+      {...props}
     />
-  );
-};
+  )
+}
 
 const emptyMediaVariants = cva(
-  "z-empty-media flex shrink-0 items-center justify-center [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "mb-2 flex shrink-0 items-center justify-center [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "z-empty-media-default",
-        icon: "z-empty-media-icon",
+        default: "bg-transparent",
+        icon: "flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground [&_svg:not([class*='size-'])]:size-6",
       },
     },
     defaultVariants: {
       variant: "default",
     },
-  },
-);
+  }
+)
 
-type EmptyMediaProps = ComponentProps<"div"> & VariantProps<typeof emptyMediaVariants>;
-
-const EmptyMedia = (props: EmptyMediaProps) => {
-  const mergedProps = mergeProps({ variant: "default" } as const, props);
-  const [local, others] = splitProps(mergedProps, ["class", "variant"]);
-
+function EmptyMedia({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"div"> & VariantProps<typeof emptyMediaVariants>) {
   return (
     <div
       data-slot="empty-icon"
-      data-variant={local.variant}
-      class={cn(emptyMediaVariants({ variant: local.variant }), local.class)}
-      {...others}
+      data-variant={variant}
+      className={cn(emptyMediaVariants({ variant, className }))}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type EmptyTitleProps = ComponentProps<"div">;
-
-const EmptyTitle = (props: EmptyTitleProps) => {
-  const [local, others] = splitProps(props, ["class"]);
-
+function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="empty-title"
-      class={cn("z-empty-title z-font-heading", local.class)}
-      {...others}
+      className={cn("text-lg font-medium tracking-tight", className)}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type EmptyDescriptionProps = ComponentProps<"p">;
-
-const EmptyDescription = (props: EmptyDescriptionProps) => {
-  const [local, others] = splitProps(props, ["class"]);
-
+function EmptyDescription({ className, ...props }: React.ComponentProps<"p">) {
   return (
     <div
       data-slot="empty-description"
-      class={cn(
-        "z-empty-description text-muted-foreground [&>a:hover]:text-primary [&>a]:underline [&>a]:underline-offset-4",
-        local.class,
+      className={cn(
+        "text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+        className
       )}
-      {...others}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type EmptyContentProps = ComponentProps<"div">;
-
-const EmptyContent = (props: EmptyContentProps) => {
-  const [local, others] = splitProps(props, ["class"]);
-
+function EmptyContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="empty-content"
-      class={cn(
-        "z-empty-content flex w-full min-w-0 max-w-sm flex-col items-center text-balance",
-        local.class,
+      className={cn(
+        "flex w-full max-w-sm min-w-0 flex-col items-center gap-4 text-sm text-balance",
+        className
       )}
-      {...others}
+      {...props}
     />
-  );
-};
+  )
+}
 
-export { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle };
+export {
+  Empty,
+  EmptyHeader,
+  EmptyTitle,
+  EmptyDescription,
+  EmptyContent,
+  EmptyMedia,
+}

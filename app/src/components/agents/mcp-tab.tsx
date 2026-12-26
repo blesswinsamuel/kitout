@@ -1,14 +1,14 @@
-import { Plus, Search, Trash2, TriangleAlert } from "lucide-solid";
-import { createEffect, createSignal, For, Index, on, Show } from "solid-js";
-import { MCP_TRANSPORTS, stable } from "../../lib/agents";
-import type { McpServer, McpTransport, RegistryServer } from "../../lib/api";
-import { OptionSelect } from "../option-select";
-import { ToneBadge } from "../tone-badge";
-import { Alert, AlertDescription } from "../ui/alert";
-import { Button } from "../ui/button";
-import { Card, CardAction, CardDescription, CardHeader, CardTitle } from "../ui/card";
-import { Input } from "../ui/input";
-import { Textarea } from "../ui/textarea";
+import { useEffect, useState } from "react";
+import { Plus, Search, Trash2, TriangleAlert } from "lucide-react";
+import { OptionSelect } from "@/components/option-select";
+import { ToneBadge } from "@/components/tone-badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { MCP_TRANSPORTS, stable } from "@/lib/agents";
+import type { McpServer, McpTransport, RegistryServer } from "@/lib/api";
 import { Field } from "./shared";
 import { useAgents } from "./state";
 
@@ -30,68 +30,72 @@ function toRecord(rows: Row[]): Record<string, string> {
   return out;
 }
 
-/** Env vars or headers edited as key/value rows; empty rows are dropped on save. */
-function KeyValueEditor(props: {
+function KeyValueEditor({
+  map,
+  onChange,
+  label,
+  keyPlaceholder,
+  valuePlaceholder,
+}: {
   map?: Record<string, string>;
   onChange: (next: Record<string, string>) => void;
   label: string;
   keyPlaceholder: string;
   valuePlaceholder: string;
 }) {
-  const [rows, setRows] = createSignal<Row[]>(toRows(props.map));
-  createEffect(
-    on(
-      () => props.map,
-      (map) => {
-        if (stable(toRecord(rows())) === stable(toRecord(toRows(map)))) return;
-        setRows(toRows(map));
-      },
-      { defer: true },
-    ),
-  );
+  const [rows, setRows] = useState<Row[]>(() => toRows(map));
+
+  useEffect(() => {
+    setRows((prev) => {
+      if (stable(toRecord(prev)) === stable(toRecord(toRows(map)))) return prev;
+      return toRows(map);
+    });
+  }, [map]);
+
   const update = (index: number, patch: Partial<Row>) => {
-    const next = rows().map((row, i) => (i === index ? { ...row, ...patch } : row));
+    const next = rows.map((row, i) => (i === index ? { ...row, ...patch } : row));
     setRows(next);
-    props.onChange(toRecord(next));
+    onChange(toRecord(next));
   };
-  const add = () => setRows([...rows(), { key: "", value: "" }]);
+
+  const add = () => setRows((prev) => [...prev, { key: "", value: "" }]);
   const remove = (index: number) => {
-    const next = rows().filter((_, i) => i !== index);
+    const next = rows.filter((_, i) => i !== index);
     setRows(next);
-    props.onChange(toRecord(next));
+    onChange(toRecord(next));
   };
+
   return (
-    <div class="space-y-1.5">
-      <Index each={rows()}>
-        {(row, index) => (
-          <div class="flex items-center gap-1.5">
-            <Input
-              value={row().key}
-              onInput={(e) => update(index, { key: e.currentTarget.value })}
-              placeholder={props.keyPlaceholder}
-              aria-label={`${props.label} ${index + 1} name`}
-              class="min-w-0 flex-1 font-mono"
-            />
-            <Input
-              value={row().value}
-              onInput={(e) => update(index, { value: e.currentTarget.value })}
-              placeholder={props.valuePlaceholder}
-              aria-label={`${props.label} ${index + 1} value`}
-              class="min-w-0 flex-[1.5] font-mono"
-            />
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label={`Remove ${props.label} ${index + 1}`}
-              onClick={() => remove(index)}
-            >
-              <Trash2 />
-            </Button>
-          </div>
-        )}
-      </Index>
+    <div className="space-y-1.5">
+      {rows.map((row, index) => (
+        <div key={index} className="flex items-center gap-1.5">
+          <Input
+            value={row.key}
+            onChange={(e) => update(index, { key: e.target.value })}
+            placeholder={keyPlaceholder}
+            aria-label={`${label} ${index + 1} name`}
+            className="h-9 min-w-0 flex-1 font-mono text-xs md:h-8"
+          />
+          <Input
+            value={row.value}
+            onChange={(e) => update(index, { value: e.target.value })}
+            placeholder={valuePlaceholder}
+            aria-label={`${label} ${index + 1} value`}
+            className="h-9 min-w-0 flex-[1.5] font-mono text-xs md:h-8"
+          />
+          <Button
+            size="icon"
+            variant="ghost"
+            className="size-8 shrink-0 md:size-7"
+            aria-label={`Remove ${label} ${index + 1}`}
+            onClick={() => remove(index)}
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+        </div>
+      ))}
       <Button size="sm" variant="outline" onClick={add}>
-        <Plus /> Add {props.label.toLowerCase()}
+        <Plus className="size-3.5" /> Add {label.toLowerCase()}
       </Button>
     </div>
   );
@@ -99,7 +103,9 @@ function KeyValueEditor(props: {
 
 function serverSummary(server: McpServer): string {
   if (server.url !== undefined) return server.url || "Remote URL not set";
-  return [server.command ?? "", ...(server.args ?? [])].filter(Boolean).join(" ") || "Command not set";
+  return (
+    [server.command ?? "", ...(server.args ?? [])].filter(Boolean).join(" ") || "Command not set"
+  );
 }
 
 function suggestionVars(entry: RegistryServer): string[] {
@@ -108,81 +114,73 @@ function suggestionVars(entry: RegistryServer): string[] {
   return [...Object.keys(server.env ?? {}), ...Object.keys(server.headers ?? {})];
 }
 
-function RegistryResult(props: { entry: RegistryServer }) {
+function RegistryResult({ entry }: { entry: RegistryServer }) {
   const a = useAgents();
-  const suggestion = () => props.entry.suggestion;
-  const vars = () => suggestionVars(props.entry);
-  const kinds = () => {
+  const suggestion = entry.suggestion;
+  const vars = suggestionVars(entry);
+  const kinds = (() => {
     const out: string[] = [];
-    if (props.entry.remotes.length > 0) out.push("Remote");
-    for (const pkg of props.entry.packages) out.push(pkg.registryType);
+    if (entry.remotes.length > 0) out.push("Remote");
+    for (const pkg of entry.packages) out.push(pkg.registryType);
     return [...new Set(out)];
-  };
+  })();
+
   return (
-    <div class="space-y-2 p-4">
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span class="font-mono font-medium">{props.entry.name}</span>
-        <Show when={props.entry.title && props.entry.title !== props.entry.name}>
-          <span class="text-muted-foreground">{props.entry.title}</span>
-        </Show>
-        <ToneBadge tone="neutral">v{props.entry.version}</ToneBadge>
-        <For each={kinds()}>
-          {(kind) => <ToneBadge tone="neutral">{kind}</ToneBadge>}
-        </For>
+    <div className="space-y-2 p-4 text-xs">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-mono font-medium">{entry.name}</span>
+        {entry.title && entry.title !== entry.name && (
+          <span className="text-muted-foreground">{entry.title}</span>
+        )}
+        <ToneBadge tone="neutral">v{entry.version}</ToneBadge>
+        {kinds.map((kind) => (
+          <ToneBadge key={kind} tone="neutral">
+            {kind}
+          </ToneBadge>
+        ))}
         <Button
           size="sm"
           variant="outline"
-          class="ml-auto"
-          disabled={!suggestion()}
+          className="ml-auto h-7 px-2 text-xs"
+          disabled={!suggestion}
           title={
-            suggestion()
-              ? `Add as agents.mcp.${suggestion()!.name}`
+            suggestion
+              ? `Add as agents.mcp.${suggestion.name}`
               : "No runnable package or remote; add it manually below"
           }
-          onClick={() => a.addRegistryServer(props.entry)}
+          onClick={() => a.addRegistryServer(entry)}
         >
-          <Plus /> Add
+          <Plus className="size-3.5" /> Add
         </Button>
       </div>
-      <Show when={props.entry.description}>
-        {(description) => (
-          <div class="text-xs text-muted-foreground">{description()}</div>
-        )}
-      </Show>
-      <Show
-        when={suggestion()}
-        fallback={
-          <div class="text-xs text-muted-foreground">
-            No runnable package or remote; kitout cannot add this automatically.
+      {entry.description && <div className="text-muted-foreground">{entry.description}</div>}
+      {suggestion ? (
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ToneBadge tone={suggestion.server.url !== undefined ? "primary" : "success"}>
+              {suggestion.server.url !== undefined ? "Remote" : "Local"}
+            </ToneBadge>
+            <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+              {serverSummary(suggestion.server)}
+            </span>
           </div>
-        }
-      >
-        {(suggested) => (
-          <div class="space-y-1">
-            <div class="flex flex-wrap items-center gap-1.5 text-xs">
-              <ToneBadge tone={suggested().server.url !== undefined ? "primary" : "success"}>
-                {suggested().server.url !== undefined ? "Remote" : "Local"}
-              </ToneBadge>
-              <span class="min-w-0 flex-1 truncate font-mono text-muted-foreground">
-                {serverSummary(suggested().server)}
-              </span>
+          {vars.length > 0 && (
+            <div className="text-muted-foreground">
+              Needs{" "}
+              {vars.map((name, index) => (
+                <span key={name}>
+                  {index > 0 ? ", " : ""}
+                  <span className="font-mono">{name}</span>
+                </span>
+              ))}
             </div>
-            <Show when={vars().length > 0}>
-              <div class="text-xs text-muted-foreground">
-                Needs{" "}
-                <For each={vars()}>
-                  {(name, index) => (
-                    <>
-                      {index() > 0 ? ", " : ""}
-                      <span class="font-mono">{name}</span>
-                    </>
-                  )}
-                </For>
-              </div>
-            </Show>
-          </div>
-        )}
-      </Show>
+          )}
+        </div>
+      ) : (
+        <div className="text-muted-foreground">
+          No runnable package or remote; kitout cannot add this automatically.
+        </div>
+      )}
     </div>
   );
 }
@@ -191,303 +189,281 @@ export function McpTab() {
   const a = useAgents();
 
   return (
-    <div class="h-full overflow-y-auto p-4 sm:p-5">
-      <div class="mx-auto max-w-4xl space-y-4">
-        <Card class="gap-0">
-          <CardHeader class="border-b">
-            <CardTitle>MCP servers</CardTitle>
-            <CardDescription>
+    <div className="h-full overflow-y-auto p-4 sm:p-5">
+      <div className="mx-auto max-w-4xl space-y-4">
+        <Card className="gap-0 py-0">
+          <CardHeader className="border-b py-4">
+            <CardTitle className="text-sm">MCP servers</CardTitle>
+            <CardDescription className="text-xs">
               Shared model-context servers. Applied to every enabled harness that supports MCP;
               saved to agents.mcp in kitout.yaml.
             </CardDescription>
           </CardHeader>
-          <div class="flex flex-wrap items-center gap-1.5 border-b px-4 py-2 text-xs">
-            <span class="font-medium text-muted-foreground">Applies to</span>
-            <Show
-              when={a.enabledHarnesses().length > 0}
-              fallback={
-                <span class="text-muted-foreground">
-                  No harnesses enabled yet. Turn one on in Harnesses to receive these servers.
-                </span>
-              }
-            >
-              <For each={a.enabledHarnesses()}>
-                {(harness) => (
-                  <ToneBadge
-                    tone={harness.mcpConfig ? "success" : "warning"}
-                    title={
-                      harness.mcpConfig
-                        ? `Merged into ${harness.mcpConfig}`
-                        : "This harness has no MCP config; servers are skipped"
-                    }
-                  >
-                    {harness.label}
-                    <Show when={harness.mcpConfig}>
-                      {(config) => <span class="font-mono font-normal"> · {config()}</span>}
-                    </Show>
-                  </ToneBadge>
-                )}
-              </For>
-            </Show>
+
+          <div className="flex flex-wrap items-center gap-1.5 border-b px-4 py-2.5 text-xs">
+            <span className="font-medium text-muted-foreground">Applies to</span>
+            {a.enabledHarnesses.length === 0 ? (
+              <span className="text-muted-foreground">
+                No harnesses enabled yet. Turn one on in Harnesses to receive these servers.
+              </span>
+            ) : (
+              a.enabledHarnesses.map((harness) => (
+                <ToneBadge
+                  key={harness.id}
+                  tone={harness.mcpConfig ? "success" : "warning"}
+                  title={
+                    harness.mcpConfig
+                      ? `Merged into ${harness.mcpConfig}`
+                      : "This harness has no MCP config; servers are skipped"
+                  }
+                >
+                  {harness.label}
+                  {harness.mcpConfig && (
+                    <span className="font-mono font-normal"> · {harness.mcpConfig}</span>
+                  )}
+                </ToneBadge>
+              ))
+            )}
           </div>
-          <Show when={a.enabledHarnesses().some((h) => !h.mcpConfig)}>
-            <div class="border-b px-4 py-2 text-xs text-muted-foreground">
-              Harnesses marked in warning have no MCP config; only supported harnesses receive
-              these servers.
+
+          {a.enabledHarnesses.some((h) => !h.mcpConfig) && (
+            <div className="border-b px-4 py-2 text-xs text-muted-foreground">
+              Harnesses marked in warning have no MCP config; only supported harnesses receive these
+              servers.
             </div>
-          </Show>
-          <Show when={a.mcpIds().length === 0}>
-            <div class="p-4 text-muted-foreground">
+          )}
+
+          {a.mcpIds.length === 0 ? (
+            <div className="p-4 text-xs text-muted-foreground">
               No MCP servers yet. Search the official registry below or add one manually.
             </div>
-          </Show>
-          <Show when={a.mcpIds().length > 0}>
-            <div class="divide-y">
-              <For each={a.mcpIds()}>
-                {(id) => {
-                  const server = () => a.draft().mcp?.[id];
-                  return (
-                    <Show when={server()}>
-                      {(s) => (
-                        <div class="space-y-3 p-4">
-                          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span class="font-mono font-medium">{id}</span>
-                            <ToneBadge tone={s().url !== undefined ? "primary" : "success"}>
-                              {s().url !== undefined ? "Remote" : "Local"}
-                            </ToneBadge>
-                            <span class="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
-                              {serverSummary(s())}
-                            </span>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              class="ml-auto"
-                              aria-label={`Remove MCP server ${id}`}
-                              title="Remove server"
-                              onClick={() => a.removeMcpServer(id)}
-                            >
-                              <Trash2 />
-                            </Button>
-                          </div>
-                          <div class="grid gap-3 sm:grid-cols-2">
-                            <Field label="Connection">
-                              <OptionSelect
-                                value={s().url !== undefined ? "remote" : "stdio"}
-                                onChange={(mode) =>
-                                  a.setMcpMode(id, mode === "remote" ? "remote" : "stdio")
-                                }
-                                ariaLabel={`${id} connection type`}
-                                options={[
-                                  { value: "stdio", label: "Local (stdio)" },
-                                  { value: "remote", label: "Remote (HTTP / SSE)" },
-                                ]}
-                                class="w-full"
-                              />
-                            </Field>
-                            <Show
-                              when={s().url !== undefined}
-                              fallback={
-                                <Field label="Command">
-                                  <Input
-                                    value={s().command ?? ""}
-                                    onInput={(e) =>
-                                      a.setMcpServer(id, (current) => ({
-                                        ...current,
-                                        command: e.currentTarget.value,
-                                      }))
-                                    }
-                                    placeholder="npx"
-                                    aria-label={`${id} command`}
-                                    class="font-mono"
-                                  />
-                                </Field>
-                              }
-                            >
-                              <Field label="URL">
-                                <Input
-                                  value={s().url ?? ""}
-                                  onInput={(e) =>
-                                    a.setMcpServer(id, (current) => ({
-                                      ...current,
-                                      url: e.currentTarget.value,
-                                    }))
-                                  }
-                                  placeholder="https://mcp.example.com/mcp"
-                                  aria-label={`${id} URL`}
-                                  class="font-mono"
-                                />
-                              </Field>
-                            </Show>
-                          </div>
-                          <Show
-                            when={s().url !== undefined}
-                            fallback={
-                              <>
-                                <Field label="Arguments" hint="One argument per line.">
-                                  <Textarea
-                                    value={(s().args ?? []).join("\n")}
-                                    onInput={(e) => a.setMcpArgs(id, e.currentTarget.value)}
-                                    placeholder={"-y\n@modelcontextprotocol/server-everything"}
-                                    aria-label={`${id} arguments`}
-                                    class="min-h-16 font-mono text-xs"
-                                  />
-                                </Field>
-                                <Field
-                                  label="Environment"
-                                  hint="Values can be literals or secret refs, resolved only at apply time."
-                                >
-                                  <KeyValueEditor
-                                    map={s().env}
-                                    onChange={(env) =>
-                                      a.setMcpServer(id, (current) => ({ ...current, env }))
-                                    }
-                                    label={`${id} environment`}
-                                    keyPlaceholder="NAME"
-                                    valuePlaceholder="value or dotenv://~/.env#NAME"
-                                  />
-                                </Field>
-                              </>
+          ) : (
+            <div className="divide-y">
+              {a.mcpIds.map((id) => {
+                const s = a.draft.mcp?.[id];
+                if (!s) return null;
+                const isRemote = s.url !== undefined;
+                return (
+                  <div key={id} className="space-y-3 p-4 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-mono font-medium">{id}</span>
+                      <ToneBadge tone={isRemote ? "primary" : "success"}>
+                        {isRemote ? "Remote" : "Local"}
+                      </ToneBadge>
+                      <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                        {serverSummary(s)}
+                      </span>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="ml-auto size-7"
+                        aria-label={`Remove MCP server ${id}`}
+                        title="Remove server"
+                        onClick={() => a.removeMcpServer(id)}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field label="Connection">
+                        <OptionSelect
+                          value={isRemote ? "remote" : "stdio"}
+                          onChange={(mode) =>
+                            a.setMcpMode(id, mode === "remote" ? "remote" : "stdio")
+                          }
+                          ariaLabel={`${id} connection type`}
+                          options={[
+                            { value: "stdio", label: "Local (stdio)" },
+                            { value: "remote", label: "Remote (HTTP / SSE)" },
+                          ]}
+                          className="w-full"
+                        />
+                      </Field>
+                      {isRemote ? (
+                        <Field label="URL">
+                          <Input
+                            value={s.url ?? ""}
+                            onChange={(e) =>
+                              a.setMcpServer(id, (cur) => ({ ...cur, url: e.target.value }))
                             }
-                          >
-                            <>
-                            <div class="grid gap-3 sm:grid-cols-2">
-                              <Field label="Transport" hint="Default is streamable HTTP.">
-                                <OptionSelect
-                                  value={s().transport ?? ""}
-                                  onChange={(value) =>
-                                    a.setMcpServer(id, (current) => {
-                                      const next = { ...current };
-                                      if (value) next.transport = value as McpTransport;
-                                      else delete next.transport;
-                                      return next;
-                                    })
-                                  }
-                                  ariaLabel={`${id} transport`}
-                                  options={[
-                                    { value: "", label: "Default (streamable HTTP)" },
-                                    ...MCP_TRANSPORTS,
-                                  ]}
-                                  class="w-full"
-                                />
-                              </Field>
-                            </div>
-                            <Field
-                              label="Headers"
-                              hint="Values can be literals or secret refs, resolved only at apply time."
-                            >
-                              <KeyValueEditor
-                                map={s().headers}
-                                onChange={(headers) =>
-                                  a.setMcpServer(id, (current) => ({ ...current, headers }))
-                                }
-                                label={`${id} header`}
-                                keyPlaceholder="Authorization"
-                                valuePlaceholder="Bearer … or dotenv://~/.env#TOKEN"
-                              />
-                            </Field>
-                            </>
-                          </Show>
-                        </div>
+                            placeholder="https://mcp.example.com/mcp"
+                            aria-label={`${id} URL`}
+                            className="h-9 font-mono text-xs md:h-8"
+                          />
+                        </Field>
+                      ) : (
+                        <Field label="Command">
+                          <Input
+                            value={s.command ?? ""}
+                            onChange={(e) =>
+                              a.setMcpServer(id, (cur) => ({ ...cur, command: e.target.value }))
+                            }
+                            placeholder="npx"
+                            aria-label={`${id} command`}
+                            className="h-9 font-mono text-xs md:h-8"
+                          />
+                        </Field>
                       )}
-                    </Show>
-                  );
-                }}
-              </For>
+                    </div>
+
+                    {isRemote ? (
+                      <>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <Field label="Transport" hint="Default is streamable HTTP.">
+                            <OptionSelect
+                              value={s.transport ?? ""}
+                              onChange={(value) =>
+                                a.setMcpServer(id, (cur) => {
+                                  const next = { ...cur };
+                                  if (value) next.transport = value as McpTransport;
+                                  else delete next.transport;
+                                  return next;
+                                })
+                              }
+                              ariaLabel={`${id} transport`}
+                              options={[
+                                { value: "", label: "Default (streamable HTTP)" },
+                                ...MCP_TRANSPORTS,
+                              ]}
+                              className="w-full"
+                            />
+                          </Field>
+                        </div>
+                        <Field
+                          label="Headers"
+                          hint="Values can be literals or secret refs, resolved only at apply time."
+                        >
+                          <KeyValueEditor
+                            map={s.headers}
+                            onChange={(headers) =>
+                              a.setMcpServer(id, (cur) => ({ ...cur, headers }))
+                            }
+                            label={`${id} header`}
+                            keyPlaceholder="Authorization"
+                            valuePlaceholder="Bearer … or dotenv://~/.env#TOKEN"
+                          />
+                        </Field>
+                      </>
+                    ) : (
+                      <>
+                        <Field label="Arguments" hint="One argument per line.">
+                          <Textarea
+                            value={(s.args ?? []).join("\n")}
+                            onChange={(e) => a.setMcpArgs(id, e.target.value)}
+                            placeholder={"-y\n@modelcontextprotocol/server-everything"}
+                            aria-label={`${id} arguments`}
+                            className="min-h-16 font-mono text-xs"
+                          />
+                        </Field>
+                        <Field
+                          label="Environment"
+                          hint="Values can be literals or secret refs, resolved only at apply time."
+                        >
+                          <KeyValueEditor
+                            map={s.env}
+                            onChange={(env) => a.setMcpServer(id, (cur) => ({ ...cur, env }))}
+                            label={`${id} environment`}
+                            keyPlaceholder="NAME"
+                            valuePlaceholder="value or dotenv://~/.env#NAME"
+                          />
+                        </Field>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-          </Show>
-          <div class="space-y-1.5 border-t px-4 py-3">
-            <div class="font-medium text-muted-foreground">Add server manually</div>
-            <div class="flex flex-wrap items-center gap-2">
+          )}
+
+          <div className="space-y-2 border-t px-4 py-3 text-xs">
+            <div className="font-medium text-muted-foreground">Add server manually</div>
+            <div className="flex flex-wrap items-center gap-2">
               <Input
-                value={a.newMcpName()}
-                onInput={(e) => a.setNewMcpName(e.currentTarget.value)}
+                value={a.newMcpName}
+                onChange={(e) => a.setNewMcpName(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && a.canAddMcp()) a.addManualMcp();
+                  if (e.key === "Enter" && a.canAddMcp) a.addManualMcp();
                 }}
                 placeholder="server-name"
                 aria-label="New MCP server name"
-                class="min-w-52 flex-1 font-mono sm:max-w-80"
+                className="h-9 min-w-52 flex-1 font-mono text-xs sm:max-w-80 md:h-8"
               />
-              <Button size="sm" variant="outline" onClick={a.addManualMcp} disabled={!a.canAddMcp()}>
-                <Plus /> Add server
+              <Button size="sm" variant="outline" onClick={a.addManualMcp} disabled={!a.canAddMcp}>
+                <Plus className="size-3.5" /> Add server
               </Button>
             </div>
-            <Show when={a.newMcpName().trim() && !a.canAddMcp()}>
-              <div class="text-xs text-destructive">
-                {a.draft().mcp?.[a.newMcpName().trim()]
+            {a.newMcpName.trim() && !a.canAddMcp && (
+              <div className="text-xs text-destructive">
+                {a.draft.mcp?.[a.newMcpName.trim()]
                   ? "A server with this name already exists."
                   : "Use letters, digits, dashes or underscores only."}
               </div>
-            </Show>
+            )}
           </div>
-          <div class="border-t px-4 py-2 text-muted-foreground">
-            Env and header values may use <span class="font-mono">dotenv://~/.env#NAME</span>,{" "}
-            <span class="font-mono">keychain://service/account</span> or{" "}
-            <span class="font-mono">op://vault/item/field</span>; refs are resolved only at apply
-            time, and files that receive a resolved secret are written with mode 0600.
+
+          <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
+            Env and header values may use <span className="font-mono">dotenv://~/.env#NAME</span>,{" "}
+            <span className="font-mono">keychain://service/account</span> or{" "}
+            <span className="font-mono">op://vault/item/field</span>; refs are resolved only at
+            apply time, and files that receive a resolved secret are written with mode 0600.
           </div>
         </Card>
 
-        <Card class="gap-0">
-          <CardHeader class="border-b">
-            <CardTitle>Official MCP registry</CardTitle>
-            <CardDescription>
+        <Card className="gap-0 py-0">
+          <CardHeader className="border-b py-4">
+            <CardTitle className="text-sm">Official MCP registry</CardTitle>
+            <CardDescription className="text-xs">
               Search registry.modelcontextprotocol.io for servers and add them to every enabled
               harness. kitout contacts the registry only when you search.
             </CardDescription>
           </CardHeader>
-          <div class="p-4">
+          <div className="p-4">
             <form
-              class="flex flex-wrap items-center gap-2"
+              className="flex flex-wrap items-center gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 void a.searchMcpRegistry();
               }}
             >
               <Input
-                value={a.mcpQuery()}
-                onInput={(e) => a.setMcpQuery(e.currentTarget.value)}
+                value={a.mcpQuery}
+                onChange={(e) => a.setMcpQuery(e.target.value)}
                 placeholder="Search servers, e.g. github, filesystem, postgres"
                 aria-label="Search MCP registry"
-                class="min-w-52 flex-1"
+                className="h-9 min-w-52 flex-1 text-xs md:h-8"
               />
-              <Button type="submit" size="sm" disabled={a.mcpSearching()}>
-                <Search /> {a.mcpSearching() ? "Searching…" : "Search"}
+              <Button type="submit" size="sm" disabled={a.mcpSearching}>
+                <Search className="size-3.5" />
+                {a.mcpSearching ? "Searching…" : "Search"}
               </Button>
             </form>
-            <Show when={a.mcpSearchError()}>
-              {(message) => (
-                <div class="mt-3">
-                  <Alert variant="destructive">
-                    <TriangleAlert />
-                    <AlertDescription class="selectable">{message()}</AlertDescription>
-                  </Alert>
-                </div>
-              )}
-            </Show>
-          </div>
-          <Show when={a.mcpResults()}>
-            {(results) => (
-              <Show
-                when={results().servers.length > 0}
-                fallback={
-                  <div class="border-t px-4 py-3 text-xs text-muted-foreground">
-                    No servers found{results().query ? ` for “${results().query}”` : ""}.
-                  </div>
-                }
-              >
-                <div class="divide-y border-t">
-                  <For each={results().servers}>
-                    {(entry) => <RegistryResult entry={entry} />}
-                  </For>
-                </div>
-              </Show>
+            {a.mcpSearchError && (
+              <div className="mt-3">
+                <Alert variant="destructive">
+                  <TriangleAlert className="size-4" />
+                  <AlertDescription className="text-xs">{a.mcpSearchError}</AlertDescription>
+                </Alert>
+              </div>
             )}
-          </Show>
-          <div class="border-t px-4 py-2 text-muted-foreground">
+          </div>
+          {a.mcpResults && (
+            a.mcpResults.servers.length === 0 ? (
+              <div className="border-t px-4 py-3 text-xs text-muted-foreground">
+                No servers found{a.mcpResults.query ? ` for “${a.mcpResults.query}”` : ""}.
+              </div>
+            ) : (
+              <div className="divide-y border-t">
+                {a.mcpResults.servers.map((entry) => (
+                  <RegistryResult key={`${entry.name}-${entry.version}`} entry={entry} />
+                ))}
+              </div>
+            )
+          )}
+          <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
             Suggestions are starting points: local packages use npx / uvx / docker, and remote
             servers use their URL and headers. Required secrets are added as{" "}
-            <span class="font-mono">dotenv://~/.env#NAME</span> refs; review them after adding.
+            <span className="font-mono">dotenv://~/.env#NAME</span> refs; review them after adding.
           </div>
         </Card>
       </div>

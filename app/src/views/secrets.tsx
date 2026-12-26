@@ -1,13 +1,13 @@
-import { KeyRound, RefreshCcw, TriangleAlert } from "lucide-solid";
-import { createResource, createSignal, For, Show } from "solid-js";
-import { Field } from "../components/agents/shared";
-import { Banner } from "../components/banner";
-import { EmptyState, ErrorState, LoadingState, PageHeader } from "../components/page";
-import { ToneBadge } from "../components/tone-badge";
-import { Alert, AlertDescription } from "../components/ui/alert";
-import { Badge } from "../components/ui/badge";
-import { Button } from "../components/ui/button";
-import { Card, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { KeyRound, RefreshCcw, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
+import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/page";
+import { ToneBadge } from "@/components/tone-badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -15,16 +15,24 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "../components/ui/dialog";
-import { Input } from "../components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import {
   api,
   errorMessage,
   type SecretRef,
   type SecretScheme,
   type SecretUseKind,
-} from "../lib/api";
+} from "@/lib/api";
 
 const backendLabels: Record<SecretScheme, string> = {
   dotenv: "dotenv",
@@ -38,35 +46,25 @@ const useKindLabels: Record<SecretUseKind, string> = {
   template: "template",
 };
 
-interface SecretsState {
-  refs: SecretRef[] | null;
-  error: string | null;
-}
-
 export function SecretsView() {
-  const [state, { refetch }] = createResource(async (): Promise<SecretsState> => {
-    try {
-      return { refs: await api.secrets(), error: null };
-    } catch (e) {
-      return { refs: null, error: errorMessage(e) };
-    }
+  const secretsQuery = useQuery({
+    queryKey: ["secrets"],
+    queryFn: () => api.secrets(),
   });
-  const refs = () => state()?.refs ?? [];
-  const loading = () => state.loading;
-  const unresolved = () => refs().filter((secret) => !secret.resolved).length;
 
-  const [target, setTarget] = createSignal<SecretRef | null>(null);
-  const [value, setValue] = createSignal("");
-  const [saving, setSaving] = createSignal(false);
-  const [saveError, setSaveError] = createSignal<string | null>(null);
-  const [notice, setNotice] = createSignal<string | null>(null);
+  const refs = secretsQuery.data ?? [];
+  const unresolved = refs.filter((s) => !s.resolved).length;
 
-  const subtitle = () => {
-    const list = state()?.refs;
-    if (!list) return undefined;
-    if (list.length === 0) return "none";
-    return `${list.length - unresolved()} of ${list.length} resolve`;
-  };
+  const [target, setTarget] = useState<SecretRef | null>(null);
+  const [value, setValue] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const subtitle = secretsQuery.data
+    ? refs.length === 0
+      ? "none"
+      : `${refs.length - unresolved} of ${refs.length} resolve`
+    : undefined;
 
   const openSet = (secret: SecretRef) => {
     setSaveError(null);
@@ -75,240 +73,216 @@ export function SecretsView() {
   };
 
   const closeSet = () => {
-    if (saving()) return;
+    if (saving) return;
     setTarget(null);
     setValue("");
     setSaveError(null);
   };
 
   const save = async () => {
-    const secret = target();
-    if (!secret || !value()) return;
+    if (!target || !value) return;
     setSaving(true);
     setSaveError(null);
     try {
-      await api.setSecret(secret.reference, value());
-      setSaving(false);
+      await api.setSecret(target.reference, value);
+      toast.success(`Stored ${target.reference} in the OS keychain.`);
       setTarget(null);
       setValue("");
-      setNotice(`Stored ${secret.reference} in the OS keychain.`);
-      await refetch();
+      await secretsQuery.refetch();
     } catch (e) {
-      setSaving(false);
       setSaveError(errorMessage(e));
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <div class="flex h-full flex-col">
-      <PageHeader title="Secrets" subtitle={subtitle()}>
-        <Button size="sm" variant="outline" onClick={() => void refetch()} disabled={loading()}>
-          <RefreshCcw class={loading() ? "animate-spin" : ""} />
-          Refresh
+    <div className="flex h-full flex-col">
+      <PageHeader title="Secrets" subtitle={subtitle}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void secretsQuery.refetch()}
+          disabled={secretsQuery.isFetching}
+        >
+          <RefreshCcw className={secretsQuery.isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
+          <span className="max-sm:hidden">Refresh</span>
         </Button>
       </PageHeader>
-      <Show when={notice()}>
-        {(message) => (
-          <Banner
-            tone="success"
-            actions={
-              <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
-                Dismiss
-              </Button>
-            }
-          >
-            {message()}
-          </Banner>
-        )}
-      </Show>
-      <Show when={state()?.error}>
-        {(err) => (
-          <ErrorState
-            icon={<KeyRound />}
-            title="Could not read secrets"
-            message={err()}
-            action={
-              <Button variant="outline" onClick={() => void refetch()}>
-                Try again
-              </Button>
-            }
-          />
-        )}
-      </Show>
-      <Show when={!state() && loading()}>
+
+      {secretsQuery.isError ? (
+        <ErrorState
+          icon={<KeyRound />}
+          title="Could not read secrets"
+          message={errorMessage(secretsQuery.error)}
+          action={
+            <Button variant="outline" onClick={() => void secretsQuery.refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      ) : secretsQuery.isLoading ? (
         <LoadingState label="Checking secret references…" />
-      </Show>
-      <Show when={state()?.refs}>
-        {(list) => (
-          <Show
-            when={list().length > 0}
-            fallback={
-              <EmptyState icon={<KeyRound />} title="No secret references">
-                Providers, MCP servers and templates can reference secrets with dotenv://,
-                keychain:// or op://. References this host uses show up here with whether they
-                resolve.
-              </EmptyState>
-            }
-          >
-            <div class="flex-1 overflow-auto">
-              <div class="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
-                <Card class="gap-0">
-                  <CardHeader class="border-b">
-                    <CardTitle>Secret references</CardTitle>
-                    <CardDescription>
-                      Used by this host's providers, MCP servers and templates. Values resolve
-                      only during plan and apply, and are never shown here.
-                    </CardDescription>
-                  </CardHeader>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Reference</TableHead>
-                        <TableHead>Backend</TableHead>
-                        <TableHead>Used by</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead class="w-0" />
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      <For each={list()}>
-                        {(secret) => (
-                          <TableRow>
-                            <TableCell class="align-top">
-                              <div class="selectable font-mono text-xs break-all">
-                                {secret.reference}
-                              </div>
-                              <Show when={secret.error}>
-                                {(error) => (
-                                  <div class="mt-1 max-w-md text-xs break-words text-destructive selectable">
-                                    {error()}
-                                  </div>
-                                )}
-                              </Show>
-                            </TableCell>
-                            <TableCell class="align-top">
-                              <Show
-                                when={secret.backend}
-                                fallback={
-                                  <span class="text-xs text-muted-foreground">unknown</span>
-                                }
-                              >
-                                {(backend) => (
-                                  <Badge variant="outline">{backendLabels[backend()]}</Badge>
-                                )}
-                              </Show>
-                            </TableCell>
-                            <TableCell class="align-top">
-                              <ul class="space-y-0.5 text-xs">
-                                <For each={secret.uses}>
-                                  {(entry) => (
-                                    <li>
-                                      <span class="text-muted-foreground">
-                                        {useKindLabels[entry.kind]}
-                                      </span>{" "}
-                                      <span class="font-medium">{entry.name}</span>
-                                      <Show when={entry.field}>
-                                        {(field) => (
-                                          <span class="text-muted-foreground"> · {field()}</span>
-                                        )}
-                                      </Show>
-                                    </li>
-                                  )}
-                                </For>
-                              </ul>
-                            </TableCell>
-                            <TableCell class="align-top">
-                              <Show
-                                when={secret.resolved}
-                                fallback={<ToneBadge tone="danger">unresolved</ToneBadge>}
-                              >
-                                <ToneBadge tone="success">resolves</ToneBadge>
-                              </Show>
-                            </TableCell>
-                            <TableCell class="align-top text-right">
-                              <Show when={secret.backend === "keychain"}>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => openSet(secret)}
-                                >
-                                  {secret.resolved ? "Update" : "Set value"}
-                                </Button>
-                              </Show>
-                            </TableCell>
-                          </TableRow>
+      ) : refs.length === 0 ? (
+        <EmptyState icon={<KeyRound />} title="No secret references">
+          Providers, MCP servers and templates can reference secrets with dotenv://, keychain:// or
+          op://. References this host uses show up here with whether they resolve.
+        </EmptyState>
+      ) : (
+        <div className="flex-1 overflow-auto">
+          <div className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
+            <Card className="gap-0 py-0">
+              <CardHeader className="border-b py-4">
+                <CardTitle className="text-sm">Secret references</CardTitle>
+                <CardDescription className="text-xs">
+                  Used by this host&apos;s providers, MCP servers and templates. Values resolve only
+                  during plan and apply, and are never shown here.
+                </CardDescription>
+              </CardHeader>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Reference</TableHead>
+                    <TableHead className="max-md:hidden">Backend</TableHead>
+                    <TableHead className="max-sm:hidden">Used by</TableHead>
+                    <TableHead className="text-right">Status</TableHead>
+                    <TableHead className="w-0" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {refs.map((secret) => (
+                    <TableRow key={secret.reference}>
+                      <TableCell className="align-top whitespace-normal">
+                        <div className="font-mono text-xs break-all">{secret.reference}</div>
+                        {secret.error && (
+                          <div className="mt-1 max-w-md text-xs break-words text-destructive">
+                            {secret.error}
+                          </div>
                         )}
-                      </For>
-                    </TableBody>
-                  </Table>
-                </Card>
-                <Show when={unresolved() > 0}>
-                  <Alert>
-                    <TriangleAlert />
-                    <AlertDescription>
-                      {unresolved() === 1
-                        ? "1 reference does not resolve."
-                        : `${unresolved()} references do not resolve.`}{" "}
-                      Files using an unresolved reference stay untouched at apply time. Store
-                      keychain values here, or add the missing dotenv keys or 1Password items at
-                      their source.
-                    </AlertDescription>
-                  </Alert>
-                </Show>
-              </div>
-            </div>
-          </Show>
-        )}
-      </Show>
-      <Dialog
-        open={target() !== null}
-        onOpenChange={(open) => {
-          if (!open) closeSet();
-        }}
-      >
-        <DialogContent class="sm:max-w-md">
+                        <div className="mt-1 flex flex-wrap gap-1 text-[11px] text-muted-foreground sm:hidden">
+                          {secret.backend && (
+                            <Badge variant="outline" className="text-[10px]">
+                              {backendLabels[secret.backend]}
+                            </Badge>
+                          )}
+                          {secret.uses.map((u, i) => (
+                            <span key={i}>
+                              {useKindLabels[u.kind]} {u.name}
+                            </span>
+                          ))}
+                        </div>
+                      </TableCell>
+                      <TableCell className="align-top max-md:hidden">
+                        {secret.backend ? (
+                          <Badge variant="outline" className="text-[11px]">
+                            {backendLabels[secret.backend]}
+                          </Badge>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">unknown</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="align-top max-sm:hidden">
+                        <ul className="space-y-0.5 text-xs">
+                          {secret.uses.map((entry, idx) => (
+                            <li key={idx}>
+                              <span className="text-muted-foreground">
+                                {useKindLabels[entry.kind]}
+                              </span>{" "}
+                              <span className="font-medium">{entry.name}</span>
+                              {entry.field && (
+                                <span className="text-muted-foreground"> · {entry.field}</span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </TableCell>
+                      <TableCell className="align-top text-right">
+                        {secret.resolved ? (
+                          <ToneBadge tone="success">resolves</ToneBadge>
+                        ) : (
+                          <ToneBadge tone="danger">unresolved</ToneBadge>
+                        )}
+                      </TableCell>
+                      <TableCell className="align-top text-right">
+                        {secret.backend === "keychain" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs"
+                            onClick={() => openSet(secret)}
+                          >
+                            {secret.resolved ? "Update" : "Set value"}
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
+
+            {unresolved > 0 && (
+              <Alert>
+                <TriangleAlert className="size-4" />
+                <AlertDescription className="text-xs">
+                  {unresolved === 1
+                    ? "1 reference does not resolve."
+                    : `${unresolved} references do not resolve.`}{" "}
+                  Files using an unresolved reference stay untouched at apply time. Store keychain
+                  values here, or add the missing dotenv keys or 1Password items at their source.
+                </AlertDescription>
+              </Alert>
+            )}
+          </div>
+        </div>
+      )}
+
+      <Dialog open={target !== null} onOpenChange={(open) => !open && closeSet()}>
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Store in keychain</DialogTitle>
             <DialogDescription>
               Saves the value in the OS keychain. kitout never writes it to the repo or state.
             </DialogDescription>
           </DialogHeader>
-          <Show when={target()}>
-            {(secret) => (
-              <div class="space-y-3">
-                <div class="rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs break-all">
-                  {secret().reference}
-                </div>
-                <Field label="Value" hint="Used in place of the reference during plan and apply.">
-                  <Input
-                    type="password"
-                    value={value()}
-                    onInput={(e) => setValue(e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && value() && !saving()) void save();
-                    }}
-                    placeholder="Paste the secret value"
-                    aria-label="Secret value"
-                    autocomplete="off"
-                  />
-                </Field>
-                <Show when={saveError()}>
-                  {(message) => (
-                    <Alert variant="destructive">
-                      <TriangleAlert />
-                      <AlertDescription class="selectable">{message()}</AlertDescription>
-                    </Alert>
-                  )}
-                </Show>
+          {target && (
+            <div className="space-y-3">
+              <div className="rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs break-all">
+                {target.reference}
               </div>
-            )}
-          </Show>
+              <div className="space-y-1.5">
+                <Label htmlFor="secret-value" className="text-xs text-muted-foreground">
+                  Value
+                </Label>
+                <Input
+                  id="secret-value"
+                  type="password"
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && value && !saving) void save();
+                  }}
+                  placeholder="Paste the secret value"
+                  autoComplete="off"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Used in place of the reference during plan and apply.
+                </p>
+              </div>
+              {saveError && (
+                <Alert variant="destructive">
+                  <TriangleAlert className="size-4" />
+                  <AlertDescription>{saveError}</AlertDescription>
+                </Alert>
+              )}
+            </div>
+          )}
           <DialogFooter>
-            <Button size="sm" variant="outline" onClick={closeSet} disabled={saving()}>
+            <Button size="sm" variant="outline" onClick={closeSet} disabled={saving}>
               Cancel
             </Button>
-            <Button size="sm" onClick={() => void save()} disabled={!value() || saving()}>
-              {saving() ? "Saving…" : "Save"}
+            <Button size="sm" onClick={() => void save()} disabled={!value || saving}>
+              {saving ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
         </DialogContent>

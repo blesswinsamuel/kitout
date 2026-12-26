@@ -1,36 +1,35 @@
-import { For } from "solid-js";
+import { cn } from "@/lib/utils";
 
-export function DiffView(props: { diff: string }) {
-  const lines = () => props.diff.replace(/\n$/, "").split("\n");
+export function DiffView({ diff }: { diff: string }) {
+  const lines = diff.replace(/\n$/, "").split("\n");
   return (
-    <pre class="selectable overflow-auto rounded-md border bg-muted/40 py-1 font-mono text-xs leading-normal">
-      <For each={lines()}>
-        {(line) => {
-          const kind =
-            line.startsWith("+++") || line.startsWith("---")
-              ? "file"
-              : line.startsWith("@@")
-                ? "hunk"
-                : line.startsWith("+")
-                  ? "add"
-                  : line.startsWith("-")
-                    ? "del"
-                    : "ctx";
-          return (
-            <div
-              class="px-3 whitespace-pre"
-              classList={{
-                "bg-diff-add": kind === "add",
-                "bg-diff-del": kind === "del",
-                "bg-diff-hunk text-muted-foreground": kind === "hunk",
-                "font-semibold text-muted-foreground": kind === "file",
-              }}
-            >
-              {line || " "}
-            </div>
-          );
-        }}
-      </For>
+    <pre className="overflow-x-auto rounded-md border bg-card py-1.5 font-mono text-xs leading-5">
+      {lines.map((line, index) => {
+        const kind =
+          line.startsWith("+++") || line.startsWith("---")
+            ? "file"
+            : line.startsWith("@@")
+              ? "hunk"
+              : line.startsWith("+")
+                ? "add"
+                : line.startsWith("-")
+                  ? "del"
+                  : "ctx";
+        return (
+          <div
+            key={index}
+            className={cn(
+              "px-3 whitespace-pre",
+              kind === "add" && "bg-diff-add",
+              kind === "del" && "bg-diff-del",
+              kind === "hunk" && "bg-diff-hunk text-muted-foreground",
+              kind === "file" && "font-semibold text-muted-foreground",
+            )}
+          >
+            {line || " "}
+          </div>
+        );
+      })}
     </pre>
   );
 }

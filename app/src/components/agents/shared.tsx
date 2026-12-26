@@ -1,64 +1,70 @@
-import { useComboboxContext } from "@kobalte/core/combobox";
-import { createEffect, For, type JSX, Show } from "solid-js";
-import type { ExistingProvider, HarnessEntry } from "../../lib/api";
-import { entryMeta } from "../../lib/agents";
-import { cn } from "../../lib/utils";
-import { ToneBadge } from "../tone-badge";
-import { Badge } from "../ui/badge";
-import {
-  Field as UIField,
-  FieldDescription,
-  FieldLabel,
-} from "../ui/field";
-import { Switch as ToggleSwitch } from "../ui/switch";
+import type { ReactNode } from "react";
+import { ToneBadge } from "@/components/tone-badge";
+import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { entryMeta } from "@/lib/agents";
+import type { ExistingProvider, HarnessEntry } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
-export function Field(props: {
+export function Field({
+  label,
+  hint,
+  children,
+  className,
+}: {
   label: string;
-  hint?: JSX.Element;
-  children: JSX.Element;
-  class?: string;
+  hint?: ReactNode;
+  children: ReactNode;
+  className?: string;
 }) {
   return (
-    <UIField class={cn("gap-1.5", props.class)}>
-      <FieldLabel class="text-xs font-medium text-muted-foreground">{props.label}</FieldLabel>
-      {props.children}
-      <Show when={props.hint}>
-        <FieldDescription class="text-xs">{props.hint}</FieldDescription>
-      </Show>
-    </UIField>
+    <div className={cn("space-y-1.5", className)}>
+      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
+      {children}
+      {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
+    </div>
   );
 }
 
-export function Toggle(props: {
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
   checked: boolean;
   onChange: (on: boolean) => void;
   label: string;
   disabled?: boolean;
 }) {
   return (
-    <ToggleSwitch
-      size="sm"
-      checked={props.checked}
-      onChange={props.onChange}
-      disabled={props.disabled}
-      aria-label={props.label}
+    <Switch
+      checked={checked}
+      onCheckedChange={onChange}
+      disabled={disabled}
+      aria-label={label}
       onClick={(e) => e.stopPropagation()}
     />
   );
 }
 
-/** Keeps a Kobalte Combobox input in sync with a controlled string value. */
-export function ComboboxValueSync(props: { value: string }) {
-  const context = useComboboxContext();
-  createEffect(() => context.setInputValue(props.value));
-  return null;
+export function TabsCount({ value }: { value: number }) {
+  return (
+    <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px]">
+      {value}
+    </Badge>
+  );
 }
 
-export function TabsCount(props: { value: number }) {
-  return <Badge variant="secondary">{props.value}</Badge>;
-}
-
-export function HarnessListItem(props: {
+export function HarnessListItem({
+  id,
+  label,
+  selected,
+  enabled,
+  onSelect,
+  onToggle,
+}: {
   id: string;
   label: string;
   selected: boolean;
@@ -68,80 +74,77 @@ export function HarnessListItem(props: {
 }) {
   return (
     <div
-      class={cn(
+      className={cn(
         "flex items-center gap-1 rounded-md pr-1.5 transition-colors",
-        props.selected ? "bg-accent" : "hover:bg-accent/50",
+        selected ? "bg-accent" : "hover:bg-accent/50",
       )}
     >
       <button
         type="button"
-        onClick={props.onSelect}
-        aria-current={props.selected ? "true" : undefined}
-        class="flex min-w-0 flex-1 flex-col rounded-md px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={onSelect}
+        aria-current={selected ? "true" : undefined}
+        className="flex min-w-0 flex-1 flex-col rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span class="truncate text-xs">{props.label}</span>
-        <span class="truncate font-mono text-xs text-muted-foreground">{props.id}</span>
+        <span className="truncate text-xs font-medium">{label}</span>
+        <span className="truncate font-mono text-[11px] text-muted-foreground">{id}</span>
       </button>
-      <Toggle
-        checked={props.enabled}
-        onChange={props.onToggle}
-        label={`Enable ${props.label}`}
-      />
+      <Toggle checked={enabled} onChange={onToggle} label={`Enable ${label}`} />
     </div>
   );
 }
 
 /** What a harness has in its skills directory on this host. */
-export function HostEntries(props: { entries: HarnessEntry[] }) {
+export function HostEntries({ entries }: { entries: HarnessEntry[] }) {
+  if (entries.length === 0) {
+    return <div className="text-xs text-muted-foreground">Directory is empty.</div>;
+  }
   return (
-    <Show
-      when={props.entries.length > 0}
-      fallback={<div class="text-xs text-muted-foreground">Directory is empty.</div>}
-    >
-      <div class="space-y-1">
-        <For each={props.entries}>
-          {(entry) => (
-            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-              <span class="w-40 truncate font-mono">{entry.name}</span>
-              <ToneBadge tone={entryMeta[entry.state].tone}>{entryMeta[entry.state].label}</ToneBadge>
-              <span class="min-w-0 flex-1 truncate text-muted-foreground">{entry.kind}</span>
-            </div>
-          )}
-        </For>
-      </div>
-    </Show>
+    <div className="space-y-1">
+      {entries.map((entry) => (
+        <div key={entry.name} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+          <span className="w-40 truncate font-mono">{entry.name}</span>
+          <ToneBadge tone={entryMeta[entry.state].tone}>
+            {entryMeta[entry.state].label}
+          </ToneBadge>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">{entry.kind}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
 /** Provider settings already present in a harness's config file on disk. */
-export function HostProviders(props: {
+export function HostProviders({
+  providers,
+  fallback,
+  idClass,
+}: {
   providers: ExistingProvider[];
   fallback: string;
   idClass?: string;
 }) {
+  if (providers.length === 0) {
+    return <div className="text-xs text-muted-foreground">{fallback}</div>;
+  }
   return (
-    <Show
-      when={props.providers.length > 0}
-      fallback={<div class="text-xs text-muted-foreground">{props.fallback}</div>}
-    >
-      <div class="space-y-1">
-        <For each={props.providers}>
-          {(provider) => (
-            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-              <span class={cn("truncate font-mono", props.idClass ?? "w-40")}>
-                {provider.id}
-                {provider.isDefault ? " (default)" : ""}
-              </span>
-              <ToneBadge tone={entryMeta[provider.state].tone}>
-                {entryMeta[provider.state].label}
-              </ToneBadge>
-              <span class="min-w-0 flex-1 truncate font-mono text-muted-foreground">
-                {[provider.baseUrl, provider.models.join(", ")].filter(Boolean).join(" · ")}
-              </span>
-            </div>
-          )}
-        </For>
-      </div>
-    </Show>
+    <div className="space-y-1">
+      {providers.map((provider) => (
+        <div
+          key={provider.id}
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs"
+        >
+          <span className={cn("truncate font-mono", idClass ?? "w-40")}>
+            {provider.id}
+            {provider.isDefault ? " (default)" : ""}
+          </span>
+          <ToneBadge tone={entryMeta[provider.state].tone}>
+            {entryMeta[provider.state].label}
+          </ToneBadge>
+          <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+            {[provider.baseUrl, provider.models.join(", ")].filter(Boolean).join(" · ")}
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }

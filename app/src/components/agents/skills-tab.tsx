@@ -1,9 +1,7 @@
-import { Download, RefreshCcw } from "lucide-solid";
-import { For, Show } from "solid-js";
-import { DEFAULT_SOURCE } from "../../lib/agents";
-import { ToneBadge } from "../tone-badge";
-import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
+import { Download, RefreshCcw } from "lucide-react";
+import { ToneBadge } from "@/components/tone-badge";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -11,214 +9,206 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from "../ui/card";
-import { Checkbox } from "../ui/checkbox";
-import { Input } from "../ui/input";
+} from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { DEFAULT_SOURCE } from "@/lib/agents";
 import { Field } from "./shared";
 import { useAgents } from "./state";
 
 export function SkillsTab() {
   const a = useAgents();
-  const scannedSource = () => a.info()?.source ?? DEFAULT_SOURCE;
+  const scannedSource = a.info?.source ?? DEFAULT_SOURCE;
 
   return (
-    <div class="h-full overflow-y-auto p-4 sm:p-5">
-      <div class="mx-auto max-w-4xl space-y-4">
+    <div className="h-full overflow-y-auto p-4 sm:p-5">
+      <div className="mx-auto max-w-4xl space-y-4">
         <Card>
-          <CardHeader class="border-b">
-            <CardTitle>Skills source</CardTitle>
-            <CardDescription>
+          <CardHeader className="border-b pb-3">
+            <CardTitle className="text-sm">Skills source</CardTitle>
+            <CardDescription className="text-xs">
               Directory in the repo whose subdirectories hold SKILL.md files.
             </CardDescription>
           </CardHeader>
-          <CardContent class="space-y-2">
+          <CardContent className="space-y-2 pt-4">
             <Field
               label="Source directory"
               hint={
                 <>
                   Relative to the repo. Leave empty to use{" "}
-                  <span class="font-mono">{DEFAULT_SOURCE}</span>.
+                  <span className="font-mono">{DEFAULT_SOURCE}</span>.
                 </>
               }
             >
               <Input
-                value={a.source()}
-                onInput={(e) => a.setSource(e.currentTarget.value)}
+                value={a.source}
+                onChange={(e) => a.setSource(e.target.value)}
                 placeholder={DEFAULT_SOURCE}
                 aria-label="Skills source"
-                class="font-mono"
+                className="h-9 font-mono text-xs md:h-8"
               />
             </Field>
-            <Show when={(a.source().trim() || DEFAULT_SOURCE) !== scannedSource()}>
-              <div class="text-warning-foreground">
+            {(a.source.trim() || DEFAULT_SOURCE) !== scannedSource && (
+              <div className="text-xs text-warning-foreground">
                 Save and refresh to rescan the new source.
               </div>
-            </Show>
+            )}
           </CardContent>
         </Card>
 
-        <Card class="gap-0">
-          <CardHeader class="border-b">
-            <CardTitle>Skills</CardTitle>
-            <CardDescription>
-              {a.include().length > 0
+        <Card className="gap-0 py-0">
+          <CardHeader className="border-b py-4">
+            <CardTitle className="text-sm">Skills</CardTitle>
+            <CardDescription className="text-xs">
+              {a.include.length > 0
                 ? "Only the checked skills are linked into enabled harnesses."
                 : "Every skill is linked into enabled harnesses except the unchecked ones."}
             </CardDescription>
             <CardAction>
-              <Badge variant="secondary">
-                {a.linkedSkills().length} of {a.allSkills().length} linked
+              <Badge variant="secondary" className="text-[11px]">
+                {a.linkedSkills.length} of {a.allSkills.length} linked
               </Badge>
             </CardAction>
           </CardHeader>
-          <Show
-            when={a.allSkills().length > 0}
-            fallback={
-              <div class="space-y-1 p-4 text-muted-foreground">
-                <div>
-                  No skills found in <span class="font-mono">{scannedSource()}</span>.
-                </div>
-                <div>
-                  Add a <span class="font-mono">&lt;name&gt;/SKILL.md</span> directory there, then
-                  refresh. If you just changed the source, save first.
-                </div>
+
+          {a.allSkills.length === 0 ? (
+            <div className="space-y-1 p-4 text-xs text-muted-foreground">
+              <div>
+                No skills found in <span className="font-mono">{scannedSource}</span>.
               </div>
-            }
-          >
-            <div class="divide-y">
-              <For each={a.allSkills()}>
-                {(skill) => {
-                  const pinned = () => a.pinnedSkills().some((p) => p.name === skill.name);
-                  const inputId = () => `skill-${skill.name}`;
-                  return (
-                    <div class="flex items-start gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50">
-                      <Checkbox
-                        id={inputId()}
-                        class="mt-0.5"
-                        checked={a.isSelected(skill.name)}
-                        onChange={(on) => a.toggleSkill(skill.name, on)}
-                      />
-                      <label for={inputId()} class="min-w-0 flex-1 cursor-pointer">
-                        <span class="flex flex-wrap items-center gap-1.5">
-                          <span class="font-mono">{skill.name}</span>
-                          <Show when={pinned()}>
-                            <Badge variant="secondary">upstream</Badge>
-                          </Show>
-                        </span>
-                        <Show when={skill.description}>
-                          <span class="mt-0.5 block text-muted-foreground">
-                            {skill.description}
-                          </span>
-                        </Show>
-                      </label>
-                    </div>
-                  );
-                }}
-              </For>
+              <div>
+                Add a <span className="font-mono">&lt;name&gt;/SKILL.md</span> directory there, then
+                refresh. If you just changed the source, save first.
+              </div>
             </div>
-          </Show>
+          ) : (
+            <div className="divide-y">
+              {a.allSkills.map((skill) => {
+                const pinned = a.pinnedSkills.some((p) => p.name === skill.name);
+                const inputId = `skill-${skill.name}`;
+                return (
+                  <div
+                    key={skill.name}
+                    className="flex items-start gap-3 px-4 py-2.5 text-xs transition-colors hover:bg-muted/40"
+                  >
+                    <Checkbox
+                      id={inputId}
+                      className="mt-0.5"
+                      checked={a.isSelected(skill.name)}
+                      onCheckedChange={(checked) => a.toggleSkill(skill.name, checked === true)}
+                    />
+                    <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer">
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono font-medium">{skill.name}</span>
+                        {pinned && (
+                          <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px]">
+                            upstream
+                          </Badge>
+                        )}
+                      </span>
+                      {skill.description && (
+                        <span className="mt-0.5 block text-muted-foreground">
+                          {skill.description}
+                        </span>
+                      )}
+                    </label>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </Card>
 
-        <Card class="gap-0">
-          <CardHeader class="border-b">
-            <CardTitle>Upstream skills</CardTitle>
-            <CardDescription>Skills pinned to upstream git repositories in kitout.lock.</CardDescription>
-            <CardAction class="flex flex-wrap justify-end gap-1.5">
+        <Card className="gap-0 py-0">
+          <CardHeader className="border-b py-4">
+            <CardTitle className="text-sm">Upstream skills</CardTitle>
+            <CardDescription className="text-xs">
+              Skills pinned to upstream git repositories in kitout.lock.
+            </CardDescription>
+            <CardAction className="flex flex-wrap justify-end gap-1.5">
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => void a.checkSkills()}
-                disabled={a.checking() || a.updating() !== null || a.pinnedSkills().length === 0}
+                disabled={a.checking || a.updating !== null || a.pinnedSkills.length === 0}
               >
-                <RefreshCcw class={a.checking() ? "animate-spin" : ""} />
+                <RefreshCcw className={a.checking ? "size-3.5 animate-spin" : "size-3.5"} />
                 Check for updates
               </Button>
-              <Show when={a.updatable().length > 0}>
+              {a.updatable.length > 0 && (
                 <Button
                   size="sm"
-                  onClick={() => void a.updateSkills(a.updatable())}
-                  disabled={a.updating() !== null}
+                  onClick={() => void a.updateSkills(a.updatable)}
+                  disabled={a.updating !== null}
                 >
-                  <Download class={a.updating() === "all" ? "animate-pulse" : ""} />
-                  {a.updating() === "all"
-                    ? "Updating…"
-                    : `Update all (${a.updatable().length})`}
+                  <Download className={a.updating === "all" ? "size-3.5 animate-pulse" : "size-3.5"} />
+                  {a.updating === "all" ? "Updating…" : `Update all (${a.updatable.length})`}
                 </Button>
-              </Show>
+              )}
             </CardAction>
           </CardHeader>
-          <Show
-            when={a.pinnedSkills().length > 0}
-            fallback={
-              <div class="p-4 text-muted-foreground">
-                No upstream skills pinned in <span class="font-mono">kitout.lock</span>. Local
-                skills are managed directly in the repo.
-              </div>
-            }
-          >
-            <div class="divide-y">
-              <For each={a.pinnedSkills()}>
-                {(skill) => {
-                  const status = () => a.statusFor(skill.name);
-                  const canUpdate = () => !skill.dirty && a.needsUpdate(skill.name);
+
+          {a.pinnedSkills.length === 0 ? (
+            <div className="p-4 text-xs text-muted-foreground">
+              No upstream skills pinned in <span className="font-mono">kitout.lock</span>. Local
+              skills are managed directly in the repo.
+            </div>
+          ) : (
+            <>
+              <div className="divide-y">
+                {a.pinnedSkills.map((skill) => {
+                  const status = a.statusFor(skill.name);
+                  const canUpdate = !skill.dirty && a.needsUpdate(skill.name);
                   return (
-                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
-                      <span class="w-52 min-w-0 shrink-0">
-                        <span class="block truncate font-mono">{skill.name}</span>
-                        <span class="block truncate font-mono text-muted-foreground">
+                    <div
+                      key={skill.name}
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-xs"
+                    >
+                      <span className="w-52 min-w-0 shrink-0">
+                        <span className="block truncate font-mono font-medium">{skill.name}</span>
+                        <span className="block truncate font-mono text-[11px] text-muted-foreground">
                           {skill.source}@{skill.ref}
                           {skill.path ? ` · ${skill.path}` : ""}
                         </span>
                       </span>
-                      <span class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                         <ToneBadge tone={skill.present ? "neutral" : "warning"}>
                           {skill.present ? "in repo" : "not in repo"}
                         </ToneBadge>
-                        <Show when={skill.dirty}>
-                          <ToneBadge tone="warning">uncommitted</ToneBadge>
-                        </Show>
+                        {skill.dirty && <ToneBadge tone="warning">uncommitted</ToneBadge>}
                         <ToneBadge tone={skill.commit ? "neutral" : "warning"}>
                           {a.shortCommit(skill.commit)}
                         </ToneBadge>
-                        <Show when={status()}>
-                          {(current) => (
-                            <>
-                              <Show when={current().state === "up-to-date"}>
-                                <ToneBadge tone="success">up to date</ToneBadge>
-                              </Show>
-                              <Show when={current().state === "update-available"}>
-                                <ToneBadge tone="primary">
-                                  {a.shortCommit(current().pinned)} →{" "}
-                                  {a.shortCommit(current().latest)}
-                                </ToneBadge>
-                              </Show>
-                              <Show when={current().state === "unpinned"}>
-                                <ToneBadge tone="warning">
-                                  unpinned · {a.shortCommit(current().latest)}
-                                </ToneBadge>
-                              </Show>
-                              <Show when={current().state === "error"}>
-                                <ToneBadge tone="danger">check failed</ToneBadge>
-                              </Show>
-                            </>
-                          )}
-                        </Show>
-                        <Show when={status()?.error}>
-                          {(message) => (
-                            <span
-                              class="selectable min-w-0 flex-1 truncate text-destructive"
-                              title={message()}
-                            >
-                              {message()}
-                            </span>
-                          )}
-                        </Show>
+                        {status?.state === "up-to-date" && (
+                          <ToneBadge tone="success">up to date</ToneBadge>
+                        )}
+                        {status?.state === "update-available" && (
+                          <ToneBadge tone="primary">
+                            {a.shortCommit(status.pinned)} → {a.shortCommit(status.latest)}
+                          </ToneBadge>
+                        )}
+                        {status?.state === "unpinned" && (
+                          <ToneBadge tone="warning">
+                            unpinned · {a.shortCommit(status.latest)}
+                          </ToneBadge>
+                        )}
+                        {status?.state === "error" && (
+                          <ToneBadge tone="danger">check failed</ToneBadge>
+                        )}
+                        {status?.error && (
+                          <span
+                            className="min-w-0 flex-1 truncate text-destructive"
+                            title={status.error}
+                          >
+                            {status.error}
+                          </span>
+                        )}
                       </span>
-                      <Show when={status() && a.needsUpdate(skill.name)}>
+                      {status && a.needsUpdate(skill.name) && (
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={!canUpdate() || a.updating() !== null}
+                          disabled={!canUpdate || a.updating !== null}
                           title={
                             skill.dirty
                               ? "Commit or discard local changes before updating"
@@ -226,21 +216,21 @@ export function SkillsTab() {
                           }
                           onClick={() => void a.updateSkills([skill.name])}
                         >
-                          <Download />
-                          {a.updating() === skill.name ? "Updating…" : "Update"}
+                          <Download className="size-3.5" />
+                          {a.updating === skill.name ? "Updating…" : "Update"}
                         </Button>
-                      </Show>
+                      )}
                     </div>
                   );
-                }}
-              </For>
-            </div>
-            <div class="border-t px-4 py-2 text-muted-foreground">
-              Checking asks git for each branch head. Updating copies the skill from upstream into
-              this host's skills source and moves its pin; review and commit the git diff. Skills
-              with uncommitted changes are not replaced.
-            </div>
-          </Show>
+                })}
+              </div>
+              <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
+                Checking asks git for each branch head. Updating copies the skill from upstream into
+                this host&apos;s skills source and moves its pin; review and commit the git diff.
+                Skills with uncommitted changes are not replaced.
+              </div>
+            </>
+          )}
         </Card>
       </div>
     </div>

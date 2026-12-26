@@ -1,4 +1,6 @@
-import { Show } from "solid-js";
+import { Button } from "@/components/ui/button";
+import type { ApplyReport, JobSnapshot } from "@/lib/api";
+import { jobs, useJobs } from "@/lib/jobs";
 import {
   ApplyErrorBanner,
   ApplyLogDialog,
@@ -6,9 +8,6 @@ import {
   ApplyResultBanner,
 } from "./apply-log";
 import { Banner } from "./banner";
-import { Button } from "./ui/button";
-import { jobs } from "../lib/jobs";
-import type { ApplyReport, JobSnapshot } from "../lib/api";
 
 function errorText(job: JobSnapshot): string {
   if (job.status === "interrupted") {
@@ -21,7 +20,9 @@ function errorText(job: JobSnapshot): string {
 
 function successText(job: JobSnapshot): string {
   if (job.kind === "maintenance") {
-    return job.result === "reported" ? `${job.label} reported findings.` : `${job.label} finished.`;
+    return job.result === "reported"
+      ? `${job.label} reported findings.`
+      : `${job.label} finished.`;
   }
   if (job.kind === "nix" && job.label === "Update flake inputs") {
     return "Flake inputs updated. Switch the system to apply them.";
@@ -34,71 +35,57 @@ function successText(job: JobSnapshot): string {
  * every view so progress and results survive navigating and reloading.
  */
 export function JobStatus() {
-  const job = () => jobs.current();
-  const finished = () => {
-    const current = job();
-    if (!current || current.status === "running") return null;
-    return current.id === jobs.dismissed() ? null : current;
-  };
+  const { current: job, lines, logOpen, dismissed } = useJobs();
+  const finished =
+    job && job.status !== "running" && job.id !== dismissed ? job : null;
   const showLog = () => jobs.setLogOpen(true);
+
   return (
     <>
-      <Show when={job()?.status === "running" ? job() : null}>
-        {(running) => (
-          <ApplyProgressBar
-            label={running().label}
-            progress={running().progress}
-            onShowLog={showLog}
+      {job?.status === "running" && (
+        <ApplyProgressBar
+          label={job.label}
+          progress={job.progress}
+          onShowLog={showLog}
+        />
+      )}
+
+      {finished && (
+        finished.status === "failed" || finished.status === "interrupted" ? (
+          <ApplyErrorBanner
+            message={errorText(finished)}
+            onShowLog={lines.length > 0 ? showLog : undefined}
+            onDismiss={jobs.dismiss}
           />
-        )}
-      </Show>
-      <Show when={finished()}>
-        {(done) => (
-          <Show
-            when={done().status === "failed" || done().status === "interrupted"}
-            fallback={
-              <Show
-                when={done().kind === "apply" || done().kind === "applyPackages"}
-                fallback={
-                  <Show when={done().kind !== "nixPlanSwitch"}>
-                    <Banner
-                      tone="success"
-                      actions={
-                        <>
-                          <Button variant="ghost" size="sm" onClick={showLog}>
-                            Log
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={jobs.dismiss}>
-                            Dismiss
-                          </Button>
-                        </>
-                      }
-                    >
-                      {successText(done())}
-                    </Banner>
-                  </Show>
-                }
-              >
-                <ApplyResultBanner
-                  report={done().result as ApplyReport}
-                  onShowLog={showLog}
-                  onDismiss={jobs.dismiss}
-                />
-              </Show>
+        ) : finished.kind === "apply" || finished.kind === "applyPackages" ? (
+          <ApplyResultBanner
+            report={finished.result as ApplyReport}
+            onShowLog={showLog}
+            onDismiss={jobs.dismiss}
+          />
+        ) : finished.kind !== "nixPlanSwitch" ? (
+          <Banner
+            tone="success"
+            actions={
+              <>
+                <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={showLog}>
+                  Log
+                </Button>
+                <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={jobs.dismiss}>
+                  Dismiss
+                </Button>
+              </>
             }
           >
-            <ApplyErrorBanner
-              message={errorText(done())}
-              onShowLog={jobs.lines().length > 0 ? showLog : undefined}
-              onDismiss={jobs.dismiss}
-            />
-          </Show>
-        )}
-      </Show>
+            {successText(finished)}
+          </Banner>
+        ) : null
+      )}
+
       <ApplyLogDialog
-        open={jobs.logOpen()}
-        title={`${job()?.label ?? "Job"} log`}
-        lines={jobs.lines()}
+        open={logOpen}
+        title={`${job?.label ?? "Job"} log`}
+        lines={lines}
         onClose={() => jobs.setLogOpen(false)}
       />
     </>

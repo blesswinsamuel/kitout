@@ -1,93 +1,91 @@
-import { type ComponentProps, mergeProps, splitProps } from "solid-js";
-import { cn } from "@/lib/utils";
+import * as React from "react"
+import { cn } from "cn"
 
-type CardProps = ComponentProps<"div"> & { size?: "default" | "sm" };
-
-const Card = (props: CardProps) => {
-  const mergedProps = mergeProps({ size: "default" } as const, props);
-  const [local, others] = splitProps(mergedProps, ["class", "size"]);
+function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card"
-      data-size={local.size}
-      class={cn("group/card z-card flex flex-col", local.class)}
-      {...others}
+      className={cn(
+        "flex flex-col gap-6 rounded-xl border bg-card py-6 text-card-foreground shadow-sm",
+        className
+      )}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type CardHeaderProps = ComponentProps<"div">;
-
-const CardHeader = (props: CardHeaderProps) => {
-  const [local, others] = splitProps(props, ["class"]);
+function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-header"
-      class={cn(
-        "group/card-header @container/card-header z-card-header grid auto-rows-min items-start has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto]",
-        local.class,
+      className={cn(
+        "@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-6 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:pb-6",
+        className
       )}
-      {...others}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type CardTitleProps = ComponentProps<"div">;
-
-const CardTitle = (props: CardTitleProps) => {
-  const [local, others] = splitProps(props, ["class"]);
+function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-title"
-      class={cn("z-card-title z-font-heading", local.class)}
-      {...others}
+      className={cn("leading-none font-semibold", className)}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type CardDescriptionProps = ComponentProps<"div">;
-
-const CardDescription = (props: CardDescriptionProps) => {
-  const [local, others] = splitProps(props, ["class"]);
+function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div data-slot="card-description" class={cn("z-card-description", local.class)} {...others} />
-  );
-};
+    <div
+      data-slot="card-description"
+      className={cn("text-sm text-muted-foreground", className)}
+      {...props}
+    />
+  )
+}
 
-type CardActionProps = ComponentProps<"div">;
-
-const CardAction = (props: CardActionProps) => {
-  const [local, others] = splitProps(props, ["class"]);
+function CardAction({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-action"
-      class={cn(
-        "z-card-action col-start-2 row-span-2 row-start-1 self-start justify-self-end",
-        local.class,
+      className={cn(
+        "col-start-2 row-span-2 row-start-1 self-start justify-self-end",
+        className
       )}
-      {...others}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type CardContentProps = ComponentProps<"div">;
+function CardContent({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="card-content"
+      className={cn("px-6", className)}
+      {...props}
+    />
+  )
+}
 
-const CardContent = (props: CardContentProps) => {
-  const [local, others] = splitProps(props, ["class"]);
-  return <div data-slot="card-content" class={cn("z-card-content", local.class)} {...others} />;
-};
-
-type CardFooterProps = ComponentProps<"div">;
-
-const CardFooter = (props: CardFooterProps) => {
-  const [local, others] = splitProps(props, ["class"]);
+function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-footer"
-      class={cn("z-card-footer flex items-center", local.class)}
-      {...others}
+      className={cn("flex items-center px-6 [.border-t]:pt-6", className)}
+      {...props}
     />
-  );
-};
+  )
+}
 
-export { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle };
+export {
+  Card,
+  CardHeader,
+  CardFooter,
+  CardTitle,
+  CardAction,
+  CardDescription,
+  CardContent,
+}

@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { useSyncExternalStore } from "react";
 import {
   api,
   type ApplyEvent,
@@ -48,10 +48,33 @@ function storeDismissed(id: string) {
   }
 }
 
-const [current, setCurrent] = createSignal<JobSnapshot | null>(null);
-const [lines, setLines] = createSignal<LogLine[]>([]);
-const [logOpen, setLogOpen] = createSignal(false);
-const [dismissed, setDismissed] = createSignal<string | null>(readDismissed());
+export interface JobsStoreSnapshot {
+  current: JobSnapshot | null;
+  lines: LogLine[];
+  logOpen: boolean;
+  dismissed: string | null;
+  running: boolean;
+}
+
+let state: JobsStoreSnapshot = {
+  current: null,
+  lines: [],
+  logOpen: false,
+  dismissed: readDismissed(),
+  running: false,
+};
+
+const listeners = new Set<() => void>();
+
+function emit(patch: Partial<JobsStoreSnapshot>) {
+  const nextCurrent = patch.current !== undefined ? patch.current : state.current;
+  state = {
+    ...state,
+    ...patch,
+    running: nextCurrent?.status === "running",
+  };
+  for (const listener of listeners) listener();
+}
 
 let cursor = 0;
 let generation = 0;
@@ -69,9 +92,9 @@ function resolveWaiters(snapshot: JobSnapshot) {
 
 function appendLines(incoming: LogLine[]) {
   if (incoming.length === 0) return;
-  setLines((previous) => {
-    const next = [...previous, ...incoming];
-    return next.length > LOG_LIMIT ? next.slice(next.length - LOG_LIMIT) : next;
+  const next = [...state.lines, ...incoming];
+  emit({
+    lines: next.length > LOG_LIMIT ? next.slice(next.length - LOG_LIMIT) : next,
   });
 }
 
@@ -80,7 +103,7 @@ function stripEvents(snapshot: JobSnapshot): JobSnapshot {
 }
 
 function adopt(snapshot: JobSnapshot, reset: boolean) {
-  const previous = current();
+  const previous = state.current;
   if (previous && previous.id !== snapshot.id) resolveWaiters(previous);
   generation += 1;
   failures = 0;
@@ -90,11 +113,15 @@ function adopt(snapshot: JobSnapshot, reset: boolean) {
   }
   if (reset) {
     const events = snapshot.events ?? [];
-    setLines(events.map(lineOf).slice(-LOG_LIMIT));
     cursor = events.length > 0 ? events[events.length - 1].seq : 0;
-    setLogOpen(false);
+    emit({
+      lines: events.map(lineOf).slice(-LOG_LIMIT),
+      logOpen: false,
+      current: stripEvents(snapshot),
+    });
+  } else {
+    emit({ current: stripEvents(snapshot) });
   }
-  setCurrent(stripEvents(snapshot));
   if (snapshot.status === "running") {
     schedule(snapshot.id, generation, POLL_MS);
   } else {
@@ -112,7 +139,7 @@ function schedule(id: string, gen: number, delay: number) {
 
 async function poll(id: string, gen: number) {
   if (gen !== generation) return;
-  const followed = current();
+  const followed = state.current;
   if (!followed || followed.id !== id) return;
   try {
     const next = await api.jobsGet(id, cursor);
@@ -122,7 +149,7 @@ async function poll(id: string, gen: number) {
     if (next.events.length > 0) {
       cursor = next.events[next.events.length - 1].seq;
     }
-    setCurrent(stripEvents(next));
+    emit({ current: stripEvents(next) });
     if (next.status === "running") {
       schedule(id, gen, POLL_MS);
     } else {
@@ -135,14 +162,12 @@ async function poll(id: string, gen: number) {
       schedule(id, gen, POLL_MS * failures * 2);
       return;
     }
-    // The backend stopped knowing this job (it restarted, or the link is
-    // gone). Say so instead of spinning forever.
     const stopped: JobSnapshot = {
       ...followed,
       status: "interrupted",
       error: e instanceof Error ? e.message : String(e),
     };
-    setCurrent(stopped);
+    emit({ current: stopped });
     resolveWaiters(stopped);
   }
 }
@@ -161,12 +186,12 @@ async function start(request: JobRequest): Promise<JobSnapshot> {
  * it instead of losing it.
  */
 async function resume() {
-  if (resuming || current()?.status === "running") return;
+  if (resuming || state.current?.status === "running") return;
   resuming = true;
   try {
     const latest = await api.jobsLatest();
     if (!latest) return;
-    const shown = current();
+    const shown = state.current;
     if (shown?.status === "running") return;
     if (shown?.id === latest.id && shown?.status === latest.status) return;
     adopt(latest, shown?.id !== latest.id);
@@ -179,21 +204,35 @@ async function resume() {
 }
 
 function dismiss() {
-  const job = current();
+  const job = state.current;
   if (!job) return;
-  setDismissed(job.id);
   storeDismissed(job.id);
+  emit({ dismissed: job.id });
 }
 
-/** The one job the UI follows, wherever it was started. */
+function setLogOpen(open: boolean) {
+  emit({ logOpen: open });
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function getSnapshot(): JobsStoreSnapshot {
+  return state;
+}
+
+/** React hook to subscribe to the active backend job state. */
+export function useJobs(): JobsStoreSnapshot {
+  return useSyncExternalStore(subscribe, getSnapshot);
+}
+
+/** Imperative controls for starting, resuming, and viewing jobs. */
 export const jobs = {
-  current,
-  lines,
-  logOpen,
-  dismissed,
-  setLogOpen,
   start,
   resume,
   dismiss,
-  running: () => current()?.status === "running",
+  setLogOpen,
+  getSnapshot,
 };

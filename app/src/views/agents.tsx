@@ -1,44 +1,43 @@
-import { Plus, RefreshCcw, TriangleAlert } from "lucide-solid";
-import { Match, Show, Switch } from "solid-js";
-import { Banner } from "../components/banner";
-import { Field, TabsCount } from "../components/agents/shared";
-import { createAgentsController, AgentsProvider } from "../components/agents/state";
-import { HarnessesTab } from "../components/agents/harnesses-tab";
-import { McpTab } from "../components/agents/mcp-tab";
-import { OverviewTab } from "../components/agents/overview-tab";
-import { ProvidersTab } from "../components/agents/providers-tab";
-import { SkillsTab } from "../components/agents/skills-tab";
-import { ErrorState, LoadingState, PageHeader } from "../components/page";
-import { OptionSelect } from "../components/option-select";
-import { Badge } from "../components/ui/badge";
-import { Button } from "../components/ui/button";
+import { Plus, RefreshCcw, TriangleAlert } from "lucide-react";
+import { HarnessesTab } from "@/components/agents/harnesses-tab";
+import { McpTab } from "@/components/agents/mcp-tab";
+import { OverviewTab } from "@/components/agents/overview-tab";
+import { ProvidersTab } from "@/components/agents/providers-tab";
+import { Field, TabsCount } from "@/components/agents/shared";
+import { SkillsTab } from "@/components/agents/skills-tab";
+import { AgentsProvider, useCreateAgentsController } from "@/components/agents/state";
+import { Banner } from "@/components/banner";
+import { OptionSelect } from "@/components/option-select";
+import { ErrorState, LoadingState, PageHeader } from "@/components/page";
+import { ToneBadge } from "@/components/tone-badge";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "../components/ui/dialog";
-import { Input } from "../components/ui/input";
-import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
-import { hasAgents, tabIds, type TabId } from "../lib/agents";
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { hasAgents, tabIds, type TabId } from "@/lib/agents";
 
-export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
-  const controller = createAgentsController(props.onSaved);
+export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void }) {
+  const controller = useCreateAgentsController(onSaved);
   const {
-    state,
     info,
     infoError,
     infoLoading,
+    isInitialLoading,
     profile,
     selectProfile,
     profiles,
+    activeProfile,
     dirty,
+    discardDraft,
     saving,
     error,
     setError,
-    notice,
-    setNotice,
     refresh,
     save,
     conflicts,
@@ -48,7 +47,6 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
     providerIds,
     mcpIds,
     allSkills,
-    activeProfile,
     addHarnessOpen,
     setAddHarnessOpen,
     newHarness,
@@ -63,184 +61,179 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
 
   return (
     <AgentsProvider value={controller}>
-      <div class="flex h-full flex-col">
-        <PageHeader title="AI agents" subtitle={info() ? `host · ${info()!.host}` : undefined}>
-          <Show when={profiles().length > 1}>
-            <label class="flex items-center gap-1.5">
-              <span class="text-xs text-muted-foreground max-sm:hidden">Profile</span>
+      <div className="flex h-full flex-col">
+        <PageHeader title="AI agents" subtitle={info ? `host · ${info.host}` : undefined}>
+          {profiles.length > 1 && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-muted-foreground max-sm:hidden">Profile</span>
               <OptionSelect
                 size="sm"
-                value={profile()}
+                value={profile}
                 onChange={selectProfile}
                 ariaLabel="Profile"
-                options={profiles().map((p) => ({
+                options={profiles.map((p) => ({
                   value: p.profile,
                   label: `${p.profile}${hasAgents(p.agents) ? " · configured" : ""}`,
                 }))}
               />
-            </label>
-          </Show>
-          <Show when={dirty()}>
-            <Badge variant="warning-light" class="max-sm:hidden">
+            </div>
+          )}
+          {dirty && (
+            <ToneBadge tone="warning" className="max-sm:hidden">
               Unsaved
-            </Badge>
-          </Show>
-          <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={infoLoading()}>
-            <RefreshCcw class={infoLoading() ? "animate-spin" : ""} />
-            Refresh
+            </ToneBadge>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void refresh()}
+            disabled={infoLoading}
+            title="Refresh"
+          >
+            <RefreshCcw className={infoLoading ? "size-3.5 animate-spin" : "size-3.5"} />
+            <span className="max-sm:hidden">Refresh</span>
           </Button>
           <Button
             size="sm"
             onClick={() => void save()}
-            disabled={saving() || !activeProfile() || !dirty()}
+            disabled={saving || !activeProfile || !dirty}
           >
-            {saving() ? "Saving…" : "Save"}
+            {saving ? "Saving…" : "Save"}
           </Button>
         </PageHeader>
 
-        <Show when={error()}>
-          {(message) => (
-            <Banner
-              tone="destructive"
-              actions={
-                <Button variant="ghost" size="sm" onClick={() => setError(null)}>
-                  Dismiss
-                </Button>
-              }
-            >
-              {message()}
-            </Banner>
-          )}
-        </Show>
-        <Show when={notice()}>
-          {(message) => (
-            <Banner
-              tone="success"
-              actions={
-                <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
-                  Dismiss
-                </Button>
-              }
-            >
-              {message()}
-            </Banner>
-          )}
-        </Show>
-        <Show when={info()?.blocked}>
-          {(blocked) => (
-            <Banner tone="destructive" icon={<TriangleAlert />}>
-              {blocked()}
-            </Banner>
-          )}
-        </Show>
-        <Show when={conflicts().length > 0}>
-          <Banner tone="conflict" icon={<TriangleAlert />}>
-            Already on disk, not managed by kitout: {conflicts().join(", ")}. Applying will ask
-            you to overwrite, adopt or skip each one in Changes; nothing is replaced automatically.
-          </Banner>
-        </Show>
-        <Show when={info() && infoError()}>
-          {(message) => (
-            <Banner tone="destructive">
-              <span class="selectable font-mono">{message()}</span>
-            </Banner>
-          )}
-        </Show>
-
-        <Show when={!state() && infoLoading()}>
-          <LoadingState label="Reading agent config…" />
-        </Show>
-        <Show when={!info() && infoError()}>
-          {(message) => (
-            <ErrorState
-              title="Could not read AI agents"
-              message={message()}
-              action={
-                <Button variant="outline" onClick={() => void refresh()}>
-                  Try again
-                </Button>
-              }
-            />
-          )}
-        </Show>
-
-        <Show when={info()}>
-          <Show
-            when={activeProfile()}
-            fallback={
-              <div class="p-4 text-xs text-muted-foreground">This host has no profiles.</div>
+        {error && (
+          <Banner
+            tone="destructive"
+            actions={
+              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setError(null)}>
+                Dismiss
+              </Button>
             }
           >
-            <Tabs
-              value={tab()}
-              onChange={(id) => {
-                if (tabIds.includes(id as TabId)) setTab(id as TabId);
-              }}
-            >
-              <TabsList class="mx-4 mt-3 self-start">
-                <TabsTrigger value="overview">Overview</TabsTrigger>
-                <TabsTrigger value="harnesses">
-                  Harnesses
-                  <TabsCount value={enabledCount()} />
-                  <Show when={conflicts().length > 0}>
-                    <span class="size-1.5 rounded-full bg-destructive" title="Has conflicts" />
-                  </Show>
-                </TabsTrigger>
-                <TabsTrigger value="mcp">
-                  MCP
-                  <TabsCount value={mcpIds().length} />
-                </TabsTrigger>
-                <TabsTrigger value="providers">
-                  Providers
-                  <TabsCount value={providerIds().length} />
-                </TabsTrigger>
-                <TabsTrigger value="skills">
-                  Skills
-                  <TabsCount value={allSkills().length} />
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <div class="min-h-0 flex-1">
-              <Switch>
-                <Match when={tab() === "overview"}>
-                  <OverviewTab />
-                </Match>
-                <Match when={tab() === "harnesses"}>
-                  <HarnessesTab />
-                </Match>
-                <Match when={tab() === "mcp"}>
-                  <McpTab />
-                </Match>
-                <Match when={tab() === "providers"}>
-                  <ProvidersTab />
-                </Match>
-                <Match when={tab() === "skills"}>
-                  <SkillsTab />
-                </Match>
-              </Switch>
+            {error}
+          </Banner>
+        )}
+        {info?.blocked && (
+          <Banner tone="destructive" icon={<TriangleAlert />}>
+            {info.blocked}
+          </Banner>
+        )}
+        {conflicts.length > 0 && (
+          <Banner tone="conflict" icon={<TriangleAlert />}>
+            Already on disk, not managed by kitout: {conflicts.join(", ")}. Applying will ask you to
+            overwrite, adopt or skip each one in Changes; nothing is replaced automatically.
+          </Banner>
+        )}
+        {info && infoError && (
+          <Banner tone="destructive">
+            <span className="font-mono">{infoError}</span>
+          </Banner>
+        )}
+
+        {isInitialLoading ? (
+          <LoadingState label="Reading agent config…" />
+        ) : !info && infoError ? (
+          <ErrorState
+            title="Could not read AI agents"
+            message={infoError}
+            action={
+              <Button variant="outline" onClick={() => void refresh()}>
+                Try again
+              </Button>
+            }
+          />
+        ) : info && !activeProfile ? (
+          <div className="p-4 text-xs text-muted-foreground">This host has no profiles.</div>
+        ) : info ? (
+          <>
+            <div className="shrink-0 overflow-x-auto border-b px-4 py-2">
+              <Tabs
+                value={tab}
+                onValueChange={(id) => {
+                  if (tabIds.includes(id as TabId)) setTab(id as TabId);
+                }}
+              >
+                <TabsList>
+                  <TabsTrigger value="overview" className="text-xs">
+                    Overview
+                  </TabsTrigger>
+                  <TabsTrigger value="harnesses" className="gap-1.5 text-xs">
+                    Harnesses
+                    <TabsCount value={enabledCount} />
+                    {conflicts.length > 0 && (
+                      <span className="size-1.5 rounded-full bg-destructive" title="Has conflicts" />
+                    )}
+                  </TabsTrigger>
+                  <TabsTrigger value="mcp" className="gap-1.5 text-xs">
+                    MCP
+                    <TabsCount value={mcpIds.length} />
+                  </TabsTrigger>
+                  <TabsTrigger value="providers" className="gap-1.5 text-xs">
+                    Providers
+                    <TabsCount value={providerIds.length} />
+                  </TabsTrigger>
+                  <TabsTrigger value="skills" className="gap-1.5 text-xs">
+                    Skills
+                    <TabsCount value={allSkills.length} />
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
             </div>
-          </Show>
-        </Show>
+
+            <div className="min-h-0 flex-1 overflow-hidden">
+              {tab === "overview" && <OverviewTab />}
+              {tab === "harnesses" && <HarnessesTab />}
+              {tab === "mcp" && <McpTab />}
+              {tab === "providers" && <ProvidersTab />}
+              {tab === "skills" && <SkillsTab />}
+            </div>
+
+            {dirty && (
+              <div className="flex shrink-0 items-center justify-between gap-3 border-t bg-card px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] text-xs">
+                <span className="text-muted-foreground">
+                  Unsaved changes in profile{" "}
+                  <span className="font-mono font-medium text-foreground">
+                    {activeProfile?.profile}
+                  </span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={discardDraft}
+                    disabled={saving}
+                  >
+                    Discard
+                  </Button>
+                  <Button size="sm" onClick={() => void save()} disabled={saving}>
+                    {saving ? "Saving…" : "Save to kitout.yaml"}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </>
+        ) : null}
 
         <Dialog
-          open={addHarnessOpen()}
+          open={addHarnessOpen}
           onOpenChange={(open) => {
             if (!open) closeAddHarness();
             else setAddHarnessOpen(true);
           }}
         >
-          <DialogContent class="sm:max-w-md">
+          <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle>Add custom harness</DialogTitle>
             </DialogHeader>
-            <div class="space-y-3">
+            <div className="space-y-3">
               <Field label="Harness id" hint="Short identifier written to kitout.yaml.">
                 <Input
-                  value={newHarness()}
-                  onInput={(e) => setNewHarness(e.currentTarget.value)}
+                  value={newHarness}
+                  onChange={(e) => setNewHarness(e.target.value)}
                   placeholder="another-harness"
                   aria-label="New harness name"
-                  class="font-mono"
+                  className="font-mono text-xs"
                 />
               </Field>
               <Field
@@ -248,24 +241,24 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                 hint="Required for custom harnesses: a ~/… or absolute path."
               >
                 <Input
-                  value={newDir()}
-                  onInput={(e) => setNewDir(e.currentTarget.value)}
+                  value={newDir}
+                  onChange={(e) => setNewDir(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && canAddHarness()) {
+                    if (e.key === "Enter" && canAddHarness) {
                       addHarness();
                       setAddHarnessOpen(false);
                     }
                   }}
                   placeholder="~/.another-agent/skills"
                   aria-label="New harness skills directory"
-                  class="font-mono"
+                  className="font-mono text-xs"
                 />
               </Field>
-              <Show when={newHarness().trim() && allHarnessIds().includes(newHarness().trim())}>
-                <div class="text-xs text-destructive">
+              {newHarness.trim() && allHarnessIds.includes(newHarness.trim()) && (
+                <div className="text-xs text-destructive">
                   A harness with this id already exists.
                 </div>
-              </Show>
+              )}
             </div>
             <DialogFooter>
               <Button size="sm" variant="outline" onClick={closeAddHarness}>
@@ -277,9 +270,9 @@ export function AgentsView(props: { onSaved: () => Promise<void> | void }) {
                   addHarness();
                   setAddHarnessOpen(false);
                 }}
-                disabled={!canAddHarness()}
+                disabled={!canAddHarness}
               >
-                <Plus /> Add harness
+                <Plus className="size-3.5" /> Add harness
               </Button>
             </DialogFooter>
           </DialogContent>

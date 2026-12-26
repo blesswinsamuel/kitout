@@ -1,64 +1,44 @@
-import type { PolymorphicProps } from "@kobalte/core/polymorphic";
-import {
-  Item,
-  ItemControl,
-  ItemIndicator,
-  ItemInput,
-  type RadioGroupItemProps as RadioGroupItemPrimitiveProps,
-  RadioGroup as RadioGroupRoot,
-  type RadioGroupRootProps,
-} from "@kobalte/core/radio-group";
-import { Circle } from "lucide-solid";
-import { type ComponentProps, splitProps, type ValidComponent } from "solid-js";
+"use client"
 
-import { cn } from "@/lib/utils";
+import * as React from "react"
+import { cn } from "cn"
+import { CircleIcon } from "lucide-react"
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui"
 
-type RadioGroupProps<T extends ValidComponent = "div"> = PolymorphicProps<
-  T,
-  RadioGroupRootProps<T>
-> &
-  Pick<ComponentProps<T>, "class" | "children">;
-
-const RadioGroup = <T extends ValidComponent = "div">(props: RadioGroupProps<T>) => {
-  const [local, others] = splitProps(props as RadioGroupProps, ["class"]);
+function RadioGroup({
+  className,
+  ...props
+}: React.ComponentProps<typeof RadioGroupPrimitive.Root>) {
   return (
-    <RadioGroupRoot
+    <RadioGroupPrimitive.Root
       data-slot="radio-group"
-      class={cn("z-radio-group w-full", local.class)}
-      {...others}
+      className={cn("grid gap-3", className)}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type RadioGroupItemProps<T extends ValidComponent = "div"> = PolymorphicProps<
-  T,
-  RadioGroupItemPrimitiveProps<T>
-> &
-  Pick<ComponentProps<T>, "class" | "children">;
-
-const RadioGroupItem = <T extends ValidComponent = "div">(props: RadioGroupItemProps<T>) => {
-  const [local, others] = splitProps(props as RadioGroupItemProps, ["class", "id"]);
+function RadioGroupItem({
+  className,
+  ...props
+}: React.ComponentProps<typeof RadioGroupPrimitive.Item>) {
   return (
-    <Item
+    <RadioGroupPrimitive.Item
       data-slot="radio-group-item"
-      class={cn(
-        "group/radio-group-item peer relative z-radio-group-item aspect-square shrink-0 border outline-none data-disabled:cursor-not-allowed data-disabled:opacity-50",
-        local.class,
+      className={cn(
+        "aspect-square size-4 shrink-0 rounded-full border border-input text-primary shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:bg-input/30 dark:aria-invalid:ring-destructive/40",
+        className
       )}
-      {...others}
+      {...props}
     >
-      <ItemInput data-slot="radio-group-item-input" class="peer sr-only" id={local.id} />
-      <ItemControl
-        data-slot="radio-group-item-control"
-        class="absolute inset-0 after:absolute after:-inset-x-3 after:-inset-y-2 data-disabled:pointer-events-none"
-        onClick={(event) => event.preventDefault()}
+      <RadioGroupPrimitive.Indicator
+        data-slot="radio-group-indicator"
+        className="relative flex items-center justify-center"
       >
-        <ItemIndicator data-slot="radio-group-indicator" class="z-radio-group-indicator">
-          <Circle class="z-radio-group-indicator-icon" />
-        </ItemIndicator>
-      </ItemControl>
-    </Item>
-  );
-};
+        <CircleIcon className="absolute top-1/2 left-1/2 size-2 -translate-x-1/2 -translate-y-1/2 fill-primary" />
+      </RadioGroupPrimitive.Indicator>
+    </RadioGroupPrimitive.Item>
+  )
+}
 
-export { RadioGroup, RadioGroupItem };
+export { RadioGroup, RadioGroupItem }

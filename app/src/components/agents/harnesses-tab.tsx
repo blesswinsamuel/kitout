@@ -1,20 +1,14 @@
-import { Plus, Trash2 } from "lucide-solid";
-import { createSignal, For, Show } from "solid-js";
-import type { CatalogModel } from "../../lib/api";
-import { cn } from "../../lib/utils";
-import { OptionSelect } from "../option-select";
-import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
+import { useMemo, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { OptionSelect } from "@/components/option-select";
+import { SearchableCombobox } from "@/components/searchable-combobox";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import type { CatalogModel } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import {
-  Combobox,
-  ComboboxContent,
-  ComboboxInput,
-  ComboboxItem,
-} from "../ui/combobox";
-import { Input } from "../ui/input";
-import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
-import {
-  ComboboxValueSync,
   Field,
   HarnessListItem,
   HostEntries,
@@ -23,7 +17,17 @@ import {
 } from "./shared";
 import { useAgents } from "./state";
 
-function ModelCombobox(props: {
+function ModelCombobox({
+  harnessId,
+  providerId,
+  field,
+  value,
+  models,
+  placeholder,
+  title,
+  className,
+  onChange,
+}: {
   harnessId: string;
   providerId: string;
   field: string;
@@ -31,47 +35,40 @@ function ModelCombobox(props: {
   models: CatalogModel[];
   placeholder?: string;
   title?: string;
-  inputClass?: string;
+  className?: string;
   onChange: (value: string) => void;
 }) {
-  const selected = () => props.models.find((model) => model.id === props.value);
+  const options = useMemo(
+    () => models.map((m) => ({ value: m.id, label: m.name, hint: m.id })),
+    [models],
+  );
   return (
-    <Combobox<CatalogModel>
-      noResetInputOnBlur
-      options={props.models}
-      optionValue={(model) => model.id}
-      optionTextValue={(model) => `${model.name} ${model.id}`}
-      optionLabel={(model) => model.id}
-      value={selected() ?? null}
-      onChange={(model) => props.onChange(model?.id ?? "")}
-      onInputChange={(value) => props.onChange(value)}
-      itemComponent={(itemProps) => (
-        <ComboboxItem item={itemProps.item}>
-          <span class="truncate">{itemProps.item.rawValue.name}</span>
-          <span class="font-mono text-xs text-muted-foreground">
-            {itemProps.item.rawValue.id}
-          </span>
-        </ComboboxItem>
-      )}
-    >
-      <ComboboxValueSync value={props.value} />
-      <ComboboxInput
-        placeholder={
-          props.placeholder ??
-          (props.models.length > 0
-            ? `Model (${props.models.length} available)`
-            : "Model (optional)")
-        }
-        aria-label={`${props.harnessId} ${props.providerId} ${props.field}`}
-        title={props.title}
-        class={cn("min-w-36 flex-1 font-mono sm:max-w-72", props.inputClass)}
-      />
-      <ComboboxContent />
-    </Combobox>
+    <SearchableCombobox
+      value={value}
+      onChange={onChange}
+      options={options}
+      placeholder={
+        placeholder ??
+        (models.length > 0 ? `Model (${models.length} available)` : "Model (optional)")
+      }
+      searchPlaceholder="Search models or type custom id…"
+      ariaLabel={`${harnessId} ${providerId} ${field}`}
+      title={title}
+      className={cn("min-w-36 flex-1 sm:max-w-72", className)}
+    />
   );
 }
 
-function AgentModelsEditor(props: {
+function AgentModelsEditor({
+  harnessId,
+  providerId,
+  path,
+  agents,
+  models,
+  onChange,
+  onAdd,
+  onRemove,
+}: {
   harnessId: string;
   providerId: string;
   path: string;
@@ -81,72 +78,78 @@ function AgentModelsEditor(props: {
   onAdd: (agent: string) => void;
   onRemove: (agent: string) => void;
 }) {
-  const [newAgent, setNewAgent] = createSignal("");
-  const entries = () =>
-    Object.entries(props.agents).sort(([a], [b]) => a.localeCompare(b));
-  const validNewAgent = () => {
-    const name = newAgent().trim();
-    return name !== "" && !/\s/.test(name) && props.agents[name] === undefined;
-  };
+  const [newAgent, setNewAgent] = useState("");
+  const entries = Object.entries(agents).sort(([a], [b]) => a.localeCompare(b));
+  const trimmed = newAgent.trim();
+  const validNewAgent = Boolean(trimmed && !/\s/.test(trimmed) && agents[trimmed] === undefined);
+
   const add = () => {
-    if (!validNewAgent()) return;
-    props.onAdd(newAgent().trim());
+    if (!validNewAgent) return;
+    onAdd(trimmed);
     setNewAgent("");
   };
+
   return (
-    <div class="w-full space-y-2 border-t pt-2 sm:pl-6">
-      <div class="text-xs font-medium text-muted-foreground">Per-agent models</div>
-      <Show when={entries().length > 0}>
-        <div class="grid gap-2 sm:grid-cols-2">
-          <For each={entries()}>
-            {([agent, model]) => (
-              <div class="flex items-center gap-1.5">
-                <span
-                  class="w-20 shrink-0 truncate text-xs text-muted-foreground"
-                  title={agent}
-                >
-                  {agent}
-                </span>
-                <ModelCombobox
-                  harnessId={props.harnessId}
-                  providerId={props.providerId}
-                  field={`${agent} agent model`}
-                  value={model}
-                  models={props.models}
-                  title={`${props.path.replace("{name}", agent)}: model override for agent ${agent}`}
-                  inputClass="min-w-0 sm:max-w-none"
-                  onChange={(value) => props.onChange(agent, value)}
-                />
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={`Remove ${agent} model override`}
-                  onClick={() => props.onRemove(agent)}
-                >
-                  <Trash2 />
-                </Button>
-              </div>
-            )}
-          </For>
+    <div className="w-full space-y-2 border-t pt-2.5 sm:pl-6">
+      <div className="text-xs font-medium text-muted-foreground">Per-agent models</div>
+      {entries.length > 0 && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {entries.map(([agent, model]) => (
+            <div key={agent} className="flex items-center gap-1.5">
+              <span className="w-20 shrink-0 truncate text-xs text-muted-foreground" title={agent}>
+                {agent}
+              </span>
+              <ModelCombobox
+                harnessId={harnessId}
+                providerId={providerId}
+                field={`${agent} agent model`}
+                value={model}
+                models={models}
+                title={`${path.replace("{name}", agent)}: model override for agent ${agent}`}
+                className="min-w-0 sm:max-w-none"
+                onChange={(val) => onChange(agent, val)}
+              />
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-7 shrink-0"
+                aria-label={`Remove ${agent} model override`}
+                onClick={() => onRemove(agent)}
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            </div>
+          ))}
         </div>
-      </Show>
-      <div class="flex flex-wrap items-center gap-1.5">
+      )}
+      <div className="flex flex-wrap items-center gap-1.5">
         <Input
-          value={newAgent()}
-          onInput={(e) => setNewAgent(e.currentTarget.value)}
+          value={newAgent}
+          onChange={(e) => setNewAgent(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && validNewAgent) add();
+          }}
           placeholder="Agent id"
-          aria-label={`${props.harnessId} ${props.providerId} new agent id`}
-          class="max-w-40 font-mono"
+          aria-label={`${harnessId} ${providerId} new agent id`}
+          className="h-8 max-w-40 font-mono text-xs"
         />
-        <Button size="sm" variant="outline" disabled={!validNewAgent()} onClick={add}>
-          <Plus /> Add agent
+        <Button size="sm" variant="outline" disabled={!validNewAgent} onClick={add}>
+          <Plus className="size-3.5" /> Add agent
         </Button>
       </div>
     </div>
   );
 }
 
-function FallbacksEditor(props: {
+function FallbacksEditor({
+  harnessId,
+  providerId,
+  path,
+  fallbacks,
+  models,
+  canAdd,
+  onChange,
+}: {
   harnessId: string;
   providerId: string;
   path: string;
@@ -156,46 +159,46 @@ function FallbacksEditor(props: {
   onChange: (fallbacks: string[]) => void;
 }) {
   const update = (index: number, value: string) => {
-    const next = [...props.fallbacks];
+    const next = [...fallbacks];
     next[index] = value;
-    props.onChange(next);
+    onChange(next);
   };
+
   return (
-    <div class="w-full space-y-2 border-t pt-2 sm:pl-6">
-      <div class="text-xs font-medium text-muted-foreground">Fallback models</div>
-      <For each={props.fallbacks}>
-        {(fallback, index) => (
-          <div class="flex items-center gap-1.5">
-            <span class="w-8 shrink-0 text-xs text-muted-foreground">#{index() + 1}</span>
-            <ModelCombobox
-              harnessId={props.harnessId}
-              providerId={props.providerId}
-              field={`fallback ${index() + 1}`}
-              value={fallback}
-              models={props.models}
-              title={`${props.path}[${index()}]: fallback model tried after the default model`}
-              inputClass="min-w-0 sm:max-w-none"
-              onChange={(value) => update(index(), value)}
-            />
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label={`Remove fallback ${index() + 1}`}
-              onClick={() => props.onChange(props.fallbacks.filter((_, i) => i !== index()))}
-            >
-              <Trash2 />
-            </Button>
-          </div>
-        )}
-      </For>
+    <div className="w-full space-y-2 border-t pt-2.5 sm:pl-6">
+      <div className="text-xs font-medium text-muted-foreground">Fallback models</div>
+      {fallbacks.map((fallback, index) => (
+        <div key={index} className="flex items-center gap-1.5">
+          <span className="w-8 shrink-0 text-xs text-muted-foreground">#{index + 1}</span>
+          <ModelCombobox
+            harnessId={harnessId}
+            providerId={providerId}
+            field={`fallback ${index + 1}`}
+            value={fallback}
+            models={models}
+            title={`${path}[${index}]: fallback model tried after the default model`}
+            className="min-w-0 sm:max-w-none"
+            onChange={(val) => update(index, val)}
+          />
+          <Button
+            size="icon"
+            variant="ghost"
+            className="size-7 shrink-0"
+            aria-label={`Remove fallback ${index + 1}`}
+            onClick={() => onChange(fallbacks.filter((_, i) => i !== index))}
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+        </div>
+      ))}
       <Button
         size="sm"
         variant="outline"
-        disabled={!props.canAdd}
-        title={props.canAdd ? undefined : "Set a default model first"}
-        onClick={() => props.onChange([...props.fallbacks, ""])}
+        disabled={!canAdd}
+        title={canAdd ? undefined : "Set a default model first"}
+        onClick={() => onChange([...fallbacks, ""])}
       >
-        <Plus /> Add fallback
+        <Plus className="size-3.5" /> Add fallback
       </Button>
     </div>
   );
@@ -203,66 +206,80 @@ function FallbacksEditor(props: {
 
 export function HarnessesTab() {
   const a = useAgents();
+  const id = a.selectedHarness;
+  const knownEntry = id ? a.knownById.get(id) : undefined;
+  const settings = id ? a.draft.harnesses?.[id] : undefined;
+  const active = id ? a.info?.activeHarnesses.find((h) => h.id === id) : undefined;
+  const configuredIds = id ? a.harnessProviderIds(id) : [];
+  const isDefault = (pid: string) =>
+    (settings?.default ?? (configuredIds.length === 1 ? configuredIds[0] : "")) === pid;
+  const availableProviders = id
+    ? a.providerOptions().filter((pid) => !settings?.providers?.[pid])
+    : [];
 
   return (
-    <div class="flex h-full min-h-0 flex-col md:flex-row">
-      <aside class="hidden w-60 shrink-0 flex-col border-r md:flex">
-        <div class="flex items-center justify-between gap-2 border-b px-3 py-2">
-          <span class="text-xs font-medium text-muted-foreground">Harnesses</span>
-          <Button size="sm" variant="ghost" onClick={() => a.setAddHarnessOpen(true)}>
-            <Plus /> Custom
+    <div className="flex h-full min-h-0 flex-col md:flex-row">
+      <aside className="hidden w-60 shrink-0 flex-col border-r md:flex">
+        <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
+          <span className="text-xs font-medium text-muted-foreground">Harnesses</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            onClick={() => a.setAddHarnessOpen(true)}
+          >
+            <Plus className="size-3.5" /> Custom
           </Button>
         </div>
-        <div class="flex-1 space-y-3 overflow-y-auto p-1.5">
-          <div class="space-y-0.5">
-            <div class="px-2 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">
+        <div className="flex-1 space-y-3 overflow-y-auto p-1.5">
+          <div className="space-y-0.5">
+            <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               Built-in
             </div>
-            <For each={a.known()}>
-              {(h) => (
-                <HarnessListItem
-                  id={h.id}
-                  label={h.label}
-                  selected={a.selectedHarness() === h.id}
-                  enabled={a.enabled(h.id)}
-                  onSelect={() => a.setSelectedHarness(h.id)}
-                  onToggle={(on) => a.toggleHarness(h.id, on)}
-                />
-              )}
-            </For>
+            {a.known.map((h) => (
+              <HarnessListItem
+                key={h.id}
+                id={h.id}
+                label={h.label}
+                selected={a.selectedHarness === h.id}
+                enabled={a.enabled(h.id)}
+                onSelect={() => a.setSelectedHarness(h.id)}
+                onToggle={(on) => a.toggleHarness(h.id, on)}
+              />
+            ))}
           </div>
-          <Show when={a.customHarnessIds().length > 0}>
-            <div class="space-y-0.5">
-              <div class="px-2 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">
+          {a.customHarnessIds.length > 0 && (
+            <div className="space-y-0.5">
+              <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 Custom
               </div>
-              <For each={a.customHarnessIds()}>
-                {(id) => (
-                  <HarnessListItem
-                    id={id}
-                    label={id}
-                    selected={a.selectedHarness() === id}
-                    enabled={a.enabled(id)}
-                    onSelect={() => a.setSelectedHarness(id)}
-                    onToggle={(on) => a.toggleHarness(id, on)}
-                  />
-                )}
-              </For>
+              {a.customHarnessIds.map((cid) => (
+                <HarnessListItem
+                  key={cid}
+                  id={cid}
+                  label={cid}
+                  selected={a.selectedHarness === cid}
+                  enabled={a.enabled(cid)}
+                  onSelect={() => a.setSelectedHarness(cid)}
+                  onToggle={(on) => a.toggleHarness(cid, on)}
+                />
+              ))}
             </div>
-          </Show>
+          )}
         </div>
       </aside>
 
-      <div class="flex items-center gap-2 border-b p-3 md:hidden">
+      {/* Mobile harness selector */}
+      <div className="flex items-center gap-2 border-b p-3 md:hidden">
         <OptionSelect
-          value={a.selectedHarness()}
-          onChange={(id) => a.setSelectedHarness(id)}
+          value={a.selectedHarness}
+          onChange={(next) => a.setSelectedHarness(next)}
           ariaLabel="Harness"
-          options={a.allHarnessIds().map((id) => ({
-            value: id,
-            label: `${a.knownById().get(id)?.label ?? id}${a.enabled(id) ? "" : " (disabled)"}`,
+          options={a.allHarnessIds.map((hid) => ({
+            value: hid,
+            label: `${a.knownById.get(hid)?.label ?? hid}${a.enabled(hid) ? "" : " (disabled)"}`,
           }))}
-          class="min-w-0 flex-1"
+          className="min-w-0 flex-1"
         />
         <Button
           size="sm"
@@ -270,357 +287,316 @@ export function HarnessesTab() {
           onClick={() => a.setAddHarnessOpen(true)}
           aria-label="Add custom harness"
         >
-          <Plus />
+          <Plus className="size-3.5" />
         </Button>
       </div>
 
-      <section class="min-w-0 flex-1 overflow-y-auto">
-        <Show
-          when={a.selectedHarness()}
-          fallback={
-            <div class="p-6 text-xs text-muted-foreground">Select a harness to configure it.</div>
-          }
-        >
-          {(id) => {
-            const knownEntry = () => a.knownById().get(id());
-            const settings = () => a.draft().harnesses?.[id()];
-            const active = () => a.info()?.activeHarnesses.find((h) => h.id === id());
-            const configuredIds = () => a.harnessProviderIds(id());
-            const isDefault = (pid: string) =>
-              (settings()?.default ??
-                (configuredIds().length === 1 ? configuredIds()[0] : "")) === pid;
-            const availableProviders = () =>
-              a.providerOptions().filter((pid) => !settings()?.providers?.[pid]);
-            return (
-              <div class="mx-auto max-w-3xl space-y-6 p-4 sm:p-5">
-                <div class="flex flex-wrap items-start justify-between gap-3">
-                  <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <h2 class="text-base font-semibold">{knownEntry()?.label ?? id()}</h2>
-                      <Show when={!knownEntry()}>
-                        <Badge variant="secondary">custom</Badge>
-                      </Show>
-                    </div>
-                    <div class="font-mono text-xs text-muted-foreground">{id()}</div>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <label class="flex items-center gap-2 text-xs">
-                      <span class="text-muted-foreground">
-                        {a.enabled(id()) ? "Enabled" : "Disabled"}
-                      </span>
-                      <Toggle
-                        checked={a.enabled(id())}
-                        onChange={(on) => a.toggleHarness(id(), on)}
-                        label={`Enable ${knownEntry()?.label ?? id()}`}
-                      />
-                    </label>
-                    <Show when={!knownEntry()}>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Remove ${id()}`}
-                        title="Remove custom harness"
-                        onClick={() => a.removeHarness(id())}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </Show>
-                  </div>
+      <section className="min-w-0 flex-1 overflow-y-auto">
+        {!id ? (
+          <div className="p-6 text-xs text-muted-foreground">
+            Select a harness to configure it.
+          </div>
+        ) : (
+          <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-semibold tracking-tight">
+                    {knownEntry?.label ?? id}
+                  </h2>
+                  {!knownEntry && <Badge variant="secondary">custom</Badge>}
                 </div>
+                <div className="font-mono text-xs text-muted-foreground">{id}</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="flex items-center gap-2 text-xs">
+                  <span className="text-muted-foreground">
+                    {a.enabled(id) ? "Enabled" : "Disabled"}
+                  </span>
+                  <Toggle
+                    checked={a.enabled(id)}
+                    onChange={(on) => a.toggleHarness(id, on)}
+                    label={`Enable ${knownEntry?.label ?? id}`}
+                  />
+                </label>
+                {!knownEntry && (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="size-7"
+                    aria-label={`Remove ${id}`}
+                    title="Remove custom harness"
+                    onClick={() => a.removeHarness(id)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                )}
+              </div>
+            </div>
 
-                <Show
-                  when={a.enabled(id())}
-                  fallback={
-                    <div class="rounded-md border bg-muted/30 px-3 py-2.5">
-                      <div class="text-xs">
-                        This harness is disabled for the profile{" "}
-                        <span class="font-mono">{a.activeProfile()?.profile}</span>.
-                      </div>
-                      <div class="mt-0.5 text-xs text-muted-foreground">
-                        Enable it to link skills into its directory
-                        {knownEntry()?.providerConfig
-                          ? " and merge provider settings into its config file."
-                          : "."}
-                      </div>
-                      <div class="pt-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => a.toggleHarness(id(), true)}
-                        >
-                          <Plus /> Enable {knownEntry()?.label ?? id()}
-                        </Button>
-                      </div>
-                    </div>
-                  }
-                >
-                  <section class="space-y-2">
-                    <h3 class="text-sm font-medium">Skills</h3>
-                    <Field
-                      label="Skills directory"
-                      hint={
-                        knownEntry()?.defaultSkillsDir ? (
-                          <>
-                            Leave empty to use the default{" "}
-                            <span class="font-mono">{knownEntry()!.defaultSkillsDir}</span>.
-                          </>
-                        ) : (
-                          "Required for a custom harness: a ~/… or absolute path."
-                        )
-                      }
-                    >
-                      <Input
-                        value={settings()?.skillsDir ?? ""}
-                        onInput={(e) => a.setSkillsDir(id(), e.currentTarget.value)}
-                        placeholder={knownEntry()?.defaultSkillsDir ?? "~/.my-agent/skills"}
-                        aria-label={`${id()} skills directory`}
-                        class="font-mono"
-                      />
-                    </Field>
-                  </section>
-
-                  <Show
-                    when={knownEntry()?.providerConfig}
-                    fallback={
-                      <section class="space-y-2">
-                        <h3 class="text-sm font-medium">Providers</h3>
-                        <div class="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-                          Skills only — kitout does not write provider config for this harness.
-                        </div>
-                      </section>
+            {!a.enabled(id) ? (
+              <div className="rounded-lg border bg-muted/30 px-4 py-3 text-xs">
+                <div>
+                  This harness is disabled for the profile{" "}
+                  <span className="font-mono">{a.activeProfile?.profile}</span>.
+                </div>
+                <div className="mt-0.5 text-muted-foreground">
+                  Enable it to link skills into its directory
+                  {knownEntry?.providerConfig
+                    ? " and merge provider settings into its config file."
+                    : "."}
+                </div>
+                <div className="pt-2.5">
+                  <Button size="sm" variant="outline" onClick={() => a.toggleHarness(id, true)}>
+                    <Plus className="size-3.5" /> Enable {knownEntry?.label ?? id}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <section className="space-y-2">
+                  <h3 className="text-sm font-medium">Skills</h3>
+                  <Field
+                    label="Skills directory"
+                    hint={
+                      knownEntry?.defaultSkillsDir ? (
+                        <>
+                          Leave empty to use the default{" "}
+                          <span className="font-mono">{knownEntry.defaultSkillsDir}</span>.
+                        </>
+                      ) : (
+                        "Required for a custom harness: a ~/… or absolute path."
+                      )
                     }
                   >
-                    {(configPath) => (
-                      <section class="space-y-3">
-                        <div>
-                          <h3 class="text-sm font-medium">Providers</h3>
-                          <div class="text-xs text-muted-foreground">
-                            Merged into{" "}
-                            <span class="selectable font-mono">{configPath()}</span>. A
-                            provider's model is the harness default when that provider is the
-                            default; slots, per-agent models and fallbacks refine it.
-                          </div>
-                        </div>
-                        <Show when={configuredIds().length > 0}>
-                          <RadioGroup
-                            value={
-                              settings()?.default ??
-                              (configuredIds().length === 1 ? configuredIds()[0] : "")
-                            }
-                            onChange={(pid) => a.setHarnessDefault(id(), pid)}
-                            class="space-y-2"
-                          >
-                            <For each={configuredIds()}>
-                              {(pid) => (
-                                <div class="flex flex-wrap items-center gap-2 rounded-md border bg-background px-2.5 py-2">
-                                  <Show when={knownEntry()?.multiProvider}>
-                                    <RadioGroupItem
-                                      value={pid}
-                                      aria-label={`${id()}: default provider ${pid}`}
-                                      title="Default provider"
-                                    />
-                                  </Show>
-                                  <span
-                                    class="min-w-32 max-w-56 flex-1 truncate text-xs"
-                                    title={pid}
-                                  >
-                                    {a.providerLabel(pid)}
-                                  </span>
-                                  <ModelCombobox
-                                    harnessId={id()}
-                                    providerId={pid}
-                                    field="default model"
-                                    value={settings()?.providers?.[pid]?.model ?? ""}
-                                    models={a.modelsFor(pid)}
-                                    placeholder={
-                                      a.modelsFor(pid).length > 0
-                                        ? `Default model (${a.modelsFor(pid).length} available)`
-                                        : "Default model (optional)"
-                                    }
-                                    title="Default model used when this provider is the harness's default"
-                                    onChange={(value) => a.setHarnessModel(id(), pid, value)}
-                                  />
-                                  <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    aria-label={`Remove ${pid} from ${id()}`}
-                                    onClick={() => a.removeHarnessProvider(id(), pid)}
-                                  >
-                                    <Trash2 />
-                                  </Button>
-                                  <Show when={(knownEntry()?.modelSlots ?? []).length > 0}>
-                                    <div class="grid w-full gap-2 border-t pt-2 sm:grid-cols-2 sm:pl-6">
-                                      <For each={knownEntry()?.modelSlots ?? []}>
-                                        {(slot) => (
-                                          <div class="flex items-center gap-1.5">
-                                            <span class="w-16 shrink-0 text-xs text-muted-foreground">
-                                              {slot.label}
-                                            </span>
-                                            <ModelCombobox
-                                              harnessId={id()}
-                                              providerId={pid}
-                                              field={`${slot.key} slot model`}
-                                              value={
-                                                settings()?.providers?.[pid]?.slots?.[slot.key] ?? ""
-                                              }
-                                              models={a.modelsFor(pid)}
-                                              title={`${slot.target}: model used for the ${slot.label} slot`}
-                                              inputClass="min-w-0 sm:max-w-none"
-                                              onChange={(value) =>
-                                                a.setHarnessSlot(id(), pid, slot.key, value)
-                                              }
-                                            />
-                                          </div>
-                                        )}
-                                      </For>
+                    <Input
+                      value={settings?.skillsDir ?? ""}
+                      onChange={(e) => a.setSkillsDir(id, e.target.value)}
+                      placeholder={knownEntry?.defaultSkillsDir ?? "~/.my-agent/skills"}
+                      aria-label={`${id} skills directory`}
+                      className="h-9 font-mono text-xs md:h-8"
+                    />
+                  </Field>
+                </section>
+
+                {!knownEntry?.providerConfig ? (
+                  <section className="space-y-2">
+                    <h3 className="text-sm font-medium">Providers</h3>
+                    <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                      Skills only — kitout does not write provider config for this harness.
+                    </div>
+                  </section>
+                ) : (
+                  <section className="space-y-3">
+                    <div>
+                      <h3 className="text-sm font-medium">Providers</h3>
+                      <div className="text-xs text-muted-foreground">
+                        Merged into <span className="font-mono">{knownEntry.providerConfig}</span>.
+                        A provider&apos;s model is the harness default when that provider is the
+                        default; slots, per-agent models and fallbacks refine it.
+                      </div>
+                    </div>
+
+                    {configuredIds.length > 0 && (
+                      <RadioGroup
+                        value={
+                          settings?.default ??
+                          (configuredIds.length === 1 ? configuredIds[0] : "")
+                        }
+                        onValueChange={(pid) => a.setHarnessDefault(id, pid)}
+                        className="space-y-2"
+                      >
+                        {configuredIds.map((pid) => {
+                          const models = a.modelsFor(pid);
+                          const hp = settings?.providers?.[pid];
+                          return (
+                            <div
+                              key={pid}
+                              className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2.5"
+                            >
+                              {knownEntry.multiProvider && (
+                                <RadioGroupItem
+                                  value={pid}
+                                  aria-label={`${id}: default provider ${pid}`}
+                                  title="Default provider"
+                                />
+                              )}
+                              <span
+                                className="min-w-32 max-w-56 flex-1 truncate text-xs font-medium"
+                                title={pid}
+                              >
+                                {a.providerLabel(pid)}
+                              </span>
+                              <ModelCombobox
+                                harnessId={id}
+                                providerId={pid}
+                                field="default model"
+                                value={hp?.model ?? ""}
+                                models={models}
+                                placeholder={
+                                  models.length > 0
+                                    ? `Default model (${models.length} available)`
+                                    : "Default model (optional)"
+                                }
+                                title="Default model used when this provider is the harness's default"
+                                onChange={(val) => a.setHarnessModel(id, pid, val)}
+                              />
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="size-7 shrink-0"
+                                aria-label={`Remove ${pid} from ${id}`}
+                                onClick={() => a.removeHarnessProvider(id, pid)}
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+
+                              {knownEntry.modelSlots.length > 0 && (
+                                <div className="grid w-full gap-2 border-t pt-2.5 sm:grid-cols-2 sm:pl-6">
+                                  {knownEntry.modelSlots.map((slot) => (
+                                    <div key={slot.key} className="flex items-center gap-1.5">
+                                      <span className="w-16 shrink-0 text-xs text-muted-foreground">
+                                        {slot.label}
+                                      </span>
+                                      <ModelCombobox
+                                        harnessId={id}
+                                        providerId={pid}
+                                        field={`${slot.key} slot model`}
+                                        value={hp?.slots?.[slot.key] ?? ""}
+                                        models={models}
+                                        title={`${slot.target}: model used for the ${slot.label} slot`}
+                                        className="min-w-0 sm:max-w-none"
+                                        onChange={(val) =>
+                                          a.setHarnessSlot(id, pid, slot.key, val)
+                                        }
+                                      />
                                     </div>
-                                  </Show>
-                                  <Show when={knownEntry()?.agentModelPath}>
-                                    {(path) => (
-                                      <AgentModelsEditor
-                                        harnessId={id()}
-                                        providerId={pid}
-                                        path={path()}
-                                        agents={settings()?.providers?.[pid]?.agents ?? {}}
-                                        models={a.modelsFor(pid)}
-                                        onChange={(agent, value) =>
-                                          a.setHarnessAgent(id(), pid, agent, value)
-                                        }
-                                        onAdd={(agent) => a.addHarnessAgent(id(), pid, agent)}
-                                        onRemove={(agent) =>
-                                          a.removeHarnessAgent(id(), pid, agent)
-                                        }
-                                      />
-                                    )}
-                                  </Show>
-                                  <Show
-                                    when={
-                                      isDefault(pid)
-                                        ? knownEntry()?.fallbacksPath
-                                        : undefined
-                                    }
-                                  >
-                                    {(path) => (
-                                      <FallbacksEditor
-                                        harnessId={id()}
-                                        providerId={pid}
-                                        path={path()}
-                                        fallbacks={settings()?.providers?.[pid]?.fallbacks ?? []}
-                                        models={a.modelsFor(pid)}
-                                        canAdd={!!settings()?.providers?.[pid]?.model}
-                                        onChange={(fallbacks) =>
-                                          a.setHarnessFallbacks(id(), pid, fallbacks)
-                                        }
-                                      />
-                                    )}
-                                  </Show>
+                                  ))}
                                 </div>
                               )}
-                            </For>
-                          </RadioGroup>
-                        </Show>
-                        <Show
-                          when={knownEntry()?.multiProvider || configuredIds().length === 0}
-                          fallback={
-                            <div class="text-xs text-muted-foreground">
-                              {knownEntry()?.label} supports one provider.
-                            </div>
-                          }
-                        >
-                          <div class="flex flex-wrap items-center gap-2">
-                            <Show
-                              when={availableProviders().length > 0}
-                              fallback={
-                                <span class="text-xs text-muted-foreground">
-                                  <Show
-                                    when={a.providerIds().length === 0}
-                                    fallback="All providers are configured for this harness."
-                                  >
-                                    No providers defined yet.{" "}
-                                    <button
-                                      type="button"
-                                      class="text-primary underline-offset-2 hover:underline"
-                                      onClick={() => a.setTab("providers")}
-                                    >
-                                      Add one in Providers
-                                    </button>
-                                    .
-                                  </Show>
-                                </span>
-                              }
-                            >
-                              <OptionSelect
-                                value={null}
-                                placeholder="Add provider…"
-                                onChange={(pid) => a.addHarnessProvider(id(), pid)}
-                                ariaLabel={`${id()} add provider`}
-                                options={availableProviders().map((pid) => ({
-                                  value: pid,
-                                  label: a.providerLabel(pid),
-                                }))}
-                                class="w-auto min-w-40 sm:max-w-64"
-                              />
-                            </Show>
-                            <Show
-                              when={configuredIds().length > 0 && knownEntry()?.multiProvider}
-                            >
-                              <span class="text-xs text-muted-foreground">
-                                The selected radio marks the default provider.
-                              </span>
-                            </Show>
-                          </div>
-                        </Show>
-                      </section>
-                    )}
-                  </Show>
 
-                  <Show when={active()}>
-                    {(host) => (
-                      <section class="space-y-3 border-t pt-4">
-                        <div>
-                          <h3 class="text-sm font-medium">On this host</h3>
-                          <div class="text-xs text-muted-foreground">
-                            After merging all of this host's profiles.
-                          </div>
-                        </div>
-                        <div class="grid gap-4 md:grid-cols-2">
-                          <div class="space-y-1.5">
-                            <div class="text-xs font-medium text-muted-foreground">
-                              Skills directory
+                              {knownEntry.agentModelPath && (
+                                <AgentModelsEditor
+                                  harnessId={id}
+                                  providerId={pid}
+                                  path={knownEntry.agentModelPath}
+                                  agents={hp?.agents ?? {}}
+                                  models={models}
+                                  onChange={(agent, val) => a.setHarnessAgent(id, pid, agent, val)}
+                                  onAdd={(agent) => a.addHarnessAgent(id, pid, agent)}
+                                  onRemove={(agent) => a.removeHarnessAgent(id, pid, agent)}
+                                />
+                              )}
+
+                              {isDefault(pid) && knownEntry.fallbacksPath && (
+                                <FallbacksEditor
+                                  harnessId={id}
+                                  providerId={pid}
+                                  path={knownEntry.fallbacksPath}
+                                  fallbacks={hp?.fallbacks ?? []}
+                                  models={models}
+                                  canAdd={Boolean(hp?.model)}
+                                  onChange={(fallbacks) =>
+                                    a.setHarnessFallbacks(id, pid, fallbacks)
+                                  }
+                                />
+                              )}
                             </div>
-                            <div class="selectable truncate font-mono text-xs text-muted-foreground">
-                              {host().skillsDir}
-                            </div>
-                            <HostEntries entries={host().entries} />
-                          </div>
-                          <div class="space-y-1.5">
-                            <div class="text-xs font-medium text-muted-foreground">
-                              Provider config on disk
-                            </div>
-                            <HostProviders
-                              providers={host().existingProviders}
-                              fallback="No providers found in the harness config."
-                              idClass="w-36"
-                            />
-                          </div>
-                        </div>
-                        <div class="text-xs text-muted-foreground">
-                          Managed entries are linked by kitout; unmanaged entries are left alone;
-                          conflicts ask before replacing when you apply in Changes.
-                        </div>
-                      </section>
+                          );
+                        })}
+                      </RadioGroup>
                     )}
-                  </Show>
-                  <Show when={a.enabled(id()) && !active()}>
-                    <p class="text-xs text-muted-foreground">
-                      Save and refresh to see what this harness has on disk.
-                    </p>
-                  </Show>
-                </Show>
-              </div>
-            );
-          }}
-        </Show>
+
+                    {knownEntry.multiProvider || configuredIds.length === 0 ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {availableProviders.length > 0 ? (
+                          <OptionSelect
+                            value={null}
+                            placeholder="Add provider…"
+                            onChange={(pid) => a.addHarnessProvider(id, pid)}
+                            ariaLabel={`${id} add provider`}
+                            options={availableProviders.map((pid) => ({
+                              value: pid,
+                              label: a.providerLabel(pid),
+                            }))}
+                            className="w-auto min-w-44 sm:max-w-64"
+                          />
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            {a.providerIds.length === 0 ? (
+                              <>
+                                No providers defined yet.{" "}
+                                <button
+                                  type="button"
+                                  className="text-primary underline-offset-2 hover:underline"
+                                  onClick={() => a.setTab("providers")}
+                                >
+                                  Add one in Providers
+                                </button>
+                                .
+                              </>
+                            ) : (
+                              "All providers are configured for this harness."
+                            )}
+                          </span>
+                        )}
+                        {configuredIds.length > 0 && knownEntry.multiProvider && (
+                          <span className="text-xs text-muted-foreground">
+                            The selected radio marks the default provider.
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-muted-foreground">
+                        {knownEntry.label} supports one provider.
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {active ? (
+                  <section className="space-y-3 border-t pt-4">
+                    <div>
+                      <h3 className="text-sm font-medium">On this host</h3>
+                      <div className="text-xs text-muted-foreground">
+                        After merging all of this host&apos;s profiles.
+                      </div>
+                    </div>
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-medium text-muted-foreground">
+                          Skills directory
+                        </div>
+                        <div className="truncate font-mono text-xs text-muted-foreground">
+                          {active.skillsDir}
+                        </div>
+                        <HostEntries entries={active.entries} />
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-medium text-muted-foreground">
+                          Provider config on disk
+                        </div>
+                        <HostProviders
+                          providers={active.existingProviders}
+                          fallback="No providers found in the harness config."
+                          idClass="w-36"
+                        />
+                      </div>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Managed entries are linked by kitout; unmanaged entries are left alone;
+                      conflicts ask before replacing when you apply in Changes.
+                    </div>
+                  </section>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Save and refresh to see what this harness has on disk.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );

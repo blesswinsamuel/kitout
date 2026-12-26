@@ -1,78 +1,65 @@
-import type { PolymorphicProps } from "@kobalte/core";
-import { type AlertRootProps, Root } from "@kobalte/core/alert";
-import { cva, type VariantProps } from "class-variance-authority";
-import type { ComponentProps, ValidComponent } from "solid-js";
-import { splitProps } from "solid-js";
-import { cn } from "@/lib/utils";
+import * as React from "react"
+import { cva, type VariantProps } from "class-variance-authority"
+import { cn } from "cn"
 
-const alertVariants = cva("group/alert relative z-alert w-full", {
-  variants: {
-    variant: {
-      default: "z-alert-variant-default",
-      destructive: "z-alert-variant-destructive",
+const alertVariants = cva(
+  "relative grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 rounded-lg border px-4 py-3 text-sm has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-[>svg]:gap-x-3 [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current",
+  {
+    variants: {
+      variant: {
+        default: "bg-card text-card-foreground",
+        destructive:
+          "bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 [&>svg]:text-current",
+      },
     },
-  },
-  defaultVariants: {
-    variant: "default",
-  },
-});
+    defaultVariants: {
+      variant: "default",
+    },
+  }
+)
 
-type AlertProps<T extends ValidComponent = "div"> = PolymorphicProps<T, AlertRootProps<T>> &
-  VariantProps<typeof alertVariants>;
-
-const Alert = <T extends ValidComponent = "div">(props: AlertProps<T>) => {
-  const [local, others] = splitProps(props as AlertProps, ["class", "variant"]);
-
+function Alert({
+  className,
+  variant,
+  ...props
+}: React.ComponentProps<"div"> & VariantProps<typeof alertVariants>) {
   return (
-    <Root
-      class={cn(alertVariants({ variant: local.variant }), local.class)}
+    <div
       data-slot="alert"
       role="alert"
-      {...others}
+      className={cn(alertVariants({ variant }), className)}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type AlertTitleProps = ComponentProps<"div">;
-
-const AlertTitle = (props: AlertTitleProps) => {
-  const [local, others] = splitProps(props, ["class"]);
-
+function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      class={cn(
-        "z-alert-title z-font-heading [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground",
-        local.class,
-      )}
       data-slot="alert-title"
-      {...others}
+      className={cn(
+        "col-start-2 line-clamp-1 min-h-4 font-medium tracking-tight",
+        className
+      )}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type AlertDescriptionProps = ComponentProps<"div">;
-
-const AlertDescription = (props: AlertDescriptionProps) => {
-  const [local, others] = splitProps(props, ["class"]);
-
+function AlertDescription({
+  className,
+  ...props
+}: React.ComponentProps<"div">) {
   return (
     <div
-      class={cn(
-        "z-alert-description [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground",
-        local.class,
-      )}
       data-slot="alert-description"
-      {...others}
+      className={cn(
+        "col-start-2 grid justify-items-start gap-1 text-sm text-muted-foreground [&_p]:leading-relaxed",
+        className
+      )}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type AlertActionProps = ComponentProps<"div">;
-
-const AlertAction = (props: AlertActionProps) => {
-  const [local, others] = splitProps(props, ["class"]);
-
-  return <div class={cn("z-alert-action", local.class)} data-slot="alert-action" {...others} />;
-};
-
-export { Alert, AlertAction, AlertDescription, AlertTitle, alertVariants };
+export { Alert, AlertTitle, AlertDescription }

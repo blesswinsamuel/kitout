@@ -1,48 +1,66 @@
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 
-export interface SelectOption {
+export interface Option {
   value: string;
   label: string;
 }
 
-/** A compact single-value select over string options, backed by Zaidan's Select. */
-export function OptionSelect(props: {
-  value: string | null;
+const EMPTY_SENTINEL = "__kitout_empty__";
+
+export function OptionSelect({
+  value,
+  onChange,
+  options,
+  placeholder,
+  ariaLabel,
+  size = "default",
+  className,
+  disabled,
+}: {
+  value: string | null | undefined;
   onChange: (value: string) => void;
-  options: SelectOption[];
+  options: Option[];
   placeholder?: string;
-  ariaLabel?: string;
-  title?: string;
-  disabled?: boolean;
+  ariaLabel: string;
   size?: "sm" | "default";
-  class?: string;
+  className?: string;
+  disabled?: boolean;
 }) {
+  const hasEmpty = options.some((o) => o.value === "");
+  const encodedValue =
+    value === "" && hasEmpty ? EMPTY_SENTINEL : value || undefined;
+
   return (
-    <Select<SelectOption>
-      options={props.options}
-      optionValue={(o) => o.value}
-      optionTextValue={(o) => o.label}
-      value={props.options.find((o) => o.value === props.value) ?? null}
-      onChange={(o) => {
-        if (o) props.onChange(o.value);
-      }}
-      itemComponent={(itemProps) => (
-        <SelectItem item={itemProps.item}>{itemProps.item.rawValue.label}</SelectItem>
-      )}
-      placeholder={props.placeholder}
-      disabled={props.disabled}
+    <Select
+      value={encodedValue}
+      onValueChange={(next) => onChange(next === EMPTY_SENTINEL ? "" : next)}
+      disabled={disabled}
     >
       <SelectTrigger
-        size={props.size}
-        class={props.class}
-        aria-label={props.ariaLabel}
-        title={props.title}
+        aria-label={ariaLabel}
+        size={size}
+        className={cn("text-xs", size === "sm" ? "h-8 md:h-7" : "h-9 md:h-8", className)}
       >
-        <SelectValue<SelectOption>>
-          {(state) => state.selectedOption().label}
-        </SelectValue>
+        <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent />
+      <SelectContent>
+        {options.map((opt) => (
+          <SelectItem
+            key={opt.value || EMPTY_SENTINEL}
+            value={opt.value === "" ? EMPTY_SENTINEL : opt.value}
+            className="text-xs"
+          >
+            {opt.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
     </Select>
   );
 }

@@ -1,167 +1,148 @@
-import * as DialogPrimitive from "@kobalte/core/dialog";
-import type { PolymorphicProps } from "@kobalte/core/polymorphic";
-import { X } from "lucide-solid";
-import type { Component, ComponentProps, ValidComponent } from "solid-js";
-import { mergeProps, Show, splitProps } from "solid-js";
+"use client"
 
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import * as React from "react"
+import { cn } from "cn"
+import { XIcon } from "lucide-react"
+import { Dialog as DialogPrimitive } from "radix-ui"
 
-const Dialog: Component<DialogPrimitive.DialogRootProps> = (props) => {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
-};
+import { Button } from "@/components/ui/button"
 
-type DialogTriggerProps<T extends ValidComponent = "button"> = PolymorphicProps<
-  T,
-  DialogPrimitive.DialogTriggerProps<T>
->;
+function Dialog({
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Root>) {
+  return <DialogPrimitive.Root data-slot="dialog" {...props} />
+}
 
-const DialogTrigger = <T extends ValidComponent = "button">(props: DialogTriggerProps<T>) => {
-  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
-};
+function DialogTrigger({
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Trigger>) {
+  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
+}
 
-const DialogPortal = (props: DialogPrimitive.DialogPortalProps) => {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
-};
+function DialogPortal({
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Portal>) {
+  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
+}
 
-type DialogCloseProps<T extends ValidComponent = "button"> = PolymorphicProps<
-  T,
-  DialogPrimitive.DialogCloseButtonProps<T>
->;
+function DialogClose({
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Close>) {
+  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
+}
 
-const DialogClose = <T extends ValidComponent = "button">(props: DialogCloseProps<T>) => {
-  return <DialogPrimitive.CloseButton data-slot="dialog-close" {...props} />;
-};
-
-type DialogOverlayProps<T extends ValidComponent = "div"> = PolymorphicProps<
-  T,
-  DialogPrimitive.DialogOverlayProps<T>
-> &
-  Pick<ComponentProps<T>, "class">;
-
-const DialogOverlay = <T extends ValidComponent = "div">(props: DialogOverlayProps<T>) => {
-  const [local, others] = splitProps(props as DialogOverlayProps, ["class"]);
+function DialogOverlay({
+  className,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
-      class={cn("z-dialog-overlay fixed inset-0 isolate z-50", local.class)}
-      {...others}
+      className={cn(
+        "fixed inset-0 z-50 bg-black/50 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
+        className
+      )}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type DialogContentProps<T extends ValidComponent = "div"> = PolymorphicProps<
-  T,
-  DialogPrimitive.DialogContentProps<T>
-> &
-  Pick<ComponentProps<T>, "class" | "children"> & {
-    showCloseButton?: boolean;
-  };
-
-const DialogContent = <T extends ValidComponent = "div">(props: DialogContentProps<T>) => {
-  const mergedProps = mergeProps({ showCloseButton: true } as DialogContentProps, props);
-  const [local, others] = splitProps(mergedProps, ["class", "children", "showCloseButton"]);
+function DialogContent({
+  className,
+  children,
+  showCloseButton = true,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  showCloseButton?: boolean
+}) {
   return (
-    <DialogPortal>
+    <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
-        class={cn(
-          "z-dialog-content fixed top-1/2 left-1/2 z-50 w-full -translate-x-1/2 -translate-y-1/2 outline-none",
-          local.class,
+        className={cn(
+          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
+          className
         )}
-        {...others}
+        {...props}
       >
-        {local.children}
-        <Show when={local.showCloseButton}>
-          <DialogPrimitive.CloseButton
-            as={Button}
-            variant="ghost"
-            size="icon-sm"
+        {children}
+        {showCloseButton && (
+          <DialogPrimitive.Close
             data-slot="dialog-close"
-            class="z-dialog-close"
+            className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           >
-            <X />
-            <span class="sr-only">Close</span>
-          </DialogPrimitive.CloseButton>
-        </Show>
+            <XIcon />
+            <span className="sr-only">Close</span>
+          </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </DialogPortal>
-  );
-};
+  )
+}
 
-type DialogHeaderProps = ComponentProps<"div">;
-
-const DialogHeader = (props: DialogHeaderProps) => {
-  const [local, others] = splitProps(props, ["class"]);
+function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      class={cn("z-dialog-header flex flex-col", local.class)}
-      {...others}
+      className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type DialogFooterProps = ComponentProps<"div"> & {
-  showCloseButton?: boolean;
-};
-
-const DialogFooter = (props: DialogFooterProps) => {
-  const mergedProps = mergeProps({ showCloseButton: false } as DialogFooterProps, props);
-  const [local, others] = splitProps(mergedProps, ["class", "children", "showCloseButton"]);
+function DialogFooter({
+  className,
+  showCloseButton = false,
+  children,
+  ...props
+}: React.ComponentProps<"div"> & {
+  showCloseButton?: boolean
+}) {
   return (
     <div
       data-slot="dialog-footer"
-      class={cn(
-        "z-dialog-footer flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
-        local.class,
+      className={cn(
+        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        className
       )}
-      {...others}
+      {...props}
     >
-      {local.children}
-      <Show when={local.showCloseButton}>
-        <DialogPrimitive.CloseButton as={Button} variant="outline">
-          Close
-        </DialogPrimitive.CloseButton>
-      </Show>
+      {children}
+      {showCloseButton && (
+        <DialogPrimitive.Close asChild>
+          <Button variant="outline">Close</Button>
+        </DialogPrimitive.Close>
+      )}
     </div>
-  );
-};
+  )
+}
 
-type DialogTitleProps<T extends ValidComponent = "h2"> = PolymorphicProps<
-  T,
-  DialogPrimitive.DialogTitleProps<T>
-> &
-  Pick<ComponentProps<T>, "class">;
-
-const DialogTitle = <T extends ValidComponent = "h2">(props: DialogTitleProps<T>) => {
-  const [local, others] = splitProps(props as DialogTitleProps, ["class"]);
+function DialogTitle({
+  className,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Title>) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      class={cn("z-dialog-title z-font-heading", local.class)}
-      {...others}
+      className={cn("text-lg leading-none font-semibold", className)}
+      {...props}
     />
-  );
-};
+  )
+}
 
-type DialogDescriptionProps<T extends ValidComponent = "p"> = PolymorphicProps<
-  T,
-  DialogPrimitive.DialogDescriptionProps<T>
-> &
-  Pick<ComponentProps<T>, "class">;
-
-const DialogDescription = <T extends ValidComponent = "p">(props: DialogDescriptionProps<T>) => {
-  const [local, others] = splitProps(props as DialogDescriptionProps, ["class"]);
+function DialogDescription({
+  className,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      class={cn("z-dialog-description", local.class)}
-      {...others}
+      className={cn("text-sm text-muted-foreground", className)}
+      {...props}
     />
-  );
-};
+  )
+}
 
 export {
   Dialog,
@@ -174,4 +155,4 @@ export {
   DialogPortal,
   DialogTitle,
   DialogTrigger,
-};
+}
