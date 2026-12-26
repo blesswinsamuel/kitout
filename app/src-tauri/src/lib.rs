@@ -117,12 +117,10 @@ async fn set_machine(repo: String, host: String) -> CmdResult<()> {
         if !cfg.hosts.contains_key(&host) {
             anyhow::bail!("host {host:?} is not defined in {}", repo.display());
         }
-        Machine {
-            repo: Some(repo),
-            host: Some(host),
-            ..Machine::default()
-        }
-        .save()
+        let mut machine = Machine::load()?;
+        machine.repo = Some(repo);
+        machine.host = Some(host);
+        machine.save()
     })
     .await
 }
