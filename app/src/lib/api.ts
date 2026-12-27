@@ -398,8 +398,7 @@ export const api = {
   remotePlan: (name: string) => call<Plan>("remote_plan", { name }),
   remoteApply: (name: string, resolutions: Record<string, Resolution>, layers?: ApplyLayer[]) =>
     call<ApplyReport>("remote_apply", { name, resolutions, layers: layers ?? null }),
-  remoteInstall: (name: string, version?: string) =>
-    call<RemoteInstallResult>("remote_install", { name, version: version ?? null }),
+  remoteInstall: (name: string) => call<RemoteInstallResult>("remote_install", { name }),
   maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
   setMisePin: (tool: string, version: string) =>
     call<PinBump>("set_mise_pin", { tool, version }),

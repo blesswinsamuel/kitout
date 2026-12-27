@@ -193,13 +193,10 @@ pub(crate) enum MachinesCommand {
         #[arg(long)]
         overwrite: bool,
     },
-    /// Install or update the kitout CLI binary on the remote over SSH
+    /// Install or upgrade the kitout CLI binary on the remote over SSH (latest release)
     Install {
         /// Machine name
         name: String,
-        /// Release tag to install (default: current kitout version)
-        #[arg(long)]
-        version: Option<String>,
     },
 }
 

@@ -203,32 +203,12 @@ pub fn is_version_older(remote: &str, local: &str) -> bool {
     }
 }
 
-/// Validates a release tag (e.g. `v0.2.0`) before interpolating into URLs/args.
-pub fn normalize_release_version(version: Option<&str>) -> Result<String> {
-    let raw = version.unwrap_or("").trim();
-    let tag = if raw.is_empty() {
-        format!("v{VERSION}")
-    } else if raw.starts_with('v') {
-        raw.to_string()
-    } else {
-        format!("v{raw}")
-    };
-    if tag.len() < 2
-        || !tag[1..]
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-    {
-        bail!("remote: invalid release version {raw:?}");
-    }
-    Ok(tag)
-}
-
-/// POSIX shell script run via `ssh <target> sh -s -- <version> [dest]` to
-/// download, verify (SHA-256), and install the `kitout` CLI from GitHub Releases.
+/// POSIX shell script run via `ssh <target> sh -s -- [dest]` to resolve the
+/// latest published GitHub Release, verify its SHA-256 checksum, and install
+/// the `kitout` CLI binary.
 pub fn install_script() -> &'static str {
     r#"set -eu
-VERSION="$1"
-DEST="${2:-$HOME/.local/bin/kitout}"
+DEST="${1:-$HOME/.local/bin/kitout}"
 case "$DEST" in
   "~/"*) DEST="$HOME/${DEST#\~/}" ;;
 esac
@@ -243,26 +223,41 @@ case "${OS}:${ARCH}" in
   *) echo "unsupported platform: ${OS} ${ARCH}" >&2; exit 1 ;;
 esac
 
+REPO_URL="https://github.com/blesswinsamuel/kitout"
+if command -v curl >/dev/null 2>&1; then
+  LATEST_URL="$(curl -fsSL -o /dev/null -w '%{url_effective}' "${REPO_URL}/releases/latest")"
+  FETCH="curl"
+elif command -v wget >/dev/null 2>&1; then
+  LATEST_URL="$(wget -qSO- --max-redirect=5 "${REPO_URL}/releases/latest" 2>&1 | awk '/^  Location:/ { url=$2 } END { gsub(/\r/, "", url); print url }')"
+  FETCH="wget"
+else
+  echo "neither curl nor wget is installed on the remote" >&2
+  exit 1
+fi
+
+VERSION="${LATEST_URL##*/}"
+case "$VERSION" in
+  v*) ;;
+  *) echo "could not determine latest published release from ${LATEST_URL}" >&2; exit 1 ;;
+esac
+
 ARCHIVE="kitout-${VERSION}-${TARGET}.tar.gz"
-BASE_URL="https://github.com/blesswinsamuel/kitout/releases/download/${VERSION}"
+BASE_URL="${REPO_URL}/releases/download/${VERSION}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-if command -v curl >/dev/null 2>&1; then
+if [ "$FETCH" = "curl" ]; then
   if ! curl -fsSL "${BASE_URL}/${ARCHIVE}" -o "${TMP}/${ARCHIVE}"; then
     echo "failed to download ${BASE_URL}/${ARCHIVE} (release may not exist yet or is still building)" >&2
     exit 1
   fi
   curl -fsSL "${BASE_URL}/${ARCHIVE}.sha256" -o "${TMP}/${ARCHIVE}.sha256"
-elif command -v wget >/dev/null 2>&1; then
+else
   if ! wget -qO "${TMP}/${ARCHIVE}" "${BASE_URL}/${ARCHIVE}"; then
     echo "failed to download ${BASE_URL}/${ARCHIVE} (release may not exist yet or is still building)" >&2
     exit 1
   fi
   wget -qO "${TMP}/${ARCHIVE}.sha256" "${BASE_URL}/${ARCHIVE}.sha256"
-else
-  echo "neither curl nor wget is installed on the remote" >&2
-  exit 1
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then
@@ -284,27 +279,25 @@ printf '%s\n' "$DEST"
 "#
 }
 
-/// Installs or updates the `kitout` CLI binary on `remote` from GitHub
-/// Releases over SSH. Verifies the SHA-256 checksum when a checksum tool is
-/// available on the remote.
+/// Installs or upgrades the `kitout` CLI binary on `remote` using the latest
+/// published GitHub Release over SSH. Verifies the SHA-256 checksum when a
+/// checksum tool is available on the remote.
 pub fn install_remote_binary(
     remote: &RemoteMachine,
-    version: Option<&str>,
     exec: &dyn Executor,
 ) -> Result<RemoteInstallResult> {
     validate_remote(remote)?;
     if !exec.available("ssh") {
         bail!("remote: ssh is not installed or not on PATH");
     }
-    let tag = normalize_release_version(version)?;
     let port_str = remote.port.map(|p| p.to_string());
     let dest = remote
         .binary
         .as_deref()
         .unwrap_or("$HOME/.local/bin/kitout");
     let remote_cmd = match remote.binary.as_deref() {
-        Some(bin) => format!("sh -s -- {} {}", shell_quote(&tag), shell_quote(bin)),
-        None => format!("sh -s -- {}", shell_quote(&tag)),
+        Some(bin) => format!("sh -s -- {}", shell_quote(bin)),
+        None => "sh -s".to_string(),
     };
 
     let mut args = vec!["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"];
@@ -318,17 +311,22 @@ pub fn install_remote_binary(
 
     let output = exec
         .output_input("ssh", &args, install_script())
-        .with_context(|| format!("remote: install kitout {tag} on {}", remote.target))?;
-    let path = output
-        .lines()
-        .find(|l| !l.trim().is_empty())
+        .with_context(|| format!("remote: install latest kitout on {}", remote.target))?;
+    let mut lines = output.lines().filter(|l| !l.trim().is_empty());
+    let path = lines
+        .next()
         .map(str::to_string)
         .unwrap_or_else(|| dest.to_string());
+    let version = lines
+        .next()
+        .and_then(|l| l.split_whitespace().last())
+        .unwrap_or("latest")
+        .to_string();
 
     Ok(RemoteInstallResult {
         name: remote.name.clone(),
         target: remote.target.clone(),
-        version: tag,
+        version,
         path,
         output: output.trim().to_string(),
     })
@@ -791,25 +789,6 @@ mod tests {
     }
 
     #[test]
-    fn normalize_release_version_validates_tags() {
-        assert_eq!(
-            normalize_release_version(None).unwrap(),
-            format!("v{VERSION}")
-        );
-        assert_eq!(
-            normalize_release_version(Some("")).unwrap(),
-            format!("v{VERSION}")
-        );
-        assert_eq!(normalize_release_version(Some("0.2.0")).unwrap(), "v0.2.0");
-        assert_eq!(
-            normalize_release_version(Some("v0.2.0-rc.1")).unwrap(),
-            "v0.2.0-rc.1"
-        );
-        assert!(normalize_release_version(Some("v0.2.0; rm -rf /")).is_err());
-        assert!(normalize_release_version(Some("v")).is_err());
-    }
-
-    #[test]
     fn install_remote_binary_passes_script_via_stdin_and_parses_output() {
         use std::sync::Mutex;
 
@@ -856,16 +835,13 @@ mod tests {
             binary: Some("~/bin/kitout".into()),
             ..sample_remote()
         };
-        let res = install_remote_binary(&remote, Some("0.2.0"), &ssh).unwrap();
-        assert_eq!(res.version, "v0.2.0");
+        let res = install_remote_binary(&remote, &ssh).unwrap();
+        assert_eq!(res.version, "0.2.0");
         assert_eq!(res.path, "/home/ubuntu/.local/bin/kitout");
         let args = ssh.args.lock().unwrap();
-        assert!(
-            args.last()
-                .unwrap()
-                .contains("sh -s -- 'v0.2.0' '~/bin/kitout'")
-        );
+        assert!(args.last().unwrap().contains("sh -s -- '~/bin/kitout'"));
         let stdin = ssh.stdin.lock().unwrap();
+        assert!(stdin.contains("releases/latest"));
         assert!(stdin.contains("sha256sum -c"));
         assert!(stdin.contains("releases/download/${VERSION}"));
     }

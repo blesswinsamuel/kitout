@@ -153,11 +153,8 @@ async fn remote_apply(
 }
 
 #[tauri::command]
-async fn remote_install(
-    name: String,
-    version: Option<String>,
-) -> CmdResult<kitout_core::RemoteInstallResult> {
-    blocking(move || kitout_core::ops::remote_install(&name, version.as_deref())).await
+async fn remote_install(name: String) -> CmdResult<kitout_core::RemoteInstallResult> {
+    blocking(move || kitout_core::ops::remote_install(&name)).await
 }
 
 /// Starts a job (apply, reconcile, nix or maintenance) and returns at once;

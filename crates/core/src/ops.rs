@@ -128,8 +128,8 @@ pub fn remote_apply(
     rpc::apply_remote(&remote, resolutions, layers, &exec)
 }
 
-pub fn remote_install(name: &str, version: Option<&str>) -> Result<RemoteInstallResult> {
+pub fn remote_install(name: &str) -> Result<RemoteInstallResult> {
     let exec = runner::Command;
     let remote = rpc::find_remote(name)?;
-    rpc::install_remote_binary(&remote, version, &exec)
+    rpc::install_remote_binary(&remote, &exec)
 }

@@ -58,7 +58,6 @@ export function MachinesView() {
 
   const [installTarget, setInstallTarget] = useState<RemoteMachine | null>(null);
   const [installIsUpgrade, setInstallIsUpgrade] = useState(false);
-  const [installVersion, setInstallVersion] = useState("");
   const [installing, setInstalling] = useState(false);
 
   const [planTarget, setPlanTarget] = useState<string | null>(null);
@@ -143,19 +142,14 @@ export function MachinesView() {
   const openInstall = (remote: RemoteMachine, isUpgrade: boolean) => {
     setInstallTarget(remote);
     setInstallIsUpgrade(isUpgrade);
-    setInstallVersion("");
   };
 
-  const handleInstall = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleInstall = async () => {
     if (!installTarget) return;
     setInstalling(true);
     try {
-      const res = await api.remoteInstall(
-        installTarget.name,
-        installVersion.trim() || undefined,
-      );
-      toast.success(`Installed kitout ${res.version} on ${res.name} (${res.path})`);
+      const res = await api.remoteInstall(installTarget.name);
+      toast.success(`Installed kitout v${res.version} on ${res.name} (${res.path})`);
       setInstallTarget(null);
       await queryClient.invalidateQueries({ queryKey: ["remote-status"] });
     } catch (err) {
@@ -555,9 +549,8 @@ export function MachinesView() {
             </Button>
             <Button
               size="sm"
-              type="submit"
-              form="install-remote-form"
               disabled={installing}
+              onClick={() => void handleInstall()}
             >
               {installIsUpgrade ? <ArrowUpCircle /> : <Download />}
               <span>
@@ -573,22 +566,11 @@ export function MachinesView() {
           </>
         }
       >
-        <form id="install-remote-form" onSubmit={(e) => void handleInstall(e)} className="space-y-3">
-          <div className="rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs break-all">
-            {installTarget?.target}
-            {installTarget?.port ? `:${installTarget.port}` : ""} →{" "}
-            {installTarget?.binary ?? "~/.local/bin/kitout"}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="install-version">Release tag (optional)</Label>
-            <Input
-              id="install-version"
-              placeholder="Defaults to current version (e.g. v0.2.0)"
-              value={installVersion}
-              onChange={(e) => setInstallVersion(e.target.value)}
-            />
-          </div>
-        </form>
+        <div className="rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs break-all">
+          {installTarget?.target}
+          {installTarget?.port ? `:${installTarget.port}` : ""} →{" "}
+          {installTarget?.binary ?? "~/.local/bin/kitout"}
+        </div>
       </ResponsiveDialog>
 
       <ResponsiveDialog

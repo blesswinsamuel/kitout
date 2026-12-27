@@ -727,8 +727,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     kitout_core::ops::remote_apply(&name, &resolutions, layer_list.as_deref())?;
                 finish(&report, cli.json)
             }
-            MachinesCommand::Install { name, version } => {
-                let res = kitout_core::ops::remote_install(&name, version.as_deref())?;
+            MachinesCommand::Install { name } => {
+                let res = kitout_core::ops::remote_install(&name)?;
                 if cli.json {
                     println!("{}", serde_json::to_string_pretty(&res)?);
                 } else {

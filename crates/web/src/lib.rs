@@ -387,8 +387,8 @@ fn dispatch(name: &str, body: &[u8], state: &AppState) -> Response {
         "remote_apply" => with_body::<RemoteApplyArgs, _>(body, |args| {
             kitout_core::ops::remote_apply(&args.name, &args.resolutions, args.layers.as_deref())
         }),
-        "remote_install" => with_body::<RemoteInstallArgs, _>(body, |args| {
-            kitout_core::ops::remote_install(&args.name, args.version.as_deref())
+        "remote_install" => with_body::<RemoteNameArgs, _>(body, |args| {
+            kitout_core::ops::remote_install(&args.name)
         }),
         "maintenance" => {
             with_body::<BackendArgs, _>(body, |args| Ok(json!(engine()?.maintenance(args.backend))))
@@ -502,13 +502,6 @@ struct RemoteApplyArgs {
     resolutions: std::collections::BTreeMap<String, kitout_core::Resolution>,
     #[serde(default)]
     layers: Option<Vec<kitout_core::ApplyLayer>>,
-}
-
-#[derive(Deserialize)]
-struct RemoteInstallArgs {
-    name: String,
-    #[serde(default)]
-    version: Option<String>,
 }
 
 #[derive(Deserialize)]
