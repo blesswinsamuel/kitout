@@ -43,7 +43,7 @@ const MAX_BATCH: usize = 2000;
 /// How many events are written to disk. Beyond this only memory has them.
 const MAX_PERSISTED_EVENTS: u64 = 20_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum JobKind {
     Apply,
@@ -55,7 +55,7 @@ pub enum JobKind {
     UpgradePackage,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum JobStatus {
     Running,
@@ -65,11 +65,13 @@ pub enum JobStatus {
 }
 
 /// What the UI shows while a job runs: the current stage and step.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct JobProgress {
     pub stage: String,
+    #[ts(type = "number")]
     pub index: usize,
+    #[ts(type = "number")]
     pub total: usize,
     /// The command line of the current step, when it is a command.
     pub command: Option<String>,
@@ -77,16 +79,17 @@ pub struct JobProgress {
 
 /// One event of a job, numbered so a reader can ask for only what it has not
 /// seen yet.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct JobEvent {
+    #[ts(type = "number")]
     pub seq: u64,
     #[serde(flatten)]
     pub event: ApplyEvent,
 }
 
 /// The operation to run. Serialized as a tagged union, `{"type": "apply", ...}`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum JobRequest {
     Apply {
@@ -156,7 +159,7 @@ impl JobRequest {
 }
 
 /// What a caller sees of a job: its state plus a page of events.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct JobSnapshot {
     pub id: String,
@@ -167,10 +170,14 @@ pub struct JobSnapshot {
     pub progress: Option<JobProgress>,
     pub events: Vec<JobEvent>,
     /// The sequence number of the job's latest event.
+    #[ts(type = "number")]
     pub last_seq: u64,
+    #[ts(type = "unknown | null")]
     pub result: Option<Value>,
     pub error: Option<String>,
+    #[ts(type = "number")]
     pub started_at: u64,
+    #[ts(type = "number | null")]
     pub finished_at: Option<u64>,
 }
 

@@ -11,17 +11,18 @@ use crate::{
     Resolution, VERSION, config, machine, paths, repo, rpc, runner,
 };
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MachineInfo {
     pub repo: Option<String>,
     pub host: Option<String>,
     pub hostname: Option<String>,
     pub config_path: String,
+    #[ts(type = "string")]
     pub version: &'static str,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoState {
     pub exists: bool,

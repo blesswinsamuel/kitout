@@ -38,7 +38,7 @@ pub fn clone(url: &str, dest: &Path) -> Result<PathBuf> {
 }
 
 /// What happened to a path in the working tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ChangeKind {
     Added,
@@ -51,7 +51,7 @@ pub enum ChangeKind {
 }
 
 /// One uncommitted path in the repo.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoChange {
     /// Path relative to the repo.
@@ -65,7 +65,7 @@ pub struct RepoChange {
 
 /// The repo's git state. Read-only and local: ahead and behind compare with
 /// the remote-tracking ref left by the last fetch.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoStatus {
     /// Whether the repo directory is the root of a git work tree.
@@ -80,7 +80,7 @@ pub struct RepoStatus {
 }
 
 /// One commit from `git log`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoCommit {
     pub hash: String,

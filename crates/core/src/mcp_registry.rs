@@ -17,14 +17,14 @@ pub const URL: &str = "https://registry.modelcontextprotocol.io/v0/servers";
 const LIMIT: usize = 30;
 
 /// Results of one registry search.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
     pub query: String,
     pub servers: Vec<RegistryServer>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistryServer {
     pub name: String,
@@ -40,7 +40,7 @@ pub struct RegistryServer {
     pub suggestion: Option<SuggestedMcp>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistryPackage {
     pub registry_type: String,
@@ -50,7 +50,7 @@ pub struct RegistryPackage {
     pub environment_variables: Vec<RegistryVariable>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistryRemote {
     #[serde(rename = "type")]
@@ -59,7 +59,7 @@ pub struct RegistryRemote {
     pub headers: Vec<RegistryVariable>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistryVariable {
     pub name: String,
@@ -70,7 +70,7 @@ pub struct RegistryVariable {
 }
 
 /// A registry server converted to kitout's config shape.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SuggestedMcp {
     pub name: String,

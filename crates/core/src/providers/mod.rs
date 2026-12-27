@@ -19,7 +19,7 @@ pub struct PlannedFile {
 }
 
 /// A provider and its models found in a harness's config file on disk.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ExistingProvider {
     pub id: String,

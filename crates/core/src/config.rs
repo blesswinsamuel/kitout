@@ -58,18 +58,22 @@ pub struct Profile {
 
 /// AI coding agent configuration: harnesses to configure and the skills they
 /// receive.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct Agents {
     /// Harness id → settings. A known harness without `skillsDir` uses its
     /// built-in directory; any other name needs an explicit `skillsDir`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, Harness>>")]
     pub harnesses: BTreeMap<String, Harness>,
     /// Provider id → endpoint. Harnesses configure them under `providers`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, Provider>>")]
     pub providers: BTreeMap<String, Provider>,
     /// MCP server name → connection. Every enabled harness that supports MCP
     /// receives all of these servers.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, McpServer>>")]
     pub mcp: BTreeMap<String, McpServer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills: Option<Skills>,
@@ -86,7 +90,7 @@ impl Agents {
 
 /// How a remote MCP server is reached. Defaults to the harness's
 /// streamable HTTP transport when omitted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ts_rs::TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum McpTransport {
     StreamableHttp,
@@ -96,25 +100,30 @@ pub enum McpTransport {
 /// One MCP server. Set either `command` (stdio) or `url` (remote), not both.
 /// Values in `env` and `headers` may be secret references resolved at apply
 /// time (`dotenv://`, `keychain://`, `op://`); other values are literals.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
 pub struct McpServer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>")]
     pub args: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, String>>")]
     pub env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transport: Option<McpTransport>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, String>>")]
     pub headers: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
 pub struct Harness {
     /// Where this harness reads skills from; overrides the adapter's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -122,6 +131,7 @@ pub struct Harness {
     /// Provider id → model selection. Each entry names a provider in
     /// `agents.providers` to configure for this harness.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, HarnessProvider>>")]
     pub providers: BTreeMap<String, HarnessProvider>,
     /// Which entry in `providers` the harness uses by default. Optional when
     /// a single provider is configured; without it no default is written.
@@ -130,8 +140,9 @@ pub struct Harness {
 }
 
 /// How a harness selects one of `agents.providers`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
 pub struct HarnessProvider {
     /// Model name written to the harness config; optional per provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -139,19 +150,22 @@ pub struct HarnessProvider {
     /// Harness-defined model slots → model id. Claude Code has `opus`,
     /// `sonnet`, `haiku` and `subagent`; OpenCode has `small`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, String>>")]
     pub slots: BTreeMap<String, String>,
     /// Per-agent model overrides → model id. OpenCode writes
     /// `agents.<id>.model`; OpenClaw writes `agents.entries.<id>.model`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, String>>")]
     pub agents: BTreeMap<String, String>,
     /// Ordered fallback models after `model`. Only OpenClaw's default
     /// provider supports fallbacks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>")]
     pub fallbacks: Vec<String>,
 }
 
 /// Wire protocol a provider speaks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ts_rs::TS)]
 pub enum ProviderApi {
     #[serde(rename = "openai")]
     OpenAi,
@@ -183,21 +197,24 @@ impl ProviderApi {
 
 /// An endpoint harnesses can be pointed at. `apiKey` is a secret reference;
 /// literal keys are never stored in the repo.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Provider {
     /// Display name; defaults to the map key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub name: Option<String>,
     pub api: ProviderApi,
     pub base_url: String,
     /// Secret ref (`dotenv://`, `keychain://`, `op://`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub api_key: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
 pub struct Skills {
     /// Directory in the repo holding `<name>/SKILL.md`; defaults to
     /// `agents/skills`.
@@ -205,9 +222,11 @@ pub struct Skills {
     pub source: Option<String>,
     /// Skills to include; empty means every skill in `source`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>")]
     pub include: Vec<String>,
     /// Skills to leave out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>")]
     pub exclude: Vec<String>,
 }
 

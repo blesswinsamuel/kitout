@@ -48,7 +48,7 @@ pub struct SkillPin {
 }
 
 /// A pinned skill as seen in the repo, before asking upstream anything.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct LockedSkill {
     pub name: String,
@@ -65,7 +65,7 @@ pub struct LockedSkill {
 }
 
 /// Result of checking one pinned skill against upstream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum SkillCheckState {
     UpToDate,
@@ -75,7 +75,7 @@ pub enum SkillCheckState {
 }
 
 /// One pinned skill's upstream status.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillUpdateStatus {
     pub name: String,
@@ -90,7 +90,7 @@ pub struct SkillUpdateStatus {
 }
 
 /// What happened to one skill during an update.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum SkillUpdateState {
     Updated,
@@ -99,7 +99,7 @@ pub enum SkillUpdateState {
 }
 
 /// The result for one skill in an update.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillUpdateOutcome {
     pub name: String,
@@ -110,7 +110,7 @@ pub struct SkillUpdateOutcome {
 }
 
 /// What an update did across the selected skills.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillUpdateReport {
     pub outcomes: Vec<SkillUpdateOutcome>,

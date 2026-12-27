@@ -13,7 +13,7 @@ use crate::events::ApplyEvent;
 use crate::packages::PackageBackend;
 use crate::runner::SystemContext;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum Maintenance {
     BrewUpdate,
@@ -27,19 +27,21 @@ pub enum Maintenance {
 }
 
 /// What the app shows as a button, and the CLI lists in its help.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MaintenanceInfo {
     pub action: Maintenance,
     pub backend: PackageBackend,
+    #[ts(type = "string")]
     pub label: &'static str,
+    #[ts(type = "string")]
     pub description: &'static str,
     pub command: String,
 }
 
 /// `brew doctor` reports findings with a non-zero exit; that is its answer,
 /// not a failure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum MaintenanceOutcome {
     Done,

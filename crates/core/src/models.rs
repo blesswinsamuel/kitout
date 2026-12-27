@@ -18,14 +18,14 @@ pub const URL: &str = "https://models.dev/api.json";
 const CACHE_FILE: &str = "models-dev.json";
 
 /// Providers and models from one models.dev snapshot.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Catalog {
     /// Sorted by provider id.
     pub providers: Vec<CatalogProvider>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogProvider {
     pub id: String,
@@ -43,7 +43,7 @@ pub struct CatalogProvider {
     pub models: Vec<CatalogModel>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogModel {
     pub id: String,

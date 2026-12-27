@@ -14,7 +14,7 @@ use super::{CURRENT_SYSTEM, NixFlavor, SYSTEM_PROFILE, flavor, generation_number
 
 /// What switching to the repo's flake would change, built before anything
 /// touches the running system.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitchPlan {
     pub flavor: NixFlavor,
@@ -28,7 +28,9 @@ pub struct SwitchPlan {
     pub target: String,
     /// The repo builds exactly the system that is already running.
     pub up_to_date: bool,
+    #[ts(type = "number | null")]
     pub current_generation: Option<u64>,
+    #[ts(type = "number | null")]
     pub next_generation: Option<u64>,
     pub size_before: Option<String>,
     pub size_after: Option<String>,
@@ -43,7 +45,7 @@ pub struct SwitchPlan {
 
 /// One package or component that differs between the running system and the
 /// one the flake builds, from `nix store diff-closures`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ClosureChange {
     pub name: String,
@@ -54,7 +56,7 @@ pub struct ClosureChange {
     pub size_delta: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum ClosureChangeKind {
     Added,

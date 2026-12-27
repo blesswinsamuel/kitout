@@ -16,13 +16,16 @@ use crate::state::{Entry, State, sha256};
 
 /// A named model slot a harness understands, e.g. Claude Code's `opus` alias
 /// or OpenCode's `small_model`.
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelSlotSpec {
+    #[ts(type = "string")]
     pub key: &'static str,
+    #[ts(type = "string")]
     pub label: &'static str,
     /// Where kitout writes the slot, such as `env.ANTHROPIC_DEFAULT_OPUS_MODEL`
     /// or `small_model`.
+    #[ts(type = "string")]
     pub target: &'static str,
 }
 
@@ -340,7 +343,7 @@ fn extend_unique(into: &mut Vec<String>, items: &[String]) {
 }
 
 /// A skill directory in the repo: `<source>/<name>/SKILL.md`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillInfo {
     /// Directory name, which is also the link target's name.
@@ -491,7 +494,7 @@ pub fn save_agents(repo: &Path, profile: &str, agents: &Agents) -> Result<()> {
 }
 
 /// Everything the UI needs to show and edit the agents layer for this host.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentsInfo {
     pub host: String,
@@ -515,14 +518,14 @@ pub struct AgentsInfo {
     pub skill_sources: Vec<crate::skills::LockedSkill>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileAgents {
     pub profile: String,
     pub agents: Agents,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct KnownHarness {
     pub id: String,
@@ -543,7 +546,7 @@ pub struct KnownHarness {
     pub fallbacks_path: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ActiveHarness {
     pub id: String,
@@ -560,7 +563,7 @@ pub struct ActiveHarness {
 }
 
 /// Whether kitout owns an entry inside a harness's skills directory.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum HarnessEntryState {
     /// Kitout already left the desired link here (or recorded managing it).
@@ -572,7 +575,7 @@ pub enum HarnessEntryState {
 }
 
 /// One entry inside a harness's skills directory.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessEntry {
     pub name: String,

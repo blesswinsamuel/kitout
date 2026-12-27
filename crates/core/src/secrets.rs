@@ -20,7 +20,7 @@ use crate::paths;
 use crate::runner::{self, Executor};
 
 /// Backend a secret reference points at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum SecretScheme {
     Dotenv,
@@ -41,7 +41,7 @@ impl SecretScheme {
 }
 
 /// What a reference is used by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum SecretUseKind {
     Provider,
@@ -50,7 +50,7 @@ pub enum SecretUseKind {
 }
 
 /// One place a reference appears.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretUse {
     pub kind: SecretUseKind,
@@ -62,7 +62,7 @@ pub struct SecretUse {
 
 /// A secret reference in this host's config, with whether it resolves. The
 /// value itself is never included.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretRef {
     pub reference: String,

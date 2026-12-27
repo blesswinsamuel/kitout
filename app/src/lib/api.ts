@@ -1,5 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { Action } from "./generated/Action";
+import type { ActiveHarness } from "./generated/ActiveHarness";
+import type { Agents } from "./generated/Agents";
+import type { AgentsInfo } from "./generated/AgentsInfo";
 import type { ApplyEvent } from "./generated/ApplyEvent";
 import type { ApplyLayer } from "./generated/ApplyLayer";
 import type { ApplyReport } from "./generated/ApplyReport";
@@ -7,15 +10,47 @@ import type { ApplyResult } from "./generated/ApplyResult";
 import type { BackupDiff } from "./generated/BackupDiff";
 import type { BackupEntry } from "./generated/BackupEntry";
 import type { BackupSnapshot } from "./generated/BackupSnapshot";
+import type { Catalog } from "./generated/Catalog";
+import type { CatalogModel } from "./generated/CatalogModel";
+import type { CatalogProvider } from "./generated/CatalogProvider";
+import type { ChangeKind } from "./generated/ChangeKind";
 import type { CheckLevel } from "./generated/CheckLevel";
+import type { ClosureChange } from "./generated/ClosureChange";
+import type { ClosureChangeKind } from "./generated/ClosureChangeKind";
 import type { DoctorCheck } from "./generated/DoctorCheck";
 import type { DoctorReport } from "./generated/DoctorReport";
+import type { ExistingProvider } from "./generated/ExistingProvider";
+import type { Flake } from "./generated/Flake";
+import type { FlakeInput } from "./generated/FlakeInput";
+import type { Generation } from "./generated/Generation";
+import type { Harness } from "./generated/Harness";
+import type { HarnessEntry } from "./generated/HarnessEntry";
+import type { HarnessEntryState } from "./generated/HarnessEntryState";
 import type { HarnessPreviewFile } from "./generated/HarnessPreviewFile";
+import type { HarnessProvider } from "./generated/HarnessProvider";
 import type { HostSummary } from "./generated/HostSummary";
+import type { JobEvent } from "./generated/JobEvent";
+import type { JobKind } from "./generated/JobKind";
+import type { JobProgress } from "./generated/JobProgress";
+import type { JobRequest } from "./generated/JobRequest";
+import type { JobSnapshot } from "./generated/JobSnapshot";
+import type { JobStatus } from "./generated/JobStatus";
+import type { KnownHarness } from "./generated/KnownHarness";
+import type { LockedSkill } from "./generated/LockedSkill";
+import type { MachineInfo } from "./generated/MachineInfo";
 import type { MacosItem } from "./generated/MacosItem";
 import type { MacosKind } from "./generated/MacosKind";
+import type { Maintenance } from "./generated/Maintenance";
+import type { MaintenanceInfo } from "./generated/MaintenanceInfo";
+import type { MaintenanceOutcome } from "./generated/MaintenanceOutcome";
+import type { McpServer } from "./generated/McpServer";
+import type { McpTransport } from "./generated/McpTransport";
 import type { MergeFormat } from "./generated/MergeFormat";
 import type { Mode } from "./generated/Mode";
+import type { ModelSlotSpec } from "./generated/ModelSlotSpec";
+import type { NixAction } from "./generated/NixAction";
+import type { NixFlavor } from "./generated/NixFlavor";
+import type { NixStatus } from "./generated/NixStatus";
 import type { Outcome } from "./generated/Outcome";
 import type { Overview } from "./generated/Overview";
 import type { PackageBackend } from "./generated/PackageBackend";
@@ -24,15 +59,45 @@ import type { PackageKind } from "./generated/PackageKind";
 import type { PinBump } from "./generated/PinBump";
 import type { Plan } from "./generated/Plan";
 import type { PlanItem } from "./generated/PlanItem";
+import type { ProfileAgents } from "./generated/ProfileAgents";
+import type { ProfilePackage } from "./generated/ProfilePackage";
+import type { Provider } from "./generated/Provider";
+import type { ProviderApi } from "./generated/ProviderApi";
 import type { ProviderTestResult } from "./generated/ProviderTestResult";
+import type { RegistryPackage } from "./generated/RegistryPackage";
+import type { RegistryRemote } from "./generated/RegistryRemote";
+import type { RegistryServer } from "./generated/RegistryServer";
+import type { RegistryVariable } from "./generated/RegistryVariable";
 import type { RemoteMachine } from "./generated/RemoteMachine";
 import type { RemoteOverview } from "./generated/RemoteOverview";
 import type { RemoteStatus } from "./generated/RemoteStatus";
+import type { RepoChange } from "./generated/RepoChange";
+import type { RepoCommit } from "./generated/RepoCommit";
+import type { RepoState } from "./generated/RepoState";
+import type { RepoStatus } from "./generated/RepoStatus";
 import type { Resolution } from "./generated/Resolution";
+import type { SearchResults } from "./generated/SearchResults";
+import type { SecretRef } from "./generated/SecretRef";
+import type { SecretScheme } from "./generated/SecretScheme";
+import type { SecretUse } from "./generated/SecretUse";
+import type { SecretUseKind } from "./generated/SecretUseKind";
+import type { SkillCheckState } from "./generated/SkillCheckState";
+import type { SkillInfo } from "./generated/SkillInfo";
+import type { SkillUpdateOutcome } from "./generated/SkillUpdateOutcome";
+import type { SkillUpdateReport } from "./generated/SkillUpdateReport";
+import type { SkillUpdateState } from "./generated/SkillUpdateState";
+import type { SkillUpdateStatus } from "./generated/SkillUpdateStatus";
+import type { Skills } from "./generated/Skills";
+import type { SuggestedMcp } from "./generated/SuggestedMcp";
+import type { SwitchPlan } from "./generated/SwitchPlan";
+import type { SystemStatus } from "./generated/SystemStatus";
 import type { Upgrade } from "./generated/Upgrade";
 
 export type {
   Action,
+  ActiveHarness,
+  Agents,
+  AgentsInfo,
   ApplyEvent,
   ApplyLayer,
   ApplyReport,
@@ -40,15 +105,47 @@ export type {
   BackupDiff,
   BackupEntry,
   BackupSnapshot,
+  Catalog,
+  CatalogModel,
+  CatalogProvider,
+  ChangeKind,
   CheckLevel,
+  ClosureChange,
+  ClosureChangeKind,
   DoctorCheck,
   DoctorReport,
+  ExistingProvider,
+  Flake,
+  FlakeInput,
+  Generation,
+  Harness,
+  HarnessEntry,
+  HarnessEntryState,
   HarnessPreviewFile,
+  HarnessProvider,
   HostSummary,
+  JobEvent,
+  JobKind,
+  JobProgress,
+  JobRequest,
+  JobSnapshot,
+  JobStatus,
+  KnownHarness,
+  LockedSkill,
+  MachineInfo,
   MacosItem,
   MacosKind,
+  Maintenance,
+  MaintenanceInfo,
+  MaintenanceOutcome,
+  McpServer,
+  McpTransport,
   MergeFormat,
   Mode,
+  ModelSlotSpec,
+  NixAction,
+  NixFlavor,
+  NixStatus,
   Outcome,
   Overview,
   PackageBackend,
@@ -57,462 +154,48 @@ export type {
   PinBump,
   Plan,
   PlanItem,
+  ProfileAgents,
+  ProfilePackage,
+  Provider,
+  ProviderApi,
   ProviderTestResult,
+  RegistryPackage,
+  RegistryRemote,
+  RegistryServer,
+  RegistryVariable,
   RemoteMachine,
   RemoteOverview,
   RemoteStatus,
+  RepoChange,
+  RepoCommit,
+  RepoState,
+  RepoStatus,
   Resolution,
+  SearchResults,
+  SecretRef,
+  SecretScheme,
+  SecretUse,
+  SecretUseKind,
+  SkillCheckState,
+  SkillInfo,
+  SkillUpdateOutcome,
+  SkillUpdateReport,
+  SkillUpdateState,
+  SkillUpdateStatus,
+  Skills,
+  SuggestedMcp,
+  SwitchPlan,
+  SystemStatus,
   Upgrade,
 };
 
-export type JobStatus = "running" | "succeeded" | "failed" | "interrupted";
-
-export type JobKind =
-  | "apply"
-  | "applyPackages"
-  | "nix"
-  | "nixPlanSwitch"
-  | "nixSwitch"
-  | "maintenance"
-  | "upgradePackage";
-
-export interface JobProgress {
-  stage: string;
-  index: number;
-  total: number;
-  command: string | null;
-}
-
-/** An event as the job log numbers it, so a reader can ask for only the new ones. */
-export type JobEvent = ApplyEvent & { seq: number };
-
-export interface JobSnapshot {
-  id: string;
-  kind: JobKind;
-  label: string;
-  mutating: boolean;
-  status: JobStatus;
-  progress: JobProgress | null;
-  events: JobEvent[];
-  lastSeq: number;
-  result: unknown | null;
-  error: string | null;
-  startedAt: number;
-  finishedAt: number | null;
-}
-
-/** The operation to start; serialized as `{"type": ...}`. */
-export type JobRequest =
-  | { type: "apply"; resolutions: Record<string, Resolution>; layers?: ApplyLayer[] }
-  | { type: "applyPackages"; backend: PackageBackend }
-  | { type: "nix"; action: NixAction }
-  | { type: "nixPlanSwitch" }
-  | { type: "nixSwitch"; fingerprint: string }
-  | { type: "maintenance"; action: Maintenance }
-  | { type: "upgradePackage"; kind: PackageKind; name: string };
-
-export type ProviderApi = "openai" | "openai-responses" | "anthropic" | "google";
-
-export interface Provider {
-  /** Display name; defaults to the provider id. */
-  name?: string;
-  api: ProviderApi;
-  baseUrl: string;
-  /** Secret ref (`dotenv://`, `keychain://`, `op://`), never a literal key. */
-  apiKey?: string;
-}
-
-export interface CatalogModel {
-  id: string;
-  name: string;
-}
-
-/** One provider from the models.dev catalog. */
-export interface CatalogProvider {
-  id: string;
-  name: string;
-  /** Wire API kitout writes; null when models.dev's SDK is unsupported. */
-  api: ProviderApi | null;
-  baseUrl: string | null;
-  /** Env vars that hold the key; the first names the suggested `dotenv://~/.env#NAME` ref. */
-  env: string[];
-  doc: string | null;
-  models: CatalogModel[];
-}
-
-export interface ModelsCatalog {
-  providers: CatalogProvider[];
-}
-
-export interface HarnessProvider {
-  /** Model name written to the harness config; optional. */
-  model?: string;
-  /** Harness-defined model slots → model id (Claude Code: opus, sonnet, haiku, subagent; OpenCode: small). */
-  slots?: Record<string, string>;
-  /** Per-agent model overrides → model id. */
-  agents?: Record<string, string>;
-  /** Ordered fallback models after the default model (OpenClaw). */
-  fallbacks?: string[];
-}
-
-export interface Harness {
-  /** Where the harness reads skills from; empty for the built-in default. */
-  skillsDir?: string;
-  /** Provider id → model selection; each id names a provider in `agents.providers`. */
-  providers?: Record<string, HarnessProvider>;
-  /** Id in `providers` the harness uses by default. */
-  default?: string;
-}
-
-export interface Skills {
-  /** Repo-relative source directory; empty for `agents/skills`. */
-  source?: string;
-  include?: string[];
-  exclude?: string[];
-}
-
-/** How a remote MCP server is reached; omitted for the harness's default transport. */
-export type McpTransport = "streamable-http" | "sse";
-
-/** One MCP server: either `command` (stdio) or `url` (remote), never both. */
-export interface McpServer {
-  command?: string;
-  args?: string[];
-  env?: Record<string, string>;
-  url?: string;
-  transport?: McpTransport;
-  /** Header values may be secret refs (`dotenv://`, `keychain://`, `op://`). */
-  headers?: Record<string, string>;
-}
-
-export interface Agents {
-  harnesses?: Record<string, Harness>;
-  providers?: Record<string, Provider>;
-  mcp?: Record<string, McpServer>;
-  skills?: Skills;
-}
-
-export interface RegistryVariable {
-  name: string;
-  description: string | null;
-  isRequired: boolean;
-  isSecret: boolean;
-  default: string | null;
-}
-
-export interface RegistryPackage {
-  registryType: string;
-  identifier: string;
-  version: string | null;
-  runtimeHint: string | null;
-  environmentVariables: RegistryVariable[];
-}
-
-export interface RegistryRemote {
-  type: string;
-  url: string;
-  headers: RegistryVariable[];
-}
-
-export interface SuggestedMcp {
-  name: string;
-  server: McpServer;
-}
-
-/** One server from the official MCP registry, with what kitout would add for it. */
-export interface RegistryServer {
-  name: string;
-  title: string | null;
-  description: string | null;
-  version: string;
-  websiteUrl: string | null;
-  repositoryUrl: string | null;
-  packages: RegistryPackage[];
-  remotes: RegistryRemote[];
-  suggestion: SuggestedMcp | null;
-}
-
-export interface McpSearchResults {
-  query: string;
-  servers: RegistryServer[];
-}
-
-export interface SkillInfo {
-  name: string;
-  description: string | null;
-}
-
-export interface ProfileAgents {
-  profile: string;
-  agents: Agents;
-}
-
-export interface ModelSlotSpec {
-  key: string;
-  label: string;
-  /** Where kitout writes the slot, e.g. `env.ANTHROPIC_DEFAULT_OPUS_MODEL`. */
-  target: string;
-}
-
-export interface KnownHarness {
-  id: string;
-  label: string;
-  defaultSkillsDir: string;
-  /** Config file provider settings are merged into; null when unsupported. */
-  providerConfig: string | null;
-  providerApis: ProviderApi[];
-  /** Whether the harness config can hold more than one provider at once. */
-  multiProvider: boolean;
-  /** Harness-defined named model slots . */
-  modelSlots: ModelSlotSpec[];
-  /** Config path template for per-agent model overrides; null when unsupported. */
-  agentModelPath: string | null;
-  /** Config path for ordered fallbacks after the default model; null when unsupported. */
-  fallbacksPath: string | null;
-  /** Config file MCP servers are merged into; null when unsupported. */
-  mcpConfig: string | null;
-}
-
-export type HarnessEntryState = "managed" | "conflict" | "unmanaged";
-
-export interface HarnessEntry {
-  name: string;
-  /** What sits on disk, e.g. "directory" or "symlink to ~/.skills-manager/…". */
-  kind: string;
-  state: HarnessEntryState;
-}
-
-export interface ExistingProvider {
-  id: string;
-  baseUrl: string | null;
-  models: string[];
-  isDefault: boolean;
-  state: HarnessEntryState;
-}
-
-export interface ActiveHarness {
-  id: string;
-  label: string;
-  skillsDir: string;
-  providers: Record<string, HarnessProvider>;
-  default: string | null;
-  existingProviders: ExistingProvider[];
-  entries: HarnessEntry[];
-}
-
-export interface LockedSkill {
-  name: string;
-  source: string;
-  ref: string;
-  path: string;
-  commit: string | null;
-  exclude: string[];
-  /** Whether the skill directory exists in the repo's skills source. */
-  present: boolean;
-  /** Whether the skill directory has uncommitted changes in git. */
-  dirty: boolean;
-}
-
-export type SkillCheckState = "up-to-date" | "update-available" | "unpinned" | "error";
-
-export interface SkillUpdateStatus {
-  name: string;
-  source: string;
-  ref: string;
-  path: string;
-  pinned: string | null;
-  latest: string | null;
-  state: SkillCheckState;
-  error: string | null;
-}
-
-export type SkillUpdateState = "updated" | "up-to-date" | "error";
-
-export interface SkillUpdateOutcome {
-  name: string;
-  previous: string | null;
-  commit: string | null;
-  state: SkillUpdateState;
-  error: string | null;
-}
-
-export interface SkillUpdateReport {
-  outcomes: SkillUpdateOutcome[];
-}
-
-export interface AgentsInfo {
-  host: string;
-  profiles: ProfileAgents[];
-  knownHarnesses: KnownHarness[];
-  source: string;
-  skills: SkillInfo[];
-  providers: Record<string, Provider>;
-  mcp: Record<string, McpServer>;
-  activeHarnesses: ActiveHarness[];
-  blocked: string | null;
-  skillSources: LockedSkill[];
-}
-
-export type SecretScheme = "dotenv" | "keychain" | "op";
-export type SecretUseKind = "provider" | "mcp" | "template";
-
-export interface SecretUse {
-  kind: SecretUseKind;
-  /** Provider id, MCP server name, or template source path. */
-  name: string;
-  /** Config key such as `apiKey`, `env.NAME` or `headers.Authorization`. */
-  field: string | null;
-}
-
-/** A secret reference in this host's config, with whether it resolves. Never its value. */
-export interface SecretRef {
-  reference: string;
-  backend: SecretScheme | null;
-  resolved: boolean;
-  error: string | null;
-  uses: SecretUse[];
-}
-
-export interface MachineInfo {
-  repo: string | null;
-  host: string | null;
-  hostname: string | null;
-  configPath: string;
-  version: string;
-}
-
-export interface RepoState {
-  exists: boolean;
-  hasConfig: boolean;
-}
-
-export type ChangeKind =
-  | "added"
-  | "modified"
-  | "deleted"
-  | "renamed"
-  | "typeChanged"
-  | "untracked"
-  | "conflicted";
-
-export interface RepoChange {
-  path: string;
-  kind: ChangeKind;
-  staged: boolean;
-  unstaged: boolean;
-}
-
-export interface RepoCommit {
-  hash: string;
-  subject: string;
-  author: string;
-  date: string;
-}
-
-export interface RepoStatus {
-  isGit: boolean;
-  branch: string | null;
-  detached: boolean;
-  upstream: string | null;
-  ahead: number;
-  behind: number;
-  changes: RepoChange[];
-}
-
-export type NixFlavor = "darwin" | "nixos" | "nix";
-
-export interface NixSystemStatus {
-  generation: number | null;
-  count: number;
-  /** e.g. `5.6 GiB` */
-  size: string | null;
-  /** Unix seconds */
-  created: number | null;
-}
-
-export interface NixGeneration {
-  number: number;
-  date: string;
-  current: boolean;
-}
-
-export interface NixProfilePackage {
-  name: string;
-  version: string | null;
-  active: boolean;
-}
-
-export interface FlakeInput {
-  name: string;
-  source: string;
-  /** Unix seconds */
-  lastModified: number | null;
-  rev: string | null;
-}
-
-export interface Flake {
-  path: string;
-  inputs: FlakeInput[];
-}
-
-export interface NixStatus {
-  installed: boolean;
-  version: string | null;
-  flavor: NixFlavor;
-  system: NixSystemStatus | null;
-  generations: NixGeneration[];
-  packages: NixProfilePackage[];
-  flake: Flake | null;
-}
-
-export type ClosureChangeKind = "added" | "removed" | "changed";
-
-export interface ClosureChange {
-  name: string;
-  from: string | null;
-  to: string | null;
-  kind: ClosureChangeKind;
-  sizeDelta: string | null;
-}
-
-export interface NixSwitchPlan {
-  flavor: NixFlavor;
-  host: string;
-  flake: string;
-  current: string | null;
-  target: string;
-  upToDate: boolean;
-  currentGeneration: number | null;
-  nextGeneration: number | null;
-  sizeBefore: string | null;
-  sizeAfter: string | null;
-  changes: ClosureChange[];
-  warnings: string[];
-  fingerprint: string;
-  command: string;
-}
-
-export type NixAction = "collectGarbage" | "wipeGenerations" | "updateFlake";
-
-export type Maintenance =
-  | "brew-update"
-  | "brew-upgrade"
-  | "brew-doctor"
-  | "brew-cleanup"
-  | "mise-update"
-  | "mise-prune"
-  | "mise-cache-clear"
-  | "mas-upgrade";
-
-export interface MaintenanceInfo {
-  action: Maintenance;
-  backend: PackageBackend;
-  label: string;
-  description: string;
-  command: string;
-}
-
-export type MaintenanceOutcome = "done" | "reported";
+// Backwards-friendly aliases matching existing view imports.
+export type ModelsCatalog = Catalog;
+export type McpSearchResults = SearchResults;
+export type NixSystemStatus = SystemStatus;
+export type NixGeneration = Generation;
+export type NixProfilePackage = ProfilePackage;
+export type NixSwitchPlan = SwitchPlan;
 
 /** True in the desktop window; false in a browser served by the web UI. */
 export const inTauri = isTauri();

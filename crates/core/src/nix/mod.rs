@@ -32,7 +32,7 @@ pub(super) const SYSTEM_PROFILES: &str = "/nix/var/nix/profiles";
 /// the system".
 pub(super) const CURRENT_SYSTEM: &str = "/run/current-system";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum NixFlavor {
     Darwin,
@@ -40,7 +40,7 @@ pub enum NixFlavor {
     Nix,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct NixStatus {
     pub installed: bool,
@@ -53,20 +53,24 @@ pub struct NixStatus {
 }
 
 /// The running system: its generation, how many exist, and its closure size.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemStatus {
+    #[ts(type = "number | null")]
     pub generation: Option<u64>,
+    #[ts(type = "number")]
     pub count: usize,
     /// e.g. `5.6 GiB`, from `nix path-info -Sh /run/current-system`.
     pub size: Option<String>,
     /// Unix seconds, when the current generation was switched to.
+    #[ts(type = "number | null")]
     pub created: Option<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Generation {
+    #[ts(type = "number")]
     pub number: u64,
     pub date: String,
     pub current: bool,
@@ -74,7 +78,7 @@ pub struct Generation {
 
 /// A package installed in the user's profile (`nix profile list`), as opposed
 /// to the ones the flake puts in the system profile.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfilePackage {
     pub name: String,
@@ -82,7 +86,7 @@ pub struct ProfilePackage {
     pub active: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Flake {
     pub path: String,
@@ -91,18 +95,19 @@ pub struct Flake {
 
 /// One locked input of the repo's flake, read from `flake.lock` — no flake
 /// evaluation, so it costs nothing and works with nix missing.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FlakeInput {
     pub name: String,
     pub source: String,
     /// Unix seconds; the commit's date as the forge reports it.
+    #[ts(type = "number | null")]
     pub last_modified: Option<i64>,
     pub rev: Option<String>,
 }
 
 /// Housekeeping that only nix can do, run from the Nix page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum NixAction {
     CollectGarbage,
