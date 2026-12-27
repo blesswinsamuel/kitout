@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use anyhow::{Result, anyhow, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::config::{Dock, DockEntry, Macos};
 use crate::events::ApplyEvent;
@@ -13,7 +13,7 @@ use crate::paths;
 use crate::runner::SystemContext;
 use crate::template;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum MacosKind {
     Dock,
@@ -21,7 +21,7 @@ pub enum MacosKind {
     DefaultApp,
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MacosItem {
     pub id: String,

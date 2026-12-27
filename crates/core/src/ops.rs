@@ -1,10 +1,15 @@
 //! Operations shared identically by the HTTP web server and the Tauri shell,
 //! so both fronts stay in lockstep and cannot drift (e.g. preserving `machine.web`).
 
+use std::collections::BTreeMap;
+
 use anyhow::{Context as _, Result, anyhow};
 use serde::Serialize;
 
-use crate::{Config, HostSummary, Machine, VERSION, config, machine, paths, repo};
+use crate::{
+    ApplyLayer, ApplyReport, Config, HostSummary, Machine, Plan, RemoteMachine, RemoteStatus,
+    Resolution, VERSION, config, machine, paths, repo, rpc, runner,
+};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,4 +85,44 @@ pub fn set_machine(repo_path: &str, host: &str) -> Result<()> {
     m.repo = Some(repo_path);
     m.host = Some(host.to_string());
     m.save()
+}
+
+pub fn remotes_list() -> Result<Vec<RemoteMachine>> {
+    rpc::list_remotes()
+}
+
+pub fn remotes_add(remote: RemoteMachine) -> Result<Vec<RemoteMachine>> {
+    rpc::add_remote(remote)
+}
+
+pub fn remotes_remove(name: &str) -> Result<Vec<RemoteMachine>> {
+    rpc::remove_remote(name)
+}
+
+pub fn remote_status(name: Option<&str>) -> Result<Vec<RemoteStatus>> {
+    let exec = runner::Command;
+    let remotes = match name {
+        Some(n) => vec![rpc::find_remote(n)?],
+        None => rpc::list_remotes()?,
+    };
+    Ok(remotes
+        .into_iter()
+        .map(|remote| rpc::probe_remote(&remote, &exec))
+        .collect())
+}
+
+pub fn remote_plan(name: &str) -> Result<Plan> {
+    let exec = runner::Command;
+    let remote = rpc::find_remote(name)?;
+    rpc::plan_remote(&remote, &exec)
+}
+
+pub fn remote_apply(
+    name: &str,
+    resolutions: &BTreeMap<String, Resolution>,
+    layers: Option<&[ApplyLayer]>,
+) -> Result<ApplyReport> {
+    let exec = runner::Command;
+    let remote = rpc::find_remote(name)?;
+    rpc::apply_remote(&remote, resolutions, layers, &exec)
 }

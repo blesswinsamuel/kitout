@@ -23,6 +23,7 @@ pub mod provider_check;
 pub mod providers;
 pub mod repo;
 pub mod resolve;
+pub mod rpc;
 pub mod runner;
 pub mod secrets;
 pub mod skills;
@@ -44,7 +45,7 @@ pub use files::{Action, ApplyReport, Outcome, Plan, PlanItem, Resolution};
 pub use jobs::{
     JobEvent, JobKind, JobProgress, JobRequest, JobSnapshot, JobStatus, Jobs, OperationLock,
 };
-pub use machine::{DEFAULT_WEB_PORT, Machine, Web};
+pub use machine::{DEFAULT_WEB_PORT, Machine, RemoteMachine, Web};
 pub use macos::MacosItem;
 pub use maintenance::{Maintenance, MaintenanceInfo, MaintenanceOutcome};
 pub use nix::{ClosureChange, ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
@@ -52,6 +53,7 @@ pub use packages::{PackageBackend, PackageItem};
 pub use provider_check::{HarnessPreviewFile, ProviderTestResult};
 pub use repo::{ChangeKind, RepoChange, RepoCommit, RepoStatus};
 pub use resolve::Resolved;
+pub use rpc::{RemoteOverview, RemoteStatus};
 pub use runner::{Command, Executor};
 pub use secrets::{SecretRef, SecretScheme, SecretUse, SecretUseKind};
 

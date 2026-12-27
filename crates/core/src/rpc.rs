@@ -1,0 +1,619 @@
+//! Remote machine management over SSH using newline-delimited JSON-RPC
+//! (`ssh <target> kitout rpc --stdio`).
+//!
+//! No daemon, no open ports, and no extra SSH crate: kitout shells out to the
+//! system `ssh` binary via [`Executor`] so the user's `~/.ssh/config`, SSH
+//! agent, jump hosts, and hardware keys work unchanged.
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, Write};
+
+use anyhow::{Context as _, Result, anyhow, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::machine::{Machine, RemoteMachine};
+use crate::runner::Executor;
+use crate::{Action, ApplyLayer, ApplyReport, Engine, Overview, Plan, Resolution, VERSION};
+
+/// Single JSON-RPC request sent over stdin to `kitout rpc --stdio`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct RpcRequest {
+    pub id: u64,
+    pub method: String,
+    #[serde(default)]
+    pub params: Value,
+}
+
+/// Single JSON-RPC response written to stdout by `kitout rpc --stdio`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct RpcResponse {
+    pub id: u64,
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Overview payload returned by the remote `overview` RPC method.
+#[derive(Debug, Clone, Deserialize, Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteOverview {
+    pub version: String,
+    pub repo: String,
+    pub host: String,
+    pub profiles: Vec<String>,
+    #[ts(type = "number")]
+    pub file_count: usize,
+}
+
+/// Live summary of a configured remote machine.
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteStatus {
+    pub name: String,
+    pub target: String,
+    pub port: Option<u16>,
+    pub binary: Option<String>,
+    pub reachable: bool,
+    pub host: Option<String>,
+    pub version: Option<String>,
+    pub repo: Option<String>,
+    pub profiles: Vec<String>,
+    #[ts(type = "number")]
+    pub ok_count: usize,
+    #[ts(type = "number")]
+    pub pending_count: usize,
+    #[ts(type = "number")]
+    pub conflict_count: usize,
+    #[ts(type = "number")]
+    pub blocked_count: usize,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+struct ApplyParams {
+    #[serde(default)]
+    resolutions: BTreeMap<String, Resolution>,
+    #[serde(default)]
+    layers: Option<Vec<ApplyLayer>>,
+}
+
+/// Validates a remote entry so SSH options cannot be injected via `target`.
+pub fn validate_remote(remote: &RemoteMachine) -> Result<()> {
+    let name = remote.name.trim();
+    if name.is_empty() {
+        bail!("remote: name cannot be empty");
+    }
+    if name.contains(char::is_whitespace) {
+        bail!("remote: name {name:?} cannot contain whitespace");
+    }
+    let target = remote.target.trim();
+    if target.is_empty() {
+        bail!("remote: SSH target cannot be empty");
+    }
+    if target.starts_with('-') {
+        bail!("remote: SSH target {target:?} cannot start with '-'");
+    }
+    if target.contains(char::is_whitespace) {
+        bail!("remote: SSH target {target:?} cannot contain whitespace");
+    }
+    if let Some(port) = remote.port
+        && port == 0
+    {
+        bail!("remote: port must be between 1 and 65535");
+    }
+    if let Some(bin) = remote.binary.as_deref()
+        && bin.trim().is_empty()
+    {
+        bail!("remote: binary path cannot be empty");
+    }
+    Ok(())
+}
+
+/// Lists all remote machines saved in `machine.yaml`.
+pub fn list_remotes() -> Result<Vec<RemoteMachine>> {
+    Ok(Machine::load()?.remotes)
+}
+
+/// Finds a remote machine by name in `machine.yaml`.
+pub fn find_remote(name: &str) -> Result<RemoteMachine> {
+    let remotes = list_remotes()?;
+    remotes
+        .into_iter()
+        .find(|r| r.name == name)
+        .ok_or_else(|| anyhow!("remote: unknown machine {name:?}"))
+}
+
+/// Adds or replaces a remote machine in `machine.yaml` while preserving all
+/// other settings.
+pub fn add_remote(mut remote: RemoteMachine) -> Result<Vec<RemoteMachine>> {
+    remote.name = remote.name.trim().to_string();
+    remote.target = remote.target.trim().to_string();
+    remote.binary = remote
+        .binary
+        .map(|b| b.trim().to_string())
+        .filter(|b| !b.is_empty());
+    validate_remote(&remote)?;
+
+    let mut machine = Machine::load()?;
+    if let Some(existing) = machine.remotes.iter_mut().find(|r| r.name == remote.name) {
+        *existing = remote;
+    } else {
+        machine.remotes.push(remote);
+    }
+    machine.remotes.sort_by(|a, b| a.name.cmp(&b.name));
+    machine.save()?;
+    Ok(machine.remotes)
+}
+
+/// Removes a remote machine by name from `machine.yaml`.
+pub fn remove_remote(name: &str) -> Result<Vec<RemoteMachine>> {
+    let mut machine = Machine::load()?;
+    let before = machine.remotes.len();
+    machine.remotes.retain(|r| r.name != name);
+    if machine.remotes.len() == before {
+        bail!("remote: unknown machine {name:?}");
+    }
+    machine.save()?;
+    Ok(machine.remotes)
+}
+
+/// Single-quotes a string for a POSIX remote shell.
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Remote shell command that starts `kitout rpc --stdio`.
+pub fn remote_command(binary: Option<&str>) -> String {
+    match binary {
+        Some(bin) => format!("exec {} rpc --stdio", shell_quote(bin)),
+        None => "sh -c 'if command -v kitout >/dev/null 2>&1; then exec kitout rpc --stdio; elif [ -x \"$HOME/.local/bin/kitout\" ]; then exec \"$HOME/.local/bin/kitout\" rpc --stdio; else echo \"kitout binary not found on remote (put it on PATH or in ~/.local/bin/kitout)\" >&2; exit 127; fi'".to_string(),
+    }
+}
+
+/// Sends a single JSON-RPC call over SSH and parses its JSON response.
+pub fn call_remote(
+    remote: &RemoteMachine,
+    method: &str,
+    params: Value,
+    exec: &dyn Executor,
+) -> Result<Value> {
+    validate_remote(remote)?;
+    if !exec.available("ssh") {
+        bail!("remote: ssh is not installed or not on PATH");
+    }
+
+    let port_str = remote.port.map(|p| p.to_string());
+    let cmd = remote_command(remote.binary.as_deref());
+    let mut args = vec!["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"];
+    if let Some(port) = port_str.as_deref() {
+        args.push("-p");
+        args.push(port);
+    }
+    args.push("--");
+    args.push(&remote.target);
+    args.push(&cmd);
+
+    let req = RpcRequest {
+        id: 1,
+        method: method.to_string(),
+        params,
+    };
+    let mut line = serde_json::to_string(&req).context("rpc: encode request")?;
+    line.push('\n');
+
+    let stdout = exec
+        .output_input("ssh", &args, &line)
+        .with_context(|| format!("remote: ssh {} ({method})", remote.target))?;
+
+    let first_line = stdout
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .ok_or_else(|| anyhow!("remote: {} returned an empty response", remote.name))?;
+    let resp: RpcResponse = serde_json::from_str(first_line)
+        .with_context(|| format!("remote: parse response from {}", remote.name))?;
+    if !resp.ok {
+        bail!(
+            "remote {}: {}",
+            remote.name,
+            resp.error.unwrap_or_else(|| "unknown error".into())
+        );
+    }
+    Ok(resp.result.unwrap_or(Value::Null))
+}
+
+/// Queries a remote machine's overview and plan counts over SSH.
+pub fn probe_remote(remote: &RemoteMachine, exec: &dyn Executor) -> RemoteStatus {
+    let mut status = RemoteStatus {
+        name: remote.name.clone(),
+        target: remote.target.clone(),
+        port: remote.port,
+        binary: remote.binary.clone(),
+        reachable: false,
+        host: None,
+        version: None,
+        repo: None,
+        profiles: Vec::new(),
+        ok_count: 0,
+        pending_count: 0,
+        conflict_count: 0,
+        blocked_count: 0,
+        error: None,
+    };
+
+    let overview = match call_remote(remote, "overview", json!({}), exec).and_then(|v| {
+        serde_json::from_value::<RemoteOverview>(v).context("remote: decode overview")
+    }) {
+        Ok(o) => o,
+        Err(e) => {
+            status.error = Some(format!("{e:#}"));
+            return status;
+        }
+    };
+
+    status.reachable = true;
+    status.host = Some(overview.host);
+    status.version = Some(overview.version);
+    status.repo = Some(overview.repo);
+    status.profiles = overview.profiles;
+
+    match plan_remote(remote, exec) {
+        Ok(plan) => {
+            for action in plan.actions() {
+                match action {
+                    Action::Ok => status.ok_count += 1,
+                    Action::Create | Action::Update | Action::Remove => status.pending_count += 1,
+                    Action::Conflict => status.conflict_count += 1,
+                    Action::Blocked => status.blocked_count += 1,
+                }
+            }
+        }
+        Err(e) => {
+            status.error = Some(format!("{e:#}"));
+        }
+    }
+
+    status
+}
+
+/// Computes the remote machine's full plan over SSH.
+pub fn plan_remote(remote: &RemoteMachine, exec: &dyn Executor) -> Result<Plan> {
+    let value = call_remote(remote, "plan", json!({}), exec)?;
+    serde_json::from_value(value).context("remote: decode plan")
+}
+
+/// Applies the remote machine's plan over SSH with explicit resolutions and
+/// optional layer filtering.
+pub fn apply_remote(
+    remote: &RemoteMachine,
+    resolutions: &BTreeMap<String, Resolution>,
+    layers: Option<&[ApplyLayer]>,
+    exec: &dyn Executor,
+) -> Result<ApplyReport> {
+    let params = serde_json::to_value(ApplyParams {
+        resolutions: resolutions.clone(),
+        layers: layers.map(|l| l.to_vec()),
+    })
+    .context("remote: encode apply params")?;
+    let value = call_remote(remote, "apply", params, exec)?;
+    serde_json::from_value(value).context("remote: decode apply report")
+}
+
+/// Serves newline-delimited JSON-RPC requests from `reader` to `writer`.
+/// Used by `kitout rpc --stdio` and tested hermetically with in-memory buffers.
+pub fn serve_stdio<R: BufRead, W: Write>(
+    open_engine: impl Fn() -> Result<Engine>,
+    reader: R,
+    mut writer: W,
+) -> Result<()> {
+    for line in reader.lines() {
+        let line = line.context("rpc: read stdin")?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let resp = match serde_json::from_str::<RpcRequest>(&line) {
+            Ok(req) => {
+                let result = open_engine().and_then(|engine| dispatch(&engine, &req));
+                match result {
+                    Ok(value) => RpcResponse {
+                        id: req.id,
+                        ok: true,
+                        result: Some(value),
+                        error: None,
+                    },
+                    Err(e) => RpcResponse {
+                        id: req.id,
+                        ok: false,
+                        result: None,
+                        error: Some(format!("{e:#}")),
+                    },
+                }
+            }
+            Err(e) => RpcResponse {
+                id: 0,
+                ok: false,
+                result: None,
+                error: Some(format!("rpc: invalid request JSON: {e}")),
+            },
+        };
+        let encoded = serde_json::to_string(&resp).context("rpc: encode response")?;
+        writeln!(writer, "{encoded}").context("rpc: write stdout")?;
+        writer.flush().context("rpc: flush stdout")?;
+    }
+    Ok(())
+}
+
+fn dispatch(engine: &Engine, req: &RpcRequest) -> Result<Value> {
+    match req.method.as_str() {
+        "overview" => {
+            let Overview {
+                repo,
+                host,
+                profiles,
+                file_count,
+                ..
+            } = engine.overview()?;
+            serde_json::to_value(RemoteOverview {
+                version: VERSION.to_string(),
+                repo,
+                host,
+                profiles,
+                file_count,
+            })
+            .context("rpc: serialize overview")
+        }
+        "plan" => serde_json::to_value(engine.plan()?).context("rpc: serialize plan"),
+        "doctor" => serde_json::to_value(engine.doctor()?).context("rpc: serialize doctor"),
+        "repo_status" => {
+            serde_json::to_value(engine.repo_status()?).context("rpc: serialize repo_status")
+        }
+        "apply" => {
+            let params: ApplyParams =
+                serde_json::from_value(req.params.clone()).context("rpc: parse apply params")?;
+            let report = match params.layers.as_deref() {
+                Some(layers) => {
+                    engine.apply_layers_with(&params.resolutions, layers, &mut |_| {})?
+                }
+                None => engine.apply_with(&params.resolutions, &mut |_| {})?,
+            };
+            serde_json::to_value(report).context("rpc: serialize apply report")
+        }
+        other => bail!("rpc: unknown method {other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runner::fake::Fake;
+
+    fn sample_remote() -> RemoteMachine {
+        RemoteMachine {
+            name: "dev".into(),
+            target: "ubuntu@dev.example".into(),
+            port: Some(2222),
+            binary: None,
+        }
+    }
+
+    #[test]
+    fn validate_remote_rejects_option_injection_and_whitespace() {
+        assert!(validate_remote(&sample_remote()).is_ok());
+
+        for bad in [
+            RemoteMachine {
+                name: "".into(),
+                ..sample_remote()
+            },
+            RemoteMachine {
+                name: "bad name".into(),
+                ..sample_remote()
+            },
+            RemoteMachine {
+                target: "-oProxyCommand=evil".into(),
+                ..sample_remote()
+            },
+            RemoteMachine {
+                target: "a b".into(),
+                ..sample_remote()
+            },
+            RemoteMachine {
+                port: Some(0),
+                ..sample_remote()
+            },
+        ] {
+            assert!(validate_remote(&bad).is_err(), "should reject {bad:?}");
+        }
+    }
+
+    #[test]
+    fn remote_command_shell_quotes_custom_binary() {
+        assert!(remote_command(None).contains("~/.local/bin/kitout"));
+        assert_eq!(
+            remote_command(Some("/opt/my kitout/bin")),
+            "exec '/opt/my kitout/bin' rpc --stdio"
+        );
+        assert_eq!(
+            remote_command(Some("/tmp/it's/kitout")),
+            "exec '/tmp/it'\\''s/kitout' rpc --stdio"
+        );
+    }
+
+    #[test]
+    fn serve_stdio_handles_overview_and_unknown_methods() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let home = dir.path().join("home");
+        let state = dir.path().join("state");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            repo.join("kitout.yaml"),
+            "version: 1\nhosts:\n  box: { profiles: [base] }\nprofiles:\n  base: {}\n",
+        )
+        .unwrap();
+
+        let input = concat!(
+            r#"{"id":1,"method":"overview","params":{}}"#,
+            "\n",
+            r#"{"id":2,"method":"nope","params":{}}"#,
+            "\n",
+            "not json\n",
+        );
+        let mut output = Vec::new();
+        serve_stdio(
+            || {
+                let ctx = crate::Context {
+                    repo: repo.clone(),
+                    host: "box".into(),
+                    home: home.clone(),
+                    state_dir: state.clone(),
+                };
+                Engine::with_executor(ctx, std::sync::Arc::new(Fake::default()))
+            },
+            input.as_bytes(),
+            &mut output,
+        )
+        .unwrap();
+
+        let lines: Vec<RpcResponse> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].ok);
+        assert_eq!(lines[0].id, 1);
+        assert_eq!(lines[0].result.as_ref().unwrap()["host"], "box");
+        assert!(!lines[1].ok);
+        assert!(
+            lines[1]
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("unknown method")
+        );
+        assert!(!lines[2].ok);
+        assert_eq!(lines[2].id, 0);
+    }
+
+    #[test]
+    fn probe_remote_parses_overview_and_plan_counts() {
+        use std::collections::VecDeque;
+        use std::sync::Mutex;
+
+        struct MockSsh {
+            replies: Mutex<VecDeque<String>>,
+            inputs: Mutex<Vec<String>>,
+            args: Mutex<Vec<Vec<String>>>,
+        }
+
+        impl Executor for MockSsh {
+            fn available(&self, program: &str) -> bool {
+                program == "ssh"
+            }
+            fn output(&self, _program: &str, _args: &[&str]) -> Result<String> {
+                bail!("unexpected output call")
+            }
+            fn output_env(
+                &self,
+                _program: &str,
+                _args: &[&str],
+                _env: &[(&str, &str)],
+            ) -> Result<String> {
+                bail!("unexpected output_env call")
+            }
+            fn output_input(&self, program: &str, args: &[&str], input: &str) -> Result<String> {
+                assert_eq!(program, "ssh");
+                self.args
+                    .lock()
+                    .unwrap()
+                    .push(args.iter().map(|s| (*s).to_string()).collect());
+                self.inputs.lock().unwrap().push(input.to_string());
+                self.replies
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .ok_or_else(|| anyhow!("no mock reply"))
+            }
+            fn run(
+                &self,
+                _program: &str,
+                _args: &[&str],
+                _on_line: &mut dyn FnMut(crate::runner::Line<'_>),
+            ) -> Result<()> {
+                bail!("unexpected run call")
+            }
+        }
+
+        let mock = MockSsh {
+            replies: Mutex::new(VecDeque::from([
+                serde_json::to_string(&RpcResponse {
+                    id: 1,
+                    ok: true,
+                    result: Some(json!({
+                        "version": "0.1.0",
+                        "repo": "/home/u/dotfiles",
+                        "host": "dev-box",
+                        "profiles": ["base", "linux"],
+                        "fileCount": 1
+                    })),
+                    error: None,
+                })
+                .unwrap(),
+                serde_json::to_string(&RpcResponse {
+                    id: 1,
+                    ok: true,
+                    result: Some(json!({
+                        "items": [
+                            {
+                                "id": "/home/u/.zshrc",
+                                "target": "~/.zshrc",
+                                "source": "files/zshrc",
+                                "mode": "link",
+                                "profile": "base",
+                                "action": "create",
+                                "reason": null,
+                                "diff": null,
+                                "canAdopt": false
+                            }
+                        ],
+                        "packages": [],
+                        "macos": []
+                    })),
+                    error: None,
+                })
+                .unwrap(),
+            ])),
+            inputs: Mutex::new(Vec::new()),
+            args: Mutex::new(Vec::new()),
+        };
+
+        let status = probe_remote(&sample_remote(), &mock);
+        assert!(status.reachable, "{status:?}");
+        assert_eq!(status.host.as_deref(), Some("dev-box"));
+        assert_eq!(status.pending_count, 1);
+        assert_eq!(status.conflict_count, 0);
+        assert!(status.error.is_none());
+
+        let args = mock.args.lock().unwrap();
+        assert_eq!(args.len(), 2);
+        assert!(args[0].contains(&"-p".to_string()));
+        assert!(args[0].contains(&"2222".to_string()));
+        assert!(args[0].contains(&"--".to_string()));
+
+        let inputs = mock.inputs.lock().unwrap();
+        assert!(inputs[0].contains(r#""method":"overview""#));
+        assert!(inputs[1].contains(r#""method":"plan""#));
+    }
+
+    #[test]
+    fn probe_remote_reports_ssh_unavailable() {
+        let fake = Fake::default();
+        let status = probe_remote(&sample_remote(), &fake);
+        assert!(!status.reachable);
+        assert!(status.error.as_deref().unwrap().contains("ssh"));
+    }
+}

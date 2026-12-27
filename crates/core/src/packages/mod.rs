@@ -146,7 +146,7 @@ impl PackageBackend {
 }
 
 /// How an outdated item can be upgraded.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Upgrade {
     /// Run a backend command that upgrades the item in place.
@@ -166,7 +166,7 @@ pub struct PinBump {
     pub to: String,
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PackageItem {
     pub id: String,

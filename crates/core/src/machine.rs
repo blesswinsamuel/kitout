@@ -33,12 +33,30 @@ impl Default for Web {
     }
 }
 
+/// A remote machine managed over SSH via `kitout rpc --stdio`.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteMachine {
+    /// Unique friendly name (e.g. `dev-box`, `prod-web`).
+    pub name: String,
+    /// SSH target passed to `ssh` (e.g. `user@host` or `~/.ssh/config` alias).
+    pub target: String,
+    /// Optional SSH port (`-p`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// Optional path to the `kitout` binary on the remote machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Machine {
     pub repo: Option<PathBuf>,
     pub host: Option<String>,
     pub web: Web,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub remotes: Vec<RemoteMachine>,
 }
 
 impl Machine {
@@ -111,6 +129,12 @@ mod tests {
                 port: 7000,
                 password: Some("pbkdf2-sha256$1000$00$0f".into()),
             },
+            remotes: vec![RemoteMachine {
+                name: "dev".into(),
+                target: "dev.example".into(),
+                port: Some(2222),
+                binary: None,
+            }],
         };
         machine.save_to(&path).unwrap();
         assert_eq!(Machine::load_from(&path).unwrap(), machine);

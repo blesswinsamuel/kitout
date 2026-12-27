@@ -44,4 +44,7 @@ fn export_bindings() {
     crate::ApplyLayer::export_all(&cfg).unwrap();
     crate::HostSummary::export_all(&cfg).unwrap();
     crate::Overview::export_all(&cfg).unwrap();
+    crate::machine::RemoteMachine::export_all(&cfg).unwrap();
+    crate::rpc::RemoteOverview::export_all(&cfg).unwrap();
+    crate::rpc::RemoteStatus::export_all(&cfg).unwrap();
 }
