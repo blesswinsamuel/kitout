@@ -55,25 +55,27 @@ export function SearchableCombobox({
         if (!next) setQuery("");
       }}
     >
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          role="combobox"
-          aria-expanded={open}
-          aria-label={ariaLabel}
-          title={title}
-          className={cn(
-            "justify-between font-normal",
-            value ? "font-mono" : "text-muted-foreground",
-            className,
-          )}
-        >
-          <span className="truncate">{value || placeholder || "Select…"}</span>
-          <ChevronsUpDown className="opacity-50" />
-        </Button>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            role="combobox"
+            aria-expanded={open}
+            aria-label={ariaLabel}
+            title={title}
+            className={cn(
+              "justify-between font-normal",
+              value ? "font-mono" : "text-muted-foreground",
+              className,
+            )}
+          />
+        }
+      >
+        <span className="truncate">{value || placeholder || "Select…"}</span>
+        <ChevronsUpDown className="opacity-50" />
       </PopoverTrigger>
-      <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-64 p-0" align="start">
+      <PopoverContent className="w-(--anchor-width) min-w-64 p-0" align="start">
         <Command shouldFilter={true}>
           <CommandInput
             placeholder={searchPlaceholder}

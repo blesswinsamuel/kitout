@@ -21,7 +21,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>
-        <TooltipProvider delayDuration={300}>
+        <TooltipProvider delay={300}>
           <App />
           <Toaster position="bottom-right" richColors closeButton />
         </TooltipProvider>

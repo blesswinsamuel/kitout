@@ -34,23 +34,27 @@ export function OptionSelect({
 }) {
   const hasEmpty = options.some((o) => o.value === "");
   const encodedValue =
-    value === "" && hasEmpty ? EMPTY_SENTINEL : value || undefined;
+    value === "" && hasEmpty ? EMPTY_SENTINEL : value || null;
+  const items = options.map((opt) => ({
+    value: opt.value === "" ? EMPTY_SENTINEL : opt.value,
+    label: opt.label,
+  }));
 
   return (
     <Select
+      items={items}
       value={encodedValue}
-      onValueChange={(next) => onChange(next === EMPTY_SENTINEL ? "" : next)}
+      onValueChange={(next) =>
+        onChange(next == null || next === EMPTY_SENTINEL ? "" : next)
+      }
       disabled={disabled}
     >
       <SelectTrigger aria-label={ariaLabel} size={size} className={className}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
-        {options.map((opt) => (
-          <SelectItem
-            key={opt.value || EMPTY_SENTINEL}
-            value={opt.value === "" ? EMPTY_SENTINEL : opt.value}
-          >
+        {items.map((opt) => (
+          <SelectItem key={opt.value} value={opt.value}>
             {opt.label}
           </SelectItem>
         ))}

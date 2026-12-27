@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useTheme } from "next-themes";
 import {
-  Check,
   ExternalLink,
   FolderOpen,
   GitBranch,
@@ -26,6 +25,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -349,52 +349,54 @@ export function SettingsView({
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="overflow-hidden pb-0">
             <CardHeader>
               <CardTitle>Host</CardTitle>
               <CardDescription>Which machine in the repo this is.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-1">
-              {hosts.length === 0 ? (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  {loadingHosts && <Loader2 className="size-4 animate-spin" />}
-                  <span>
-                    {loadingHosts
-                      ? "Looking for hosts…"
-                      : missing
-                        ? "Clone the repo to list its hosts."
-                        : "Choose a repo first."}
-                  </span>
-                </div>
-              ) : (
-                hosts.map((h) => (
-                  <button
-                    key={h.name}
-                    type="button"
-                    onClick={() => setHost(h.name)}
-                    className={cn(
-                      "flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                      host === h.name
-                        ? "border-primary bg-primary/5"
-                        : "border-transparent hover:bg-accent",
-                    )}
-                  >
-                    <span className="flex items-center gap-2 font-mono font-medium">
-                      <Check
-                        className={cn(
-                          "size-4 text-primary",
-                          host === h.name ? "opacity-100" : "opacity-0",
-                        )}
-                      />
-                      {h.name}
-                    </span>
-                    <span className="truncate font-mono text-xs text-muted-foreground">
-                      {h.profiles.join(" → ")}
-                    </span>
-                  </button>
-                ))
-              )}
-            </CardContent>
+            {hosts.length === 0 ? (
+              <div className="flex items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground">
+                {loadingHosts && <Loader2 className="size-3.5 animate-spin" />}
+                <span>
+                  {loadingHosts
+                    ? "Looking for hosts…"
+                    : missing
+                      ? "Clone the repo to list its hosts."
+                      : "Choose a repo first."}
+                </span>
+              </div>
+            ) : (
+              <RadioGroup
+                value={host}
+                onValueChange={(next) => setHost(next)}
+                className="gap-0 divide-y border-t"
+              >
+                {hosts.map((h) => {
+                  const id = `host-${h.name}`;
+                  const selected = host === h.name;
+                  return (
+                    <label
+                      key={h.name}
+                      htmlFor={id}
+                      className={cn(
+                        "flex cursor-pointer items-start gap-3 px-4 py-2.5 transition-colors",
+                        selected ? "bg-accent/60" : "hover:bg-muted/50",
+                      )}
+                    >
+                      <RadioGroupItem id={id} value={h.name} className="mt-0.5 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-mono text-xs font-medium text-foreground">
+                          {h.name}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] break-words text-muted-foreground">
+                          {h.profiles.join(" → ")}
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </RadioGroup>
+            )}
           </Card>
 
           {inTauri && !firstRun && <WebCard />}
