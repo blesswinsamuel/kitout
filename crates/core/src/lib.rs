@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use backups::{BackupDiff, BackupEntry, BackupSnapshot};
 pub use config::Config;
@@ -54,6 +54,25 @@ pub use runner::{Command, Executor};
 pub use secrets::{SecretRef, SecretScheme, SecretUse, SecretUseKind};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// A layer that `apply` can include or skip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ApplyLayer {
+    Files,
+    Packages,
+    Macos,
+}
+
+impl ApplyLayer {
+    pub fn label(self) -> &'static str {
+        match self {
+            ApplyLayer::Files => "files",
+            ApplyLayer::Packages => "packages",
+            ApplyLayer::Macos => "macOS",
+        }
+    }
+}
 
 /// Everything a run needs to know about this machine.
 #[derive(Debug, Clone)]
@@ -179,52 +198,74 @@ impl Engine {
         resolutions: &BTreeMap<String, Resolution>,
         on_event: &mut dyn FnMut(ApplyEvent),
     ) -> Result<ApplyReport> {
+        self.apply_layers_with(resolutions, &[], on_event)
+    }
+
+    /// Applies only the selected `layers` (or all layers when `layers` is
+    /// empty), keeping the canonical order: files, packages, macOS.
+    pub fn apply_layers_with(
+        &self,
+        resolutions: &BTreeMap<String, Resolution>,
+        layers: &[ApplyLayer],
+        on_event: &mut dyn FnMut(ApplyEvent),
+    ) -> Result<ApplyReport> {
+        let include = |layer: ApplyLayer| layers.is_empty() || layers.contains(&layer);
         let resolved = self.resolve()?;
-        // Adopting copies a file on disk into the repo. Note which sources
-        // were clean first, so only kitout's own change is committed.
-        let mut adoptable: Vec<(String, PathBuf, bool)> = Vec::new();
-        if resolutions.values().any(|r| *r == Resolution::Adopt) {
-            let files = files::plan(&resolved, &self.files_ctx())?;
-            for item in &files.items {
-                if item.action == Action::Conflict
-                    && resolutions.get(&item.id) == Some(&Resolution::Adopt)
-                    && item.can_adopt
-                    && let Some(source) = &item.source
-                {
-                    let relative = PathBuf::from(source);
-                    let clean = repo::is_clean(&self.ctx.repo, self.exec.as_ref(), &relative);
-                    adoptable.push((item.id.clone(), relative, clean));
+        let mut report = ApplyReport::default();
+
+        if include(ApplyLayer::Files) {
+            // Adopting copies a file on disk into the repo. Note which sources
+            // were clean first, so only kitout's own change is committed.
+            let mut adoptable: Vec<(String, PathBuf, bool)> = Vec::new();
+            if resolutions.values().any(|r| *r == Resolution::Adopt) {
+                let files = files::plan(&resolved, &self.files_ctx())?;
+                for item in &files.items {
+                    if item.action == Action::Conflict
+                        && resolutions.get(&item.id) == Some(&Resolution::Adopt)
+                        && item.can_adopt
+                        && let Some(source) = &item.source
+                    {
+                        let relative = PathBuf::from(source);
+                        let clean = repo::is_clean(&self.ctx.repo, self.exec.as_ref(), &relative);
+                        adoptable.push((item.id.clone(), relative, clean));
+                    }
                 }
             }
+            report = files::apply(&resolved, &self.files_ctx(), resolutions, on_event)?;
+            let adopted: Vec<&Path> = report
+                .results
+                .iter()
+                .filter(|r| {
+                    r.outcome == Outcome::Applied
+                        && resolutions.get(&r.id) == Some(&Resolution::Adopt)
+                })
+                .filter_map(|r| {
+                    adoptable
+                        .iter()
+                        .find(|(id, _, clean)| *id == r.id && *clean)
+                        .map(|(_, path, _)| path.as_path())
+                })
+                .collect();
+            if !adopted.is_empty() {
+                let message = match adopted.len() {
+                    1 => "chore(kitout): adopt 1 file".to_string(),
+                    n => format!("chore(kitout): adopt {n} files"),
+                };
+                repo::commit_paths(&self.ctx.repo, self.exec.as_ref(), &adopted, &message)?;
+            }
         }
-        let mut report = files::apply(&resolved, &self.files_ctx(), resolutions, on_event)?;
-        let adopted: Vec<&Path> = report
-            .results
-            .iter()
-            .filter(|r| {
-                r.outcome == Outcome::Applied && resolutions.get(&r.id) == Some(&Resolution::Adopt)
-            })
-            .filter_map(|r| {
-                adoptable
-                    .iter()
-                    .find(|(id, _, clean)| *id == r.id && *clean)
-                    .map(|(_, path, _)| path.as_path())
-            })
-            .collect();
-        if !adopted.is_empty() {
-            let message = match adopted.len() {
-                1 => "chore(kitout): adopt 1 file".to_string(),
-                n => format!("chore(kitout): adopt {n} files"),
-            };
-            repo::commit_paths(&self.ctx.repo, self.exec.as_ref(), &adopted, &message)?;
-        }
+
         let ctx = self.system_ctx();
-        report
-            .results
-            .extend(packages::apply(&resolved.packages, &ctx, None, on_event)?);
-        report
-            .results
-            .extend(macos::apply(&resolved.macos, &ctx, on_event)?);
+        if include(ApplyLayer::Packages) {
+            report
+                .results
+                .extend(packages::apply(&resolved.packages, &ctx, None, on_event)?);
+        }
+        if include(ApplyLayer::Macos) {
+            report
+                .results
+                .extend(macos::apply(&resolved.macos, &ctx, on_event)?);
+        }
         Ok(report)
     }
 
@@ -856,5 +897,30 @@ mod tests {
             "{:?}",
             git.calls()
         );
+    }
+
+    #[test]
+    fn apply_layers_skips_unselected_layers() {
+        let (_dir, engine, _git) = engine_with_git(true);
+        std::fs::write(engine.ctx.repo.join("zshrc"), "echo hi\n").unwrap();
+        std::fs::write(
+            engine.ctx.repo.join("kitout.yaml"),
+            "version: 1\nhosts:\n  mac:\n    profiles: [base]\nprofiles:\n  base:\n    files:\n      ~/.zshrc: zshrc\n",
+        )
+        .unwrap();
+        let engine = Engine::open(engine.ctx.clone()).unwrap();
+        // Applying only Packages must leave ~/.zshrc uncreated.
+        let report = engine
+            .apply_layers_with(&BTreeMap::new(), &[ApplyLayer::Packages], &mut |_| {})
+            .unwrap();
+        assert!(report.results.is_empty());
+        assert!(!engine.ctx.home.join(".zshrc").exists());
+
+        // Applying Files creates it.
+        let report = engine
+            .apply_layers_with(&BTreeMap::new(), &[ApplyLayer::Files], &mut |_| {})
+            .unwrap();
+        assert_eq!(report.results.len(), 1);
+        assert!(engine.ctx.home.join(".zshrc").exists());
     }
 }

@@ -15,8 +15,8 @@ use kitout_core::packages::{PackageBackend, PackageKind, Upgrade};
 use kitout_core::secrets::{SecretRef, SecretScheme, SecretUseKind};
 use kitout_core::skills::{SkillCheckState, SkillUpdateState};
 use kitout_core::{
-    Action, ApplyEvent, ApplyReport, Config, Context, Engine, Machine, OperationLock, Outcome,
-    Plan, PlanItem, Resolution, paths, repo,
+    Action, ApplyEvent, ApplyLayer, ApplyReport, Config, Context, Engine, Machine, OperationLock,
+    Outcome, Plan, PlanItem, Resolution, paths, repo,
 };
 
 #[derive(Parser)]
@@ -58,6 +58,14 @@ enum Command {
         /// Apply only packages, from this backend (brew, mas or mise)
         #[arg(long, value_enum, value_name = "BACKEND")]
         package: Option<PackageArg>,
+        /// Apply only the specified layer(s): files, packages or macos
+        #[arg(
+            long = "layer",
+            value_enum,
+            value_name = "LAYER",
+            conflicts_with = "package"
+        )]
+        layers: Vec<LayerArg>,
     },
     /// Show only what differs from the repo
     Status,
@@ -670,11 +678,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             overwrite,
             yes,
             package,
+            layers,
         } => {
             let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            let layers: Vec<ApplyLayer> = layers.into_iter().map(Into::into).collect();
             match package {
                 Some(backend) => apply_packages(&engine, backend.into(), yes, cli.json),
-                None => apply_all(&engine, overwrite, yes, cli.json),
+                None => apply_all(&engine, overwrite, yes, cli.json, &layers),
             }
         }
         Command::Nix { action } => {
@@ -1199,9 +1209,33 @@ fn print_agents(info: &kitout_core::agents::AgentsInfo) {
     }
 }
 
-/// Everything the repo describes: files, packages and macOS settings.
-fn apply_all(engine: &Engine, overwrite: bool, yes: bool, json: bool) -> Result<ExitCode> {
-    let plan = engine.plan()?;
+/// Everything the repo describes (or just the selected `layers`).
+fn apply_all(
+    engine: &Engine,
+    overwrite: bool,
+    yes: bool,
+    json: bool,
+    layers: &[ApplyLayer],
+) -> Result<ExitCode> {
+    let include = |layer: ApplyLayer| layers.is_empty() || layers.contains(&layer);
+    let full = engine.plan()?;
+    let plan = Plan {
+        items: if include(ApplyLayer::Files) {
+            full.items
+        } else {
+            Vec::new()
+        },
+        packages: if include(ApplyLayer::Packages) {
+            full.packages
+        } else {
+            Vec::new()
+        },
+        macos: if include(ApplyLayer::Macos) {
+            full.macos
+        } else {
+            Vec::new()
+        },
+    };
     if !plan.has_changes() {
         println!("Nothing to do.");
         return Ok(ExitCode::SUCCESS);
@@ -1243,7 +1277,7 @@ fn apply_all(engine: &Engine, overwrite: bool, yes: bool, json: bool) -> Result<
         }
     }
     let _lock = OperationLock::acquire(&engine.ctx.state_dir)?;
-    finish(&engine.apply(&res)?, json)
+    finish(&engine.apply_layers_with(&res, layers, &mut |_| {})?, json)
 }
 
 /// One backend's packages; files and macOS settings are left alone.
@@ -1295,6 +1329,23 @@ fn finish(report: &ApplyReport, json: bool) -> Result<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum LayerArg {
+    Files,
+    Packages,
+    Macos,
+}
+
+impl From<LayerArg> for ApplyLayer {
+    fn from(arg: LayerArg) -> ApplyLayer {
+        match arg {
+            LayerArg::Files => ApplyLayer::Files,
+            LayerArg::Packages => ApplyLayer::Packages,
+            LayerArg::Macos => ApplyLayer::Macos,
+        }
+    }
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]

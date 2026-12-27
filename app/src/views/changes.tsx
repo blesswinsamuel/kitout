@@ -5,10 +5,12 @@ import { ApplyErrorBanner } from "@/components/apply-log";
 import { DiffView } from "@/components/diff-view";
 import { EmptyState, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   errorMessage,
   type Action,
+  type ApplyLayer,
   type Mode,
   type Plan,
   type Resolution,
@@ -99,6 +101,18 @@ function changesOf(plan: Plan | undefined): Change[] {
   ];
 }
 
+const sectionToLayer: Record<Change["section"], ApplyLayer> = {
+  file: "files",
+  package: "packages",
+  macOS: "macos",
+};
+
+const allLayers: { id: ApplyLayer; label: string }[] = [
+  { id: "files", label: "Files" },
+  { id: "packages", label: "Packages" },
+  { id: "macos", label: "macOS" },
+];
+
 export function ChangesView({
   plan,
   loading,
@@ -110,6 +124,11 @@ export function ChangesView({
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [resolutions, setResolutions] = useState<Record<string, Resolution>>({});
+  const [enabledLayers, setEnabledLayers] = useState<Record<ApplyLayer, boolean>>({
+    files: true,
+    packages: true,
+    macos: true,
+  });
   const [error, setError] = useState<string | null>(null);
   const { current: currentJob, running: jobRunning } = useJobs();
   const applying = currentJob?.status === "running" && currentJob.kind === "apply";
@@ -122,31 +141,52 @@ export function ChangesView({
     [plan],
   );
 
+  const presentLayers = useMemo(
+    () => allLayers.filter((l) => pending.some((i) => sectionToLayer[i.section] === l.id)),
+    [pending],
+  );
+
+  const scopedPending = useMemo(
+    () => pending.filter((i) => enabledLayers[sectionToLayer[i.section]]),
+    [pending, enabledLayers],
+  );
+
   const current = useMemo<Change | undefined>(
-    () => pending.find((i) => i.id === selected) ?? pending[0],
-    [pending, selected],
+    () => scopedPending.find((i) => i.id === selected) ?? scopedPending[0],
+    [scopedPending, selected],
   );
 
   const resolutionOf = (i: Change): Resolution => resolutions[i.id] ?? "skip";
 
   const applyCount = useMemo(
     () =>
-      pending.filter((i) =>
+      scopedPending.filter((i) =>
         i.action === "conflict" ? (resolutions[i.id] ?? "skip") !== "skip" : i.action !== "blocked",
       ).length,
-    [pending, resolutions],
+    [scopedPending, resolutions],
   );
 
+  const selectedLayerIds = useMemo(
+    () => presentLayers.filter((l) => enabledLayers[l.id]).map((l) => l.id),
+    [presentLayers, enabledLayers],
+  );
+
+  const isScoped = selectedLayerIds.length > 0 && selectedLayerIds.length < presentLayers.length;
+
   useEffect(() => {
-    if (selected && !pending.some((i) => i.id === selected)) {
+    if (selected && !scopedPending.some((i) => i.id === selected)) {
       setSelected(null);
     }
-  }, [pending, selected]);
+  }, [scopedPending, selected]);
 
   const apply = async () => {
     setError(null);
     try {
-      const done = await jobs.start({ type: "apply", resolutions });
+      const done = await jobs.start({
+        type: "apply",
+        resolutions,
+        layers: isScoped ? selectedLayerIds : [],
+      });
       if (done.status === "succeeded") {
         setResolutions({});
         setSelected(null);
@@ -187,46 +227,81 @@ export function ChangesView({
         <div className="flex min-h-0 flex-1">
           <div
             className={cn(
-              "w-80 shrink-0 overflow-y-auto border-r py-2 max-md:w-full max-md:border-r-0",
+              "w-80 shrink-0 overflow-y-auto border-r max-md:w-full max-md:border-r-0",
               selected && "max-md:hidden",
             )}
           >
-            {order.map((action) => {
-              const items = pending.filter((i) => i.action === action);
-              if (items.length === 0) return null;
-              return (
-                <div key={action}>
-                  <div className="sticky top-0 z-10 bg-background/95 px-4 pt-2 pb-1 text-xs font-medium text-muted-foreground backdrop-blur">
-                    {groupLabel[action]} · {items.length}
-                  </div>
-                  <div className="space-y-0.5 px-2">
-                    {items.map((i) => (
-                      <button
-                        key={i.id}
-                        type="button"
-                        onClick={() => setSelected(i.id)}
-                        className={cn(
-                          "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                          current?.id === i.id
-                            ? "bg-accent text-accent-foreground"
-                            : "hover:bg-accent/60",
-                        )}
-                      >
-                        <ActionIcon action={i.action} />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate font-mono text-xs">{i.title}</div>
-                          <div className="truncate text-xs text-muted-foreground capitalize">
-                            {i.action === "conflict"
-                              ? resolutionOf(i)
-                              : `${i.section} · ${i.kind}`}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
+            {presentLayers.length > 1 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b bg-muted/30 px-3 py-2 text-xs">
+                {presentLayers.map((layer) => {
+                  const id = `apply-layer-${layer.id}`;
+                  const checked = enabledLayers[layer.id];
+                  const count = pending.filter((i) => sectionToLayer[i.section] === layer.id).length;
+                  return (
+                    <label
+                      key={layer.id}
+                      htmlFor={id}
+                      className="flex cursor-pointer items-center gap-1.5 select-none"
+                    >
+                      <Checkbox
+                        id={id}
+                        checked={checked}
+                        onCheckedChange={(on) =>
+                          setEnabledLayers((prev) => ({ ...prev, [layer.id]: on === true }))
+                        }
+                      />
+                      <span className={cn(!checked && "text-muted-foreground")}>
+                        {layer.label} ({count})
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            <div className="py-2">
+              {scopedPending.length === 0 ? (
+                <div className="px-4 py-6 text-center text-xs text-muted-foreground">
+                  Select a layer above to review and apply its changes.
                 </div>
-              );
-            })}
+              ) : (
+                order.map((action) => {
+                  const items = scopedPending.filter((i) => i.action === action);
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={action}>
+                      <div className="sticky top-0 z-10 bg-background/95 px-4 pt-2 pb-1 text-xs font-medium text-muted-foreground backdrop-blur">
+                        {groupLabel[action]} · {items.length}
+                      </div>
+                      <div className="space-y-0.5 px-2">
+                        {items.map((i) => (
+                          <button
+                            key={i.id}
+                            type="button"
+                            onClick={() => setSelected(i.id)}
+                            className={cn(
+                              "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                              current?.id === i.id
+                                ? "bg-accent text-accent-foreground"
+                                : "hover:bg-accent/60",
+                            )}
+                          >
+                            <ActionIcon action={i.action} />
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate font-mono text-xs">{i.title}</div>
+                              <div className="truncate text-xs text-muted-foreground capitalize">
+                                {i.action === "conflict"
+                                  ? resolutionOf(i)
+                                  : `${i.section} · ${i.kind}`}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
 
           <div className={cn("min-w-0 flex-1 overflow-y-auto", !selected && "max-md:hidden")}>

@@ -119,9 +119,11 @@ export interface JobSnapshot {
   finishedAt: number | null;
 }
 
+export type ApplyLayer = "files" | "packages" | "macos";
+
 /** The operation to start; serialized as `{"type": ...}`. */
 export type JobRequest =
-  | { type: "apply"; resolutions: Record<string, Resolution> }
+  | { type: "apply"; resolutions: Record<string, Resolution>; layers?: ApplyLayer[] }
   | { type: "applyPackages"; backend: PackageBackend }
   | { type: "nix"; action: NixAction }
   | { type: "nixPlanSwitch" }

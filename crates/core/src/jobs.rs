@@ -27,12 +27,12 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::Engine;
 use crate::events::ApplyEvent;
 use crate::files::Resolution;
 use crate::maintenance::Maintenance;
 use crate::nix::NixAction;
 use crate::packages::{PackageBackend, PackageKind};
+use crate::{ApplyLayer, Engine};
 
 /// How many finished jobs stay in the registry and on disk.
 const KEEP_JOBS: usize = 20;
@@ -91,6 +91,8 @@ pub struct JobEvent {
 pub enum JobRequest {
     Apply {
         resolutions: BTreeMap<String, Resolution>,
+        #[serde(default)]
+        layers: Vec<ApplyLayer>,
     },
     ApplyPackages {
         backend: PackageBackend,
@@ -127,7 +129,14 @@ impl JobRequest {
     /// The job's title, shown while it runs and in its result banner.
     pub fn label(&self) -> String {
         match self {
-            JobRequest::Apply { .. } => "Apply changes".into(),
+            JobRequest::Apply { layers, .. } => {
+                if layers.is_empty() || layers.len() >= 3 {
+                    "Apply changes".into()
+                } else {
+                    let names: Vec<&str> = layers.iter().map(|l| l.label()).collect();
+                    format!("Apply {}", names.join(", "))
+                }
+            }
             JobRequest::ApplyPackages { backend } => format!("Reconcile {}", backend.label()),
             JobRequest::Nix { action } => action.label().to_string(),
             JobRequest::NixPlanSwitch => "Preview switch".into(),
@@ -512,9 +521,10 @@ impl Engine {
     /// its result as JSON for the job record.
     fn perform(&self, request: JobRequest, on_event: &mut dyn FnMut(ApplyEvent)) -> Result<Value> {
         Ok(match request {
-            JobRequest::Apply { resolutions } => {
-                serde_json::to_value(self.apply_with(&resolutions, on_event)?)?
-            }
+            JobRequest::Apply {
+                resolutions,
+                layers,
+            } => serde_json::to_value(self.apply_layers_with(&resolutions, &layers, on_event)?)?,
             JobRequest::ApplyPackages { backend } => {
                 serde_json::to_value(self.apply_packages_with(Some(backend), on_event)?)?
             }
@@ -951,6 +961,7 @@ mod tests {
                 ctx.clone(),
                 JobRequest::Apply {
                     resolutions: BTreeMap::new(),
+                    layers: Vec::new(),
                 },
                 move |ctx| Engine::with_executor(ctx, second_fake),
             )
