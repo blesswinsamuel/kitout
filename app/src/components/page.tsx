@@ -24,12 +24,12 @@ export function PageHeader({
   return (
     <header
       data-tauri-drag-region
-      className="flex min-h-14 shrink-0 select-none flex-wrap items-center justify-between gap-3 border-b bg-background px-4 py-2 sm:px-6"
+      className="flex min-h-12 shrink-0 select-none flex-wrap items-center justify-between gap-3 border-b bg-background px-4 py-2"
     >
       <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-2">
         <SidebarTrigger className="-ml-1 md:hidden" />
         <Separator orientation="vertical" className="mr-1 h-4 md:hidden" />
-        <h1 data-tauri-drag-region className="truncate text-base font-semibold tracking-tight">
+        <h1 data-tauri-drag-region className="truncate text-sm font-semibold tracking-tight">
           {title}
         </h1>
         {subtitle && (
@@ -63,7 +63,7 @@ export function StatusStrip({
   return (
     <div
       className={cn(
-        "grid grid-cols-2 divide-x divide-y overflow-hidden rounded-xl border bg-card shadow-sm sm:grid-cols-4 sm:divide-y-0",
+        "grid grid-cols-2 divide-x divide-y overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10 sm:grid-cols-4 sm:divide-y-0",
         className,
       )}
     >
@@ -75,7 +75,7 @@ export function StatusStrip({
             </div>
             <div
               className={cn(
-                "mt-1 truncate text-2xl font-semibold tracking-tight tabular-nums",
+                "mt-0.5 truncate text-xl font-semibold tracking-tight tabular-nums",
                 item.tone,
               )}
             >
@@ -92,14 +92,14 @@ export function StatusStrip({
               key={item.label}
               type="button"
               onClick={item.onClick}
-              className="flex min-w-0 flex-col p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              className="flex min-w-0 flex-col p-3.5 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
               {inner}
             </button>
           );
         }
         return (
-          <div key={item.label} className="flex min-w-0 flex-col p-4">
+          <div key={item.label} className="flex min-w-0 flex-col p-3.5">
             {inner}
           </div>
         );

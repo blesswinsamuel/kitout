@@ -21,8 +21,8 @@ export function SkillsTab() {
   const scannedSource = a.info?.source ?? DEFAULT_SOURCE;
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6">
-      <div className="mx-auto max-w-4xl space-y-6">
+    <div className="h-full overflow-y-auto p-4">
+      <div className="mx-auto max-w-4xl space-y-4">
         <Card>
           <CardHeader>
             <CardTitle>Skills source</CardTitle>
@@ -72,7 +72,7 @@ export function SkillsTab() {
           </CardHeader>
 
           {a.allSkills.length === 0 ? (
-            <div className="space-y-1 border-t p-6 text-sm text-muted-foreground">
+            <div className="space-y-1 border-t p-4 text-xs text-muted-foreground">
               <div>
                 No skills found in <span className="font-mono">{scannedSource}</span>.
               </div>
@@ -89,7 +89,7 @@ export function SkillsTab() {
                 return (
                   <div
                     key={skill.name}
-                    className="flex items-start gap-3 px-6 py-3 text-sm transition-colors hover:bg-muted/40"
+                    className="flex items-start gap-3 px-4 py-2.5 text-xs transition-colors hover:bg-muted/40"
                   >
                     <Checkbox
                       id={inputId}
@@ -145,7 +145,7 @@ export function SkillsTab() {
           </CardHeader>
 
           {a.pinnedSkills.length === 0 ? (
-            <div className="border-t p-6 text-sm text-muted-foreground">
+            <div className="border-t p-4 text-xs text-muted-foreground">
               No upstream skills pinned in <span className="font-mono">kitout.lock</span>. Local
               skills are managed directly in the repo.
             </div>
@@ -158,7 +158,7 @@ export function SkillsTab() {
                   return (
                     <div
                       key={skill.name}
-                      className="flex flex-wrap items-center gap-x-3 gap-y-2 px-6 py-3 text-sm"
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-xs"
                     >
                       <span className="w-52 min-w-0 shrink-0">
                         <span className="block truncate font-mono font-medium">{skill.name}</span>
@@ -220,7 +220,7 @@ export function SkillsTab() {
                   );
                 })}
               </div>
-              <div className="border-t px-6 py-3 text-xs text-muted-foreground">
+              <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
                 Checking asks git for each branch head. Updating copies the skill from upstream into
                 this host&apos;s skills source and moves its pin; review and commit the git diff.
                 Skills with uncommitted changes are not replaced.

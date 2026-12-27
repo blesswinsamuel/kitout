@@ -147,7 +147,7 @@ export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void })
           <div className="p-4 text-xs text-muted-foreground">This host has no profiles.</div>
         ) : info ? (
           <>
-            <div className="shrink-0 overflow-x-auto border-b px-4 py-3 sm:px-6">
+            <div className="shrink-0 overflow-x-auto border-b px-4 py-2">
               <Tabs
                 value={tab}
                 onValueChange={(id) => {

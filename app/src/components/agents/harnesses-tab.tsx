@@ -296,7 +296,7 @@ export function HarnessesTab() {
             Select a harness to configure it.
           </div>
         ) : (
-          <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-5">
+          <div className="mx-auto max-w-3xl space-y-5 p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">

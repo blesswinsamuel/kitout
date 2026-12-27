@@ -86,7 +86,7 @@ export function RepoView({
         </EmptyState>
       ) : status ? (
         <div className="flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+          <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
             <StatusStrip
               items={[
                 {
@@ -125,7 +125,7 @@ export function RepoView({
                 </CardDescription>
               </CardHeader>
               {status.changes.length === 0 ? (
-                <div className="border-t px-6 py-8 text-center text-sm text-muted-foreground">
+                <div className="border-t px-4 py-6 text-center text-xs text-muted-foreground">
                   Clean — no uncommitted changes.
                 </div>
               ) : (
@@ -133,15 +133,15 @@ export function RepoView({
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="pl-6">Path</TableHead>
+                        <TableHead className="pl-4">Path</TableHead>
                         <TableHead>Change</TableHead>
-                        <TableHead className="pr-6 max-sm:hidden">State</TableHead>
+                        <TableHead className="pr-4 max-sm:hidden">State</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {status.changes.map((change) => (
                         <TableRow key={change.path}>
-                          <TableCell className="pl-6 font-mono text-xs break-all">
+                          <TableCell className="pl-4 font-mono text-xs break-all">
                             {change.path}
                             <div className="mt-0.5 font-sans text-muted-foreground sm:hidden">
                               {stageLabel(change)}
@@ -152,7 +152,7 @@ export function RepoView({
                               {kindLabels[change.kind]}
                             </ToneBadge>
                           </TableCell>
-                          <TableCell className="pr-6 text-muted-foreground max-sm:hidden">
+                          <TableCell className="pr-4 text-muted-foreground max-sm:hidden">
                             {stageLabel(change)}
                           </TableCell>
                         </TableRow>

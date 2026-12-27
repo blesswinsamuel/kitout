@@ -243,7 +243,7 @@ export function NixView() {
         </EmptyState>
       ) : status ? (
         <div className="flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+          <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
             <StatusStrip
               items={[
                 { label: "Version", value: status.version ?? "—" },
@@ -304,19 +304,19 @@ export function NixView() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="pl-6">Generation</TableHead>
+                        <TableHead className="pl-4">Generation</TableHead>
                         <TableHead>Created</TableHead>
-                        <TableHead className="pr-6 text-right">Status</TableHead>
+                        <TableHead className="pr-4 text-right">Status</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {status.generations.map((g) => (
                         <TableRow key={g.number}>
-                          <TableCell className="pl-6 font-mono text-xs tabular-nums">
+                          <TableCell className="pl-4 font-mono text-xs tabular-nums">
                             {g.number}
                           </TableCell>
                           <TableCell className="text-muted-foreground">{g.date}</TableCell>
-                          <TableCell className="pr-6 text-right">
+                          <TableCell className="pr-4 text-right">
                             {g.current && <ToneBadge tone="success">current</ToneBadge>}
                           </TableCell>
                         </TableRow>
@@ -339,19 +339,19 @@ export function NixView() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="pl-6">Name</TableHead>
+                        <TableHead className="pl-4">Name</TableHead>
                         <TableHead>Version</TableHead>
-                        <TableHead className="pr-6 text-right">Status</TableHead>
+                        <TableHead className="pr-4 text-right">Status</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {status.packages.map((p) => (
                         <TableRow key={p.name}>
-                          <TableCell className="pl-6 font-mono text-xs">{p.name}</TableCell>
+                          <TableCell className="pl-4 font-mono text-xs">{p.name}</TableCell>
                           <TableCell className="text-muted-foreground">
                             {p.version ?? "—"}
                           </TableCell>
-                          <TableCell className="pr-6 text-right">
+                          <TableCell className="pr-4 text-right">
                             {!p.active && <ToneBadge tone="warning">inactive</ToneBadge>}
                           </TableCell>
                         </TableRow>
@@ -374,19 +374,19 @@ export function NixView() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="pl-6">Input</TableHead>
+                        <TableHead className="pl-4">Input</TableHead>
                         <TableHead>Source</TableHead>
-                        <TableHead className="pr-6 text-right max-sm:hidden">Updated</TableHead>
+                        <TableHead className="pr-4 text-right max-sm:hidden">Updated</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {status.flake!.inputs.map((input) => (
                         <TableRow key={input.name}>
-                          <TableCell className="pl-6 font-mono text-xs">{input.name}</TableCell>
+                          <TableCell className="pl-4 font-mono text-xs">{input.name}</TableCell>
                           <TableCell className="whitespace-normal break-all font-mono text-xs text-muted-foreground">
                             {input.source}
                           </TableCell>
-                          <TableCell className="pr-6 text-right text-muted-foreground max-sm:hidden">
+                          <TableCell className="pr-4 text-right text-muted-foreground max-sm:hidden">
                             {date(input.lastModified) ?? "—"}
                           </TableCell>
                         </TableRow>

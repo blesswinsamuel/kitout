@@ -25,8 +25,8 @@ export function ProvidersTab() {
   );
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6">
-      <div className="mx-auto max-w-4xl space-y-6">
+    <div className="h-full overflow-y-auto p-4">
+      <div className="mx-auto max-w-4xl space-y-4">
         <Card className="overflow-hidden pb-0">
           <CardHeader>
             <CardTitle>Providers</CardTitle>
@@ -47,7 +47,7 @@ export function ProvidersTab() {
           </CardHeader>
 
           {a.catalogError && (
-            <div className="border-t px-6 py-3">
+            <div className="border-t px-4 py-2.5">
               <Alert variant="destructive">
                 <TriangleAlert />
                 <AlertDescription>
@@ -58,7 +58,7 @@ export function ProvidersTab() {
           )}
 
           {a.providerIds.length === 0 ? (
-            <div className="border-t p-6 text-sm text-muted-foreground">
+            <div className="border-t p-4 text-xs text-muted-foreground">
               No providers yet. Add one below; picking a models.dev provider fills its API, base URL
               and default key reference.
             </div>
@@ -70,7 +70,7 @@ export function ProvidersTab() {
                 const entry = a.catalogById.get(id);
                 const usage = a.providerUsage(id);
                 return (
-                  <div key={id} className="space-y-4 p-6">
+                  <div key={id} className="space-y-3 p-4">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                       <span className="font-mono font-medium">{id}</span>
                       <span className="text-muted-foreground">{apiLabel(p.api)}</span>
@@ -141,7 +141,7 @@ export function ProvidersTab() {
             </div>
           )}
 
-          <div className="space-y-2 border-t px-6 py-4">
+          <div className="space-y-2 border-t px-4 py-3">
             <div className="text-sm font-medium">Add provider</div>
             <div className="flex flex-wrap items-center gap-2">
               <SearchableCombobox
@@ -165,7 +165,7 @@ export function ProvidersTab() {
             </div>
           </div>
 
-          <div className="border-t px-6 py-3 text-xs text-muted-foreground">
+          <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
             Pick a models.dev provider to fill its API, base URL and default key reference; any other
             id is added as a custom endpoint. Use{" "}
             <span className="font-mono">dotenv://~/.env#NAME</span>,{" "}

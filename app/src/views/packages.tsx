@@ -85,7 +85,7 @@ function PackageRow({
 
   return (
     <TableRow className={cn(pruned && "bg-destructive/5 hover:bg-destructive/10")}>
-      <TableCell className="whitespace-normal pl-4 sm:pl-6">
+      <TableCell className="whitespace-normal pl-4">
         {item.displayName ? (
           <>
             <div className="font-medium">{item.displayName}</div>
@@ -103,7 +103,7 @@ function PackageRow({
         {version}
       </TableCell>
       <TableCell className="max-md:hidden">{item.profile}</TableCell>
-      <TableCell className="pr-4 sm:pr-6">
+      <TableCell className="pr-4">
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           {outdated ? (
             <ToneBadge tone="warning">Outdated</ToneBadge>
@@ -298,7 +298,7 @@ export function PackagesView({
         </EmptyState>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
             <Tabs
               value={backend ?? ""}
               onValueChange={(id) => setBackend(id as PackageBackend)}
@@ -339,7 +339,7 @@ export function PackagesView({
           </div>
 
           {subTabs.length > 1 && (
-            <div className="border-b px-4 py-2 sm:px-6">
+            <div className="border-b px-4 py-1.5">
               <Tabs
                 value={kind ?? ""}
                 onValueChange={(id) => setKind(id as PackageKind)}
@@ -366,10 +366,10 @@ export function PackagesView({
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur">
                 <TableRow>
-                  <TableHead className="pl-4 sm:pl-6">Name</TableHead>
+                  <TableHead className="pl-4">Name</TableHead>
                   <TableHead className="max-md:hidden">Version</TableHead>
                   <TableHead className="max-md:hidden">Profile</TableHead>
-                  <TableHead className="pr-4 text-right sm:pr-6">Status</TableHead>
+                  <TableHead className="pr-4 text-right">Status</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -385,7 +385,7 @@ export function PackagesView({
                 {pruned.length > 0 && (
                   <>
                     <TableRow className="bg-destructive/5 hover:bg-destructive/5">
-                      <TableCell colSpan={4} className="pl-4 font-medium text-destructive sm:pl-6">
+                      <TableCell colSpan={4} className="pl-4 font-medium text-destructive">
                         Installed but not listed · {pruned.length} will be pruned
                       </TableCell>
                     </TableRow>

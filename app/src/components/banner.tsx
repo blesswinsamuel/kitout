@@ -27,7 +27,7 @@ export function Banner({
   return (
     <div
       className={cn(
-        "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2 text-sm sm:px-6",
+        "flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b px-4 py-2 text-xs",
         toneClasses[tone],
         className,
       )}

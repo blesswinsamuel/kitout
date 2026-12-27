@@ -10,8 +10,8 @@ export function OverviewTab() {
   const activeHarnesses = a.info?.activeHarnesses ?? [];
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6">
-      <div className="mx-auto max-w-5xl space-y-6">
+    <div className="h-full overflow-y-auto p-4">
+      <div className="mx-auto max-w-5xl space-y-4">
         <StatusStrip
           items={[
             {
@@ -50,7 +50,7 @@ export function OverviewTab() {
             </CardDescription>
           </CardHeader>
           {activeHarnesses.length === 0 ? (
-            <div className="border-t p-6 text-sm text-muted-foreground">
+            <div className="border-t p-4 text-xs text-muted-foreground">
               No harness is enabled on this host yet. Enable one in Harnesses.
             </div>
           ) : (
@@ -59,7 +59,7 @@ export function OverviewTab() {
                 {activeHarnesses.map((h) => {
                   const pids = sortedProviderIds(h.providers);
                   return (
-                    <div key={h.id} className="space-y-3 p-6 text-sm">
+                    <div key={h.id} className="space-y-3 p-4 text-xs">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-medium">{h.label}</span>
                         <span className="font-mono text-xs text-muted-foreground">{h.id}</span>
@@ -134,7 +134,7 @@ export function OverviewTab() {
                   );
                 })}
               </div>
-              <div className="border-t px-6 py-3 text-xs text-muted-foreground">
+              <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
                 Applying in Changes links the selected skills into each harness and merges provider
                 settings into their config files. Managed entries were written by kitout; unmanaged
                 entries are left alone; conflicts ask before replacing.

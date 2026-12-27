@@ -126,7 +126,7 @@ function RegistryResult({ entry }: { entry: RegistryServer }) {
   })();
 
   return (
-    <div className="space-y-2 p-6 text-sm">
+    <div className="space-y-2 p-4 text-xs">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-mono font-medium">{entry.name}</span>
         {entry.title && entry.title !== entry.name && (
@@ -189,8 +189,8 @@ export function McpTab() {
   const a = useAgents();
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6">
-      <div className="mx-auto max-w-4xl space-y-6">
+    <div className="h-full overflow-y-auto p-4">
+      <div className="mx-auto max-w-4xl space-y-4">
         <Card className="overflow-hidden pb-0">
           <CardHeader>
             <CardTitle>MCP servers</CardTitle>
@@ -200,7 +200,7 @@ export function McpTab() {
             </CardDescription>
           </CardHeader>
 
-          <div className="flex flex-wrap items-center gap-1.5 border-t px-6 py-3 text-sm">
+          <div className="flex flex-wrap items-center gap-1.5 border-t px-4 py-2.5 text-xs">
             <span className="font-medium text-muted-foreground">Applies to</span>
             {a.enabledHarnesses.length === 0 ? (
               <span className="text-muted-foreground">
@@ -227,14 +227,14 @@ export function McpTab() {
           </div>
 
           {a.enabledHarnesses.some((h) => !h.mcpConfig) && (
-            <div className="border-t px-6 py-2.5 text-xs text-muted-foreground">
+            <div className="border-t px-4 py-2 text-xs text-muted-foreground">
               Harnesses marked in warning have no MCP config; only supported harnesses receive these
               servers.
             </div>
           )}
 
           {a.mcpIds.length === 0 ? (
-            <div className="border-t p-6 text-sm text-muted-foreground">
+            <div className="border-t p-4 text-xs text-muted-foreground">
               No MCP servers yet. Search the official registry below or add one manually.
             </div>
           ) : (
@@ -244,7 +244,7 @@ export function McpTab() {
                 if (!s) return null;
                 const isRemote = s.url !== undefined;
                 return (
-                  <div key={id} className="space-y-4 p-6">
+                  <div key={id} className="space-y-3 p-4">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                       <span className="font-mono font-medium">{id}</span>
                       <ToneBadge tone={isRemote ? "primary" : "success"}>
@@ -376,7 +376,7 @@ export function McpTab() {
             </div>
           )}
 
-          <div className="space-y-2 border-t px-6 py-4">
+          <div className="space-y-2 border-t px-4 py-3">
             <div className="text-sm font-medium">Add server manually</div>
             <div className="flex flex-wrap items-center gap-2">
               <Input
@@ -402,7 +402,7 @@ export function McpTab() {
             )}
           </div>
 
-          <div className="border-t px-6 py-3 text-xs text-muted-foreground">
+          <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
             Env and header values may use <span className="font-mono">dotenv://~/.env#NAME</span>,{" "}
             <span className="font-mono">keychain://service/account</span> or{" "}
             <span className="font-mono">op://vault/item/field</span>; refs are resolved only at
@@ -418,7 +418,7 @@ export function McpTab() {
               harness. kitout contacts the registry only when you search.
             </CardDescription>
           </CardHeader>
-          <div className="border-t p-6">
+          <div className="border-t p-4">
             <form
               className="flex flex-wrap items-center gap-2"
               onSubmit={(e) => {
@@ -449,7 +449,7 @@ export function McpTab() {
           </div>
           {a.mcpResults && (
             a.mcpResults.servers.length === 0 ? (
-              <div className="border-t px-6 py-4 text-sm text-muted-foreground">
+              <div className="border-t px-4 py-3 text-xs text-muted-foreground">
                 No servers found{a.mcpResults.query ? ` for “${a.mcpResults.query}”` : ""}.
               </div>
             ) : (
@@ -460,7 +460,7 @@ export function McpTab() {
               </div>
             )
           )}
-          <div className="border-t px-6 py-3 text-xs text-muted-foreground">
+          <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
             Suggestions are starting points: local packages use npx / uvx / docker, and remote
             servers use their URL and headers. Required secrets are added as{" "}
             <span className="font-mono">dotenv://~/.env#NAME</span> refs; review them after adding.

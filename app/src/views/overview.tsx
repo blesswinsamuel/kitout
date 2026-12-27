@@ -42,7 +42,7 @@ export function OverviewView({
       </PageHeader>
 
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+        <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
           {pending > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
               <div className="flex min-w-0 items-start gap-2.5">
@@ -105,7 +105,7 @@ export function OverviewView({
             ]}
           />
 
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2">
             <Card>
               <CardHeader>
                 <CardTitle>This machine</CardTitle>
@@ -160,7 +160,7 @@ export function OverviewView({
                   {(overview?.hosts ?? []).map((h) => (
                     <div
                       key={h.name}
-                      className="flex flex-wrap items-center justify-between gap-2 px-6 py-3 text-sm"
+                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
                     >
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-medium">{h.name}</span>
