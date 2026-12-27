@@ -7,9 +7,11 @@ the same `kitout.yaml`. No telemetry.
 > **Status: early.** Files (symlinks, copies, templates, secrets, conflict
 > handling), packages (Homebrew formulae, casks and taps; Mac App Store;
 > mise tools) and macOS settings (dock, dock defaults, default apps) work
-> today. AI agent configs (Claude Code, Codex, OpenCode, Pi; models from
-> models.dev), git status and auto-commit are built; remote machines and
-> push/pull sync actions are designed but not built yet.
+> today. AI agent configs (Claude Code, Codex, OpenCode, Pi, Hermes, OpenClaw;
+> models from models.dev; harness config preview; provider connectivity test;
+> YAML diff preview), backups browser, health checks (`doctor`), git sync
+> (fetch/pull/push/log), and remote machines over SSH (`kitout rpc --stdio`,
+> `kitout machines`) are all built.
 > See [docs/design.md](docs/design.md).
 
 ## How it works
@@ -95,8 +97,42 @@ item, not a failed apply.
 Download the app (`.dmg`, AppImage, `.deb`) or the CLI (`.tar.gz`) from
 [Releases](https://github.com/blesswinsamuel/kitout/releases).
 
-The macOS app is not notarized yet. After moving it to Applications, run
-`xattr -dr com.apple.quarantine /Applications/Kitout.app` once.
+### Desktop app
+
+- **macOS (Apple Silicon & Intel, universal `.dmg`)**: move `Kitout.app` to
+  `/Applications`, then run once (the app is not notarized yet):
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/Kitout.app
+  ```
+- **Linux (`x86_64`)**: install the `.deb` or run the `.AppImage`.
+
+### CLI
+
+```sh
+# Pick the archive for your OS/arch (e.g. aarch64-apple-darwin, x86_64-apple-darwin,
+# x86_64-unknown-linux-musl, aarch64-unknown-linux-musl)
+VERSION=v0.2.0
+TARGET=aarch64-apple-darwin   # adjust for your machine
+curl -fsSL "https://github.com/blesswinsamuel/kitout/releases/download/${VERSION}/kitout-${VERSION}-${TARGET}.tar.gz" \
+  | tar -xz -C ~/.local/bin
+chmod +x ~/.local/bin/kitout
+```
+
+Or build from source with Rust (stable):
+
+```sh
+cargo install --git https://github.com/blesswinsamuel/kitout.git kitout-cli
+```
+
+### Set up a new machine
+
+```sh
+git clone <your-dotfiles-repo> ~/my-machines
+kitout use ~/my-machines <host>
+kitout doctor                     # check required tools, repo, secrets
+kitout plan                       # inspect every change and diff
+kitout apply                      # apply (or --layer files / packages / macos)
+```
 
 ## Web UI
 
@@ -121,10 +157,16 @@ kitout use ~/my-machines laptop   # point this machine at a repo and host
 kitout plan                       # what would change (--diff for all diffs)
 kitout apply                      # asks about each conflict, then confirms
 kitout apply --package brew       # only Homebrew packages (brew, mas or mise)
+kitout apply --layer files        # only selected layer (files, packages, macos)
 kitout status                     # only what differs; exit code 2 if anything does
+kitout doctor                     # check tools, repo, secrets, symlinks, and plan
+kitout backups                    # list, diff, or restore overwritten file backups
 kitout repo                       # git branch, sync state, uncommitted changes (exit 2 if behind or dirty)
 kitout hosts                      # hosts in the repo
 kitout agents                     # harnesses, skills and pinned upstream skills
+kitout agents preview <harness>   # preview merged harness config (secrets redacted)
+kitout agents test-provider <id>  # ping a provider's /models endpoint
+kitout machines                   # manage remote machines over SSH (`kitout rpc --stdio`)
 kitout skills check               # check kitout.lock pins upstream (exit 2 if updates exist)
 kitout skills update [name...]    # copy pinned skills from upstream and move pins
 ```
@@ -148,8 +190,10 @@ cargo run -p kitout-cli -- --help
 ```
 
 Layout: `crates/core` (engine), `crates/cli` (`kitout` binary),
-`crates/web` (the UI over HTTP, for a browser), `app/` (SolidJS + Tailwind
-frontend) and `app/src-tauri` (desktop shell).
+`crates/web` (axum + SSE UI server for browsers), `app/` (React 19 +
+Tailwind v4 + shadcn/ui `base-mira` frontend) and `app/src-tauri` (desktop
+shell). Shared core API types are exported to `app/src/lib/generated/` via
+`ts-rs`.
 See [AGENTS.md](AGENTS.md) for conventions.
 
 ## License
