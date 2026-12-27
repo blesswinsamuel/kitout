@@ -107,7 +107,7 @@ fn push(into: &mut Vec<Named>, names: &[String], profile: &str) {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum PackageKind {
     Tap,
@@ -118,7 +118,7 @@ pub enum PackageKind {
 }
 
 /// The tool that installs a group of kinds; the app groups its tabs this way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum PackageBackend {
     Brew,
@@ -146,7 +146,7 @@ impl PackageBackend {
 }
 
 /// How an outdated item can be upgraded.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Upgrade {
     /// Run a backend command that upgrades the item in place.
@@ -157,7 +157,7 @@ pub enum Upgrade {
 }
 
 /// What a pin bump changed in `kitout.yaml`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PinBump {
     pub tool: String,
@@ -166,7 +166,7 @@ pub struct PinBump {
     pub to: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PackageItem {
     pub id: String,

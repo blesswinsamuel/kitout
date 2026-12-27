@@ -10,7 +10,7 @@ use similar::TextDiff;
 
 use crate::paths;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupEntry {
     /// Path relative to the snapshot directory (mirrors the absolute target path).
@@ -18,18 +18,20 @@ pub struct BackupEntry {
     /// Display target path with `~` substituted for `home`.
     pub target: String,
     pub is_dir: bool,
+    #[ts(type = "number")]
     pub size: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupSnapshot {
     pub id: String,
+    #[ts(type = "number | null")]
     pub timestamp: Option<u64>,
     pub entries: Vec<BackupEntry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupDiff {
     pub id: String,

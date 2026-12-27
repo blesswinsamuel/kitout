@@ -7,14 +7,19 @@
 use serde::{Deserialize, Serialize};
 
 /// What an apply is doing, streamed as it runs.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase", tag = "type")]
 pub enum ApplyEvent {
     /// A stage of the apply starts, and how many steps it will take.
-    Stage { label: String, total: usize },
+    Stage {
+        label: String,
+        #[ts(type = "number")]
+        total: usize,
+    },
     /// A step starts. `text` is the command line, or what kitout itself is
     /// doing when `command` is false.
     Step {
+        #[ts(type = "number")]
         index: usize,
         text: String,
         command: bool,

@@ -58,7 +58,7 @@ pub use secrets::{SecretRef, SecretScheme, SecretUse, SecretUseKind};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A layer that `apply` can include or skip.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum ApplyLayer {
     Files,
@@ -114,17 +114,18 @@ pub struct Engine {
     exec: Arc<dyn runner::Executor>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
     pub repo: String,
     pub host: String,
     pub hosts: Vec<HostSummary>,
     pub profiles: Vec<String>,
+    #[ts(type = "number")]
     pub file_count: usize,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HostSummary {
     pub name: String,
@@ -790,6 +791,8 @@ impl Engine {
     }
 }
 
+#[cfg(test)]
+mod bindings;
 #[cfg(test)]
 mod tests {
     use super::*;

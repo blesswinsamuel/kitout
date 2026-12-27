@@ -13,7 +13,7 @@ use crate::paths;
 use crate::runner::SystemContext;
 use crate::template;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum MacosKind {
     Dock,
@@ -21,7 +21,7 @@ pub enum MacosKind {
     DefaultApp,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MacosItem {
     pub id: String,

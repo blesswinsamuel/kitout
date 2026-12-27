@@ -1,87 +1,63 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import type { Action } from "./generated/Action";
+import type { ApplyEvent } from "./generated/ApplyEvent";
+import type { ApplyLayer } from "./generated/ApplyLayer";
+import type { ApplyReport } from "./generated/ApplyReport";
+import type { ApplyResult } from "./generated/ApplyResult";
+import type { BackupDiff } from "./generated/BackupDiff";
+import type { BackupEntry } from "./generated/BackupEntry";
+import type { BackupSnapshot } from "./generated/BackupSnapshot";
+import type { CheckLevel } from "./generated/CheckLevel";
+import type { DoctorCheck } from "./generated/DoctorCheck";
+import type { DoctorReport } from "./generated/DoctorReport";
+import type { HarnessPreviewFile } from "./generated/HarnessPreviewFile";
+import type { HostSummary } from "./generated/HostSummary";
+import type { MacosItem } from "./generated/MacosItem";
+import type { MacosKind } from "./generated/MacosKind";
+import type { MergeFormat } from "./generated/MergeFormat";
+import type { Mode } from "./generated/Mode";
+import type { Outcome } from "./generated/Outcome";
+import type { Overview } from "./generated/Overview";
+import type { PackageBackend } from "./generated/PackageBackend";
+import type { PackageItem } from "./generated/PackageItem";
+import type { PackageKind } from "./generated/PackageKind";
+import type { PinBump } from "./generated/PinBump";
+import type { Plan } from "./generated/Plan";
+import type { PlanItem } from "./generated/PlanItem";
+import type { ProviderTestResult } from "./generated/ProviderTestResult";
+import type { Resolution } from "./generated/Resolution";
+import type { Upgrade } from "./generated/Upgrade";
 
-export type Action = "ok" | "create" | "update" | "remove" | "conflict" | "blocked";
-export type Resolution = "overwrite" | "adopt" | "skip";
-export type Mode = "link" | "copy" | "template" | "generated" | "merge";
-export type Outcome = "applied" | "unchanged" | "skipped" | "failed";
-
-export interface PlanItem {
-  id: string;
-  target: string;
-  source: string | null;
-  mode: Mode | null;
-  profile: string | null;
-  action: Action;
-  reason: string | null;
-  diff: string | null;
-  canAdopt: boolean;
-}
-
-export type PackageKind = "tap" | "formula" | "cask" | "mas" | "mise";
-export type PackageBackend = "brew" | "mas" | "mise";
-
-/** How an outdated item can be upgraded. */
-export type Upgrade =
-  | { kind: "run"; command: string }
-  | { kind: "pin"; version: string };
-
-/** What a mise pin bump changed in kitout.yaml. */
-export interface PinBump {
-  tool: string;
-  profile: string;
-  from: string;
-  to: string;
-}
-
-export interface PackageItem {
-  id: string;
-  kind: PackageKind;
-  name: string;
-  displayName: string | null;
-  version: string | null;
-  /** A newer version available upstream, when the backend reports one. */
-  latest: string | null;
-  profile: string | null;
-  action: Action;
-  reason: string | null;
-  /** How to upgrade it, when installed and a newer version exists. */
-  upgrade: Upgrade | null;
-}
-
-export type MacosKind = "dock" | "dockSetting" | "defaultApp";
-
-export interface MacosItem {
-  id: string;
-  kind: MacosKind;
-  target: string;
-  action: Action;
-  reason: string | null;
-  diff: string | null;
-}
-
-export interface Plan {
-  items: PlanItem[];
-  packages: PackageItem[];
-  macos: MacosItem[];
-}
-
-export interface ApplyResult {
-  id: string;
-  target: string;
-  outcome: Outcome;
-  message: string | null;
-}
-
-export interface ApplyReport {
-  results: ApplyResult[];
-  backupDir: string | null;
-}
-
-/** What a job is doing, streamed while it runs. */
-export type ApplyEvent =
-  | { type: "stage"; label: string; total: number }
-  | { type: "step"; index: number; text: string; command: boolean }
-  | { type: "output"; stderr: boolean; text: string };
+export type {
+  Action,
+  ApplyEvent,
+  ApplyLayer,
+  ApplyReport,
+  ApplyResult,
+  BackupDiff,
+  BackupEntry,
+  BackupSnapshot,
+  CheckLevel,
+  DoctorCheck,
+  DoctorReport,
+  HarnessPreviewFile,
+  HostSummary,
+  MacosItem,
+  MacosKind,
+  MergeFormat,
+  Mode,
+  Outcome,
+  Overview,
+  PackageBackend,
+  PackageItem,
+  PackageKind,
+  PinBump,
+  Plan,
+  PlanItem,
+  ProviderTestResult,
+  Resolution,
+  Upgrade,
+};
 
 export type JobStatus = "running" | "succeeded" | "failed" | "interrupted";
 
@@ -119,8 +95,6 @@ export interface JobSnapshot {
   finishedAt: number | null;
 }
 
-export type ApplyLayer = "files" | "packages" | "macos";
-
 /** The operation to start; serialized as `{"type": ...}`. */
 export type JobRequest =
   | { type: "apply"; resolutions: Record<string, Resolution>; layers?: ApplyLayer[] }
@@ -132,21 +106,6 @@ export type JobRequest =
   | { type: "upgradePackage"; kind: PackageKind; name: string };
 
 export type ProviderApi = "openai" | "openai-responses" | "anthropic" | "google";
-
-export interface ProviderTestResult {
-  ok: boolean;
-  url: string;
-  latencyMs: number;
-  modelCount: number | null;
-  sampleModels: string[];
-  error: string | null;
-}
-
-export interface HarnessPreviewFile {
-  target: string;
-  format: "jsonc" | "toml" | "yaml";
-  content: string;
-}
 
 export interface Provider {
   /** Display name; defaults to the provider id. */
@@ -408,19 +367,6 @@ export interface SecretRef {
   uses: SecretUse[];
 }
 
-export interface HostSummary {
-  name: string;
-  profiles: string[];
-}
-
-export interface Overview {
-  repo: string;
-  host: string;
-  hosts: HostSummary[];
-  profiles: string[];
-  fileCount: number;
-}
-
 export interface MachineInfo {
   repo: string | null;
   host: string | null;
@@ -448,41 +394,6 @@ export interface RepoChange {
   kind: ChangeKind;
   staged: boolean;
   unstaged: boolean;
-}
-
-export type CheckLevel = "ok" | "warn" | "error";
-
-export interface DoctorCheck {
-  category: string;
-  name: string;
-  level: CheckLevel;
-  message: string;
-}
-
-export interface DoctorReport {
-  checks: DoctorCheck[];
-  okCount: number;
-  warnCount: number;
-  errorCount: number;
-}
-
-export interface BackupEntry {
-  path: string;
-  target: string;
-  isDir: boolean;
-  size: number;
-}
-
-export interface BackupSnapshot {
-  id: string;
-  timestamp: number | null;
-  entries: BackupEntry[];
-}
-
-export interface BackupDiff {
-  id: string;
-  target: string;
-  diff: string | null;
 }
 
 export interface RepoCommit {

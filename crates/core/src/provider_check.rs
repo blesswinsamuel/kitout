@@ -17,18 +17,20 @@ use crate::resolve::Resolved;
 use crate::runner::Executor;
 use crate::secrets::Secrets;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderTestResult {
     pub ok: bool,
     pub url: String,
+    #[ts(type = "number")]
     pub latency_ms: u64,
+    #[ts(type = "number | null")]
     pub model_count: Option<usize>,
     pub sample_models: Vec<String>,
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessPreviewFile {
     pub target: String,

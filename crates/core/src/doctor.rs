@@ -11,7 +11,7 @@ use serde::Serialize;
 use crate::runner::Executor;
 use crate::{Action, Engine, paths};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum CheckLevel {
     Ok,
@@ -19,7 +19,7 @@ pub enum CheckLevel {
     Error,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DoctorCheck {
     pub category: String,
@@ -28,12 +28,15 @@ pub struct DoctorCheck {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DoctorReport {
     pub checks: Vec<DoctorCheck>,
+    #[ts(type = "number")]
     pub ok_count: usize,
+    #[ts(type = "number")]
     pub warn_count: usize,
+    #[ts(type = "number")]
     pub error_count: usize,
 }
 

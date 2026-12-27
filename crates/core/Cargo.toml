@@ -20,3 +20,4 @@ yaml-edit = "0.3.6"
 jsonc-parser = { version = "0.34.2", features = ["cst", "serde_json"] }
 toml_edit = "0.25.21"
 tempfile = "3"
+ts-rs = "12"
