@@ -6,14 +6,7 @@ import { DiffView } from "@/components/diff-view";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { api, errorMessage, type BackupEntry, type BackupSnapshot } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -205,17 +198,20 @@ export function BackupsView() {
         </div>
       )}
 
-      <Dialog open={confirmOpen} onOpenChange={(open) => !restoring && setConfirmOpen(open)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Restore backed-up file?</DialogTitle>
-            <DialogDescription>
-              Restores <span className="font-mono">{active?.entry.target}</span> from snapshot{" "}
-              <span className="font-mono">{active?.snapshot.id}</span>. Whatever is currently on
-              disk is saved to a new backup snapshot first.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
+      <ResponsiveDialog
+        open={confirmOpen}
+        onOpenChange={(open) => !restoring && setConfirmOpen(open)}
+        title="Restore backed-up file?"
+        description={
+          <>
+            Restores <span className="font-mono">{active?.entry.target}</span> from snapshot{" "}
+            <span className="font-mono">{active?.snapshot.id}</span>. Whatever is currently on disk
+            is saved to a new backup snapshot first.
+          </>
+        }
+        className="sm:max-w-md"
+        footer={
+          <>
             <Button
               size="sm"
               variant="outline"
@@ -227,9 +223,9 @@ export function BackupsView() {
             <Button size="sm" disabled={restoring} onClick={() => void restore()}>
               {restoring ? "Restoring…" : "Restore"}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      />
     </div>
   );
 }

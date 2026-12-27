@@ -105,9 +105,36 @@ export function RepoView({
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Repo" subtitle={branchLabel}>
+      <PageHeader
+        title="Repo"
+        subtitle={branchLabel}
+        overflow={
+          status?.isGit
+            ? [
+                {
+                  label: syncing === "fetch" ? "Fetching…" : "Fetch",
+                  icon: <DownloadCloud className={syncing === "fetch" ? "animate-pulse" : undefined} />,
+                  disabled: !canSync || syncing !== null,
+                  onSelect: () => void runSync("fetch"),
+                },
+                {
+                  label: syncing === "pull" ? "Pulling…" : "Pull",
+                  icon: <ArrowDownToLine className={syncing === "pull" ? "animate-pulse" : undefined} />,
+                  disabled: !canSync || syncing !== null || status.behind === 0,
+                  onSelect: () => void runSync("pull"),
+                },
+                {
+                  label: syncing === "push" ? "Pushing…" : "Push",
+                  icon: <ArrowUpFromLine className={syncing === "push" ? "animate-pulse" : undefined} />,
+                  disabled: !canSync || syncing !== null || status.ahead === 0,
+                  onSelect: () => void runSync("push"),
+                },
+              ]
+            : undefined
+        }
+      >
         {status?.isGit && (
-          <>
+          <div className="hidden items-center gap-2 sm:flex">
             <Button
               size="sm"
               variant="outline"
@@ -116,7 +143,7 @@ export function RepoView({
               title="git fetch"
             >
               <DownloadCloud className={syncing === "fetch" ? "animate-pulse" : undefined} />
-              <span className="max-sm:hidden">{syncing === "fetch" ? "Fetching…" : "Fetch"}</span>
+              <span>{syncing === "fetch" ? "Fetching…" : "Fetch"}</span>
             </Button>
             <Button
               size="sm"
@@ -126,7 +153,7 @@ export function RepoView({
               title="git pull --ff-only"
             >
               <ArrowDownToLine className={syncing === "pull" ? "animate-pulse" : undefined} />
-              <span className="max-sm:hidden">{syncing === "pull" ? "Pulling…" : "Pull"}</span>
+              <span>{syncing === "pull" ? "Pulling…" : "Pull"}</span>
             </Button>
             <Button
               size="sm"
@@ -136,9 +163,9 @@ export function RepoView({
               title="git push"
             >
               <ArrowUpFromLine className={syncing === "push" ? "animate-pulse" : undefined} />
-              <span className="max-sm:hidden">{syncing === "push" ? "Pushing…" : "Push"}</span>
+              <span>{syncing === "push" ? "Pushing…" : "Push"}</span>
             </Button>
-          </>
+          </div>
         )}
         <Button
           size="sm"

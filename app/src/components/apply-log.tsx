@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import type { ApplyReport, ApplyResult, JobProgress } from "@/lib/api";
 import type { LogLine } from "@/lib/jobs";
 import { cn } from "@/lib/utils";
@@ -138,35 +138,35 @@ export function ApplyLogDialog({
   }, [lines, open]);
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <div
-          ref={boxRef}
-          className="max-h-[60vh] overflow-auto rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs leading-5"
-        >
-          {lines.length === 0 ? (
-            <div className="text-muted-foreground">No output yet.</div>
-          ) : (
-            lines.map((line, index) => (
-              <div
-                key={index}
-                className={cn(
-                  "whitespace-pre-wrap break-words",
-                  line.kind === "stage" &&
-                    "mt-3 border-b pb-1 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground first:mt-0",
-                  line.kind === "command" && "mt-2 font-medium text-foreground first:mt-0",
-                  line.kind === "error" && "text-destructive",
-                )}
-              >
-                {line.kind === "command" ? `$ ${line.text}` : line.text}
-              </div>
-            ))
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <ResponsiveDialog
+      open={open}
+      onOpenChange={(next) => !next && onClose()}
+      title={title}
+      className="sm:max-w-2xl"
+    >
+      <div
+        ref={boxRef}
+        className="max-h-[60vh] overflow-auto rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs leading-5"
+      >
+        {lines.length === 0 ? (
+          <div className="text-muted-foreground">No output yet.</div>
+        ) : (
+          lines.map((line, index) => (
+            <div
+              key={index}
+              className={cn(
+                "whitespace-pre-wrap break-words",
+                line.kind === "stage" &&
+                  "mt-3 border-b pb-1 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground first:mt-0",
+                line.kind === "command" && "mt-2 font-medium text-foreground first:mt-0",
+                line.kind === "error" && "text-destructive",
+              )}
+            >
+              {line.kind === "command" ? `$ ${line.text}` : line.text}
+            </div>
+          ))
+        )}
+      </div>
+    </ResponsiveDialog>
   );
 }

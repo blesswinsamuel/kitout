@@ -1,5 +1,12 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2, MoreHorizontal } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Empty,
   EmptyDescription,
@@ -11,20 +18,30 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
+export interface HeaderMenuItem {
+  label: string;
+  icon?: ReactNode;
+  disabled?: boolean;
+  onSelect: () => void;
+}
+
 /** The top bar of a page. Doubles as the Tauri window drag region. */
 export function PageHeader({
   title,
   subtitle,
+  overflow,
   children,
 }: {
   title: string;
   subtitle?: string;
+  /** Secondary actions shown in an overflow menu on narrow screens. */
+  overflow?: HeaderMenuItem[];
   children?: ReactNode;
 }) {
   return (
     <header
       data-tauri-drag-region
-      className="flex min-h-12 shrink-0 select-none flex-wrap items-center justify-between gap-3 border-b bg-background px-4 py-2"
+      className="flex min-h-12 shrink-0 select-none items-center justify-between gap-2 border-b bg-background px-4 py-2"
     >
       <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-2">
         <SidebarTrigger className="-ml-1 md:hidden" />
@@ -41,7 +58,39 @@ export function PageHeader({
           </span>
         )}
       </div>
-      {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
+      {(children || (overflow && overflow.length > 0)) && (
+        <div className="flex shrink-0 items-center gap-2">
+          {children}
+          {overflow && overflow.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="outline"
+                    className="sm:hidden"
+                    aria-label="More actions"
+                  />
+                }
+              >
+                <MoreHorizontal />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                {overflow.map((item) => (
+                  <DropdownMenuItem
+                    key={item.label}
+                    disabled={item.disabled}
+                    onClick={item.onSelect}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+      )}
     </header>
   );
 }
