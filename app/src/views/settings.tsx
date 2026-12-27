@@ -388,7 +388,7 @@ export function SettingsView({
                         <div className="font-mono text-xs font-medium text-foreground">
                           {h.name}
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] break-words text-muted-foreground">
+                        <div className="mt-0.5 font-mono text-xs break-words text-muted-foreground">
                           {h.profiles.join(" → ")}
                         </div>
                       </div>

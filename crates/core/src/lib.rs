@@ -14,6 +14,7 @@ pub mod mcp_registry;
 pub mod merge;
 pub mod models;
 pub mod nix;
+pub mod ops;
 pub mod packages;
 pub mod paths;
 pub mod providers;
@@ -43,7 +44,7 @@ pub use macos::MacosItem;
 pub use maintenance::{Maintenance, MaintenanceInfo, MaintenanceOutcome};
 pub use nix::{ClosureChange, ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
 pub use packages::{PackageBackend, PackageItem};
-pub use repo::{ChangeKind, RepoChange, RepoStatus};
+pub use repo::{ChangeKind, RepoChange, RepoCommit, RepoStatus};
 pub use resolve::Resolved;
 pub use runner::{Command, Executor};
 pub use secrets::{SecretRef, SecretScheme, SecretUse, SecretUseKind};
@@ -638,6 +639,26 @@ impl Engine {
     /// and local: nothing is fetched.
     pub fn repo_status(&self) -> Result<repo::RepoStatus> {
         repo::status(&self.ctx.repo, self.exec.as_ref())
+    }
+
+    /// Recent commits on HEAD in the repo. Read-only and local.
+    pub fn repo_log(&self, limit: usize) -> Result<Vec<repo::RepoCommit>> {
+        repo::log(&self.ctx.repo, self.exec.as_ref(), limit)
+    }
+
+    /// Runs `git fetch` in the repo (user-initiated only).
+    pub fn repo_fetch(&self) -> Result<String> {
+        repo::fetch(&self.ctx.repo, self.exec.as_ref())
+    }
+
+    /// Runs `git pull --ff-only` in the repo (user-initiated only).
+    pub fn repo_pull(&self) -> Result<String> {
+        repo::pull_ff(&self.ctx.repo, self.exec.as_ref())
+    }
+
+    /// Runs `git push` in the repo (user-initiated only).
+    pub fn repo_push(&self) -> Result<String> {
+        repo::push(&self.ctx.repo, self.exec.as_ref())
     }
 
     /// Providers and models from models.dev, served from the local cache

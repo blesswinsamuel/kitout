@@ -79,6 +79,17 @@ pub struct RepoStatus {
     pub changes: Vec<RepoChange>,
 }
 
+/// One commit from `git log`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoCommit {
+    pub hash: String,
+    pub subject: String,
+    pub author: String,
+    /// ISO-8601 strict author timestamp.
+    pub date: String,
+}
+
 /// Reads the repo's git state without contacting a remote. A folder that is
 /// not its own git work tree gives `is_git: false`.
 pub fn status(repo: &Path, exec: &dyn Executor) -> Result<RepoStatus> {
@@ -93,6 +104,78 @@ pub fn status(repo: &Path, exec: &dyn Executor) -> Result<RepoStatus> {
         )
         .with_context(|| format!("repo: git status in {}", repo.display()))?;
     Ok(parse_status(&out))
+}
+
+/// Returns up to `limit` most recent commits on HEAD. Returns an empty list
+/// when the folder is not its own git repository or has no commits yet.
+pub fn log(repo: &Path, exec: &dyn Executor, limit: usize) -> Result<Vec<RepoCommit>> {
+    if limit == 0 || !is_work_tree(repo, exec) {
+        return Ok(Vec::new());
+    }
+    let repo_arg = path_arg(repo)?;
+    let count = limit.to_string();
+    let out = exec.output(
+        "git",
+        &[
+            "-C",
+            repo_arg,
+            "log",
+            "-n",
+            &count,
+            "--format=%h%x1f%s%x1f%an%x1f%aI",
+        ],
+    );
+    match out {
+        Ok(text) => Ok(parse_log(&text)),
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+/// Runs `git fetch` in `repo`. Only called when the user explicitly asks.
+pub fn fetch(repo: &Path, exec: &dyn Executor) -> Result<String> {
+    run_sync(repo, exec, &["fetch"], "git fetch")
+}
+
+/// Runs `git pull --ff-only` in `repo`. Refuses non-fast-forward merges.
+pub fn pull_ff(repo: &Path, exec: &dyn Executor) -> Result<String> {
+    run_sync(repo, exec, &["pull", "--ff-only"], "git pull --ff-only")
+}
+
+/// Runs `git push` in `repo`. Only called when the user explicitly asks.
+pub fn push(repo: &Path, exec: &dyn Executor) -> Result<String> {
+    run_sync(repo, exec, &["push"], "git push")
+}
+
+fn run_sync(repo: &Path, exec: &dyn Executor, sub: &[&str], label: &str) -> Result<String> {
+    if !is_work_tree(repo, exec) {
+        bail!("repo: {} is not a git repository", repo.display());
+    }
+    let repo_arg = path_arg(repo)?;
+    let mut args = vec!["-C", repo_arg];
+    args.extend_from_slice(sub);
+    exec.output("git", &args)
+        .with_context(|| format!("repo: {label} in {}", repo.display()))
+}
+
+fn parse_log(out: &str) -> Vec<RepoCommit> {
+    out.lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(4, '\x1f');
+            let hash = parts.next()?.trim();
+            let subject = parts.next()?.trim();
+            let author = parts.next()?.trim();
+            let date = parts.next()?.trim();
+            if hash.is_empty() {
+                return None;
+            }
+            Some(RepoCommit {
+                hash: hash.to_string(),
+                subject: subject.to_string(),
+                author: author.to_string(),
+                date: date.to_string(),
+            })
+        })
+        .collect()
 }
 
 /// Whether `relative` (a path inside the repo) has no uncommitted changes.
@@ -490,6 +573,40 @@ mod tests {
                 format!("git -C {at} status --porcelain -- kitout.yaml"),
             ]
         );
+    }
+
+    #[test]
+    fn parses_git_log_entries() {
+        let sample = "a1b2c3d\x1ffeat: add tmux\x1fAlice\x1f2026-12-20T10:00:00+00:00\n\
+                      d4e5f6a\x1fchore: bump mise\x1fBob\x1f2026-12-19T08:30:00Z\n";
+        let commits = parse_log(sample);
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0].hash, "a1b2c3d");
+        assert_eq!(commits[0].subject, "feat: add tmux");
+        assert_eq!(commits[0].author, "Alice");
+        assert_eq!(commits[1].hash, "d4e5f6a");
+    }
+
+    #[test]
+    fn sync_commands_require_a_git_repo_and_call_git() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path();
+        let at = repo.display();
+        let fake = Fake::new(&[
+            (
+                &format!("git -C {at} rev-parse --show-toplevel"),
+                &at.to_string(),
+            ),
+            (&format!("git -C {at} fetch"), ""),
+            (
+                &format!("git -C {at} pull --ff-only"),
+                "Already up to date.",
+            ),
+            (&format!("git -C {at} push"), "Everything up-to-date"),
+        ]);
+        assert!(fetch(repo, &fake).is_ok());
+        assert_eq!(pull_ff(repo, &fake).unwrap(), "Already up to date.");
+        assert_eq!(push(repo, &fake).unwrap(), "Everything up-to-date");
     }
 
     /// Canned `git` replies, recording every call.

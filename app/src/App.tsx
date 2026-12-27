@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CommandPalette } from "@/components/command-palette";
 import { JobStatus } from "@/components/job-status";
+import { MobileNav } from "@/components/mobile-nav";
 import { ErrorState, LoadingState } from "@/components/page";
 import { AppSidebar } from "@/components/sidebar";
 import { Button } from "@/components/ui/button";
@@ -280,12 +281,22 @@ export default function App() {
       <SidebarInset className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <JobStatus />
         <div className="min-h-0 flex-1 overflow-hidden">{renderBody()}</div>
+        {configured && (
+          <MobileNav
+            view={activeView}
+            onSelect={go}
+            pending={pending}
+            conflicts={conflicts}
+          />
+        )}
       </SidebarInset>
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         onSelectView={go}
         onRefresh={refreshAll}
+        plan={planQuery.data?.plan}
+        repo={gitQuery.data ?? null}
       />
     </SidebarProvider>
   );

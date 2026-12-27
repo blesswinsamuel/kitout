@@ -1,4 +1,7 @@
-import { GitBranch, RefreshCcw } from "lucide-react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowDownToLine, ArrowUpFromLine, DownloadCloud, GitBranch, RefreshCcw } from "lucide-react";
+import { toast } from "sonner";
 import { EmptyState, ErrorState, LoadingState, PageHeader, StatusStrip } from "@/components/page";
 import { ToneBadge, type Tone } from "@/components/tone-badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ChangeKind, RepoChange, RepoStatus } from "@/lib/api";
+import { api, errorMessage, type ChangeKind, type RepoChange, type RepoStatus } from "@/lib/api";
 
 const kindLabels: Record<ChangeKind, string> = {
   added: "added",
@@ -40,6 +43,14 @@ function stageLabel(change: RepoChange): string {
   return change.staged ? "staged" : "unstaged";
 }
 
+function formatCommitDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+type SyncOp = "fetch" | "pull" | "push";
+
 export function RepoView({
   status,
   loading,
@@ -51,18 +62,96 @@ export function RepoView({
   error: string | null;
   onRefresh: () => void;
 }) {
+  const queryClient = useQueryClient();
+  const [syncing, setSyncing] = useState<SyncOp | null>(null);
+
+  const logQuery = useQuery({
+    queryKey: ["repoLog"],
+    queryFn: () => api.repoLog(15),
+    enabled: Boolean(status?.isGit),
+  });
+
+  const runSync = async (op: SyncOp) => {
+    setSyncing(op);
+    try {
+      const output =
+        op === "fetch"
+          ? await api.repoFetch()
+          : op === "pull"
+            ? await api.repoPull()
+            : await api.repoPush();
+      const label =
+        op === "fetch" ? "Fetched remote refs." : op === "pull" ? "Pulled latest commits." : "Pushed commits.";
+      toast.success(output.trim() ? `${label} ${output.trim().split("\n")[0]}` : label);
+      onRefresh();
+      void logQuery.refetch();
+      if (op === "pull") {
+        void queryClient.invalidateQueries({ queryKey: ["repoData"] });
+      }
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setSyncing(null);
+    }
+  };
+
   const branchLabel = status
     ? status.detached
       ? "detached HEAD"
       : (status.branch ?? "unknown branch")
     : undefined;
 
+  const canSync = Boolean(status?.isGit && status.upstream && !status.detached);
+
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Repo" subtitle={branchLabel}>
-        <Button size="sm" variant="outline" onClick={onRefresh} disabled={loading}>
-          <RefreshCcw className={loading ? "size-3.5 animate-spin" : "size-3.5"} />
-          <span className="max-sm:hidden">Refresh</span>
+        {status?.isGit && (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!canSync || syncing !== null}
+              onClick={() => void runSync("fetch")}
+              title="git fetch"
+            >
+              <DownloadCloud className={syncing === "fetch" ? "animate-pulse" : undefined} />
+              <span className="max-sm:hidden">{syncing === "fetch" ? "Fetching…" : "Fetch"}</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!canSync || syncing !== null || status.behind === 0}
+              onClick={() => void runSync("pull")}
+              title="git pull --ff-only"
+            >
+              <ArrowDownToLine className={syncing === "pull" ? "animate-pulse" : undefined} />
+              <span className="max-sm:hidden">{syncing === "pull" ? "Pulling…" : "Pull"}</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!canSync || syncing !== null || status.ahead === 0}
+              onClick={() => void runSync("push")}
+              title="git push"
+            >
+              <ArrowUpFromLine className={syncing === "push" ? "animate-pulse" : undefined} />
+              <span className="max-sm:hidden">{syncing === "push" ? "Pushing…" : "Push"}</span>
+            </Button>
+          </>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            onRefresh();
+            void logQuery.refetch();
+          }}
+          disabled={loading}
+          title="Refresh"
+        >
+          <RefreshCcw className={loading ? "animate-spin" : undefined} />
+          <span className="max-md:hidden">Refresh</span>
         </Button>
       </PageHeader>
 
@@ -119,9 +208,8 @@ export function RepoView({
               <CardHeader>
                 <CardTitle>Working tree</CardTitle>
                 <CardDescription>
-                  Ahead and behind are compared with the remote-tracking ref from the last fetch;
-                  kitout does not fetch automatically. Edits made in this app are committed as
-                  kitout&apos;s own commits when the file was clean beforehand.
+                  Ahead and behind compare with the last fetched ref. Fetch, pull (fast-forward
+                  only), and push only run when you click them.
                 </CardDescription>
               </CardHeader>
               {status.changes.length === 0 ? (
@@ -162,6 +250,34 @@ export function RepoView({
                 </div>
               )}
             </Card>
+
+            {(logQuery.data?.length ?? 0) > 0 && (
+              <Card className="overflow-hidden pb-0">
+                <CardHeader>
+                  <CardTitle>Recent commits</CardTitle>
+                  <CardDescription>Latest {logQuery.data!.length} commits on HEAD.</CardDescription>
+                </CardHeader>
+                <div className="divide-y border-t">
+                  {logQuery.data!.map((commit) => (
+                    <div
+                      key={commit.hash}
+                      className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-4 py-2 text-xs"
+                    >
+                      <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                        <span className="shrink-0 font-mono text-muted-foreground">
+                          {commit.hash}
+                        </span>
+                        <span className="truncate font-medium">{commit.subject}</span>
+                      </div>
+                      <div className="flex shrink-0 items-baseline gap-2 text-muted-foreground">
+                        <span className="max-sm:hidden">{commit.author}</span>
+                        <span className="tabular-nums">{formatCommitDate(commit.date)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
           </div>
         </div>
       ) : null}

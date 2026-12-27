@@ -2,8 +2,9 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context as _;
 use kitout_core::{
-    Config, Context, Engine, JobRequest, JobSnapshot, Jobs, Machine, MaintenanceInfo, NixStatus,
-    Overview, PackageBackend, Plan,
+    Context, Engine, HostSummary, JobRequest, JobSnapshot, Jobs, Machine, MaintenanceInfo,
+    NixStatus, Overview, PackageBackend, Plan,
+    ops::{MachineInfo, RepoState},
 };
 use kitout_web::Server as WebServer;
 use serde::Serialize;
@@ -29,100 +30,29 @@ fn engine() -> anyhow::Result<Engine> {
     Engine::open(Context::discover(None, None)?)
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct MachineInfo {
-    repo: Option<String>,
-    host: Option<String>,
-    hostname: Option<String>,
-    config_path: String,
-    version: &'static str,
-}
-
 #[tauri::command]
 async fn machine() -> CmdResult<MachineInfo> {
-    blocking(|| {
-        let m = Machine::load()?;
-        Ok(MachineInfo {
-            repo: m.repo.map(|r| r.display().to_string()),
-            host: m.host,
-            hostname: kitout_core::machine::hostname(),
-            config_path: Machine::path()?.display().to_string(),
-            version: kitout_core::VERSION,
-        })
-    })
-    .await
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct RepoState {
-    exists: bool,
-    has_config: bool,
+    blocking(kitout_core::ops::machine_info).await
 }
 
 #[tauri::command]
 async fn repo_state(path: String) -> CmdResult<RepoState> {
-    blocking(move || {
-        let path = kitout_core::paths::expand_home(&path)?;
-        Ok(RepoState {
-            exists: path.is_dir(),
-            has_config: path.join(kitout_core::config::CONFIG_FILE).is_file(),
-        })
-    })
-    .await
+    blocking(move || kitout_core::ops::repo_state(&path)).await
 }
 
 #[tauri::command]
 async fn clone_repo(url: String, dest: String) -> CmdResult<String> {
-    blocking(move || {
-        let dest = kitout_core::paths::expand_home(&dest)?;
-        Ok(kitout_core::repo::clone(&url, &dest)?.display().to_string())
-    })
-    .await
-}
-
-#[derive(Serialize)]
-struct HostInfo {
-    name: String,
-    profiles: Vec<String>,
+    blocking(move || kitout_core::ops::clone_repo(&url, &dest)).await
 }
 
 #[tauri::command]
-async fn list_hosts(repo: String) -> CmdResult<Vec<HostInfo>> {
-    blocking(move || {
-        let repo = kitout_core::paths::expand_home(&repo)?;
-        let cfg = Config::load(&repo)?;
-        Ok(cfg
-            .hosts
-            .into_iter()
-            .map(|(name, h)| HostInfo {
-                name,
-                profiles: h.profiles,
-            })
-            .collect())
-    })
-    .await
+async fn list_hosts(repo: String) -> CmdResult<Vec<HostSummary>> {
+    blocking(move || kitout_core::ops::list_hosts(&repo)).await
 }
 
 #[tauri::command]
 async fn set_machine(repo: String, host: String) -> CmdResult<()> {
-    blocking(move || {
-        let repo = kitout_core::paths::expand_home(&repo)?;
-        if !repo.is_dir() {
-            anyhow::bail!("repo: {} does not exist", repo.display());
-        }
-        let repo = std::fs::canonicalize(&repo)?;
-        let cfg = Config::load(&repo)?;
-        if !cfg.hosts.contains_key(&host) {
-            anyhow::bail!("host {host:?} is not defined in {}", repo.display());
-        }
-        let mut machine = Machine::load()?;
-        machine.repo = Some(repo);
-        machine.host = Some(host);
-        machine.save()
-    })
-    .await
+    blocking(move || kitout_core::ops::set_machine(&repo, &host)).await
 }
 
 #[tauri::command]
@@ -144,6 +74,26 @@ async fn nix_status() -> CmdResult<NixStatus> {
 #[tauri::command]
 async fn repo_status() -> CmdResult<kitout_core::RepoStatus> {
     blocking(|| engine()?.repo_status()).await
+}
+
+#[tauri::command]
+async fn repo_log(limit: Option<usize>) -> CmdResult<Vec<kitout_core::RepoCommit>> {
+    blocking(move || engine()?.repo_log(limit.unwrap_or(15))).await
+}
+
+#[tauri::command]
+async fn repo_fetch() -> CmdResult<String> {
+    blocking(|| engine()?.repo_fetch()).await
+}
+
+#[tauri::command]
+async fn repo_pull() -> CmdResult<String> {
+    blocking(|| engine()?.repo_pull()).await
+}
+
+#[tauri::command]
+async fn repo_push() -> CmdResult<String> {
+    blocking(|| engine()?.repo_push()).await
 }
 
 /// Starts a job (apply, reconcile, nix or maintenance) and returns at once;
@@ -404,6 +354,10 @@ pub fn run() {
             jobs_get,
             nix_status,
             repo_status,
+            repo_log,
+            repo_fetch,
+            repo_pull,
+            repo_push,
             agents_info,
             save_agents,
             secrets,

@@ -18,10 +18,10 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow};
 use kitout_core::auth::Sessions;
-use kitout_core::{Context as KitoutContext, Engine, JobRequest, Jobs, Machine, PackageBackend};
+use kitout_core::{Context as KitoutContext, Engine, JobRequest, Jobs, PackageBackend};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use tiny_http::{Header, Method, Request, Response, Server as Http, StatusCode};
 
 mod assets {
@@ -192,32 +192,19 @@ fn api(request: Request, path: &str, state: &State) {
     }
 
     match name {
-        "machine" => reply(request, machine_info()),
-        "repo_state" => with_body::<PathArgs, _>(request, |args| {
-            let path = kitout_core::paths::expand_home(&args.path)?;
-            Ok(json!({
-                "exists": path.is_dir(),
-                "hasConfig": path.join(kitout_core::config::CONFIG_FILE).is_file(),
-            }))
-        }),
-        "clone_repo" => with_body::<CloneArgs, _>(request, |args| {
-            let dest = kitout_core::paths::expand_home(&args.dest)?;
-            let repo = kitout_core::repo::clone(&args.url, &dest)?;
-            Ok(json!(repo.display().to_string()))
-        }),
-        "list_hosts" => with_body::<RepoArgs, _>(request, |args| {
-            let repo = kitout_core::paths::expand_home(&args.repo)?;
-            let config = kitout_core::Config::load(&repo)?;
-            let hosts: Vec<Value> = config
-                .hosts
-                .into_iter()
-                .map(|(name, host)| json!({ "name": name, "profiles": host.profiles }))
-                .collect();
-            Ok(json!(hosts))
-        }),
-        "set_machine" => {
-            with_body::<MachineArgs, _>(request, |args| set_machine(&args.repo, &args.host))
+        "machine" => reply(request, kitout_core::ops::machine_info()),
+        "repo_state" => {
+            with_body::<PathArgs, _>(request, |args| kitout_core::ops::repo_state(&args.path))
         }
+        "clone_repo" => with_body::<CloneArgs, _>(request, |args| {
+            kitout_core::ops::clone_repo(&args.url, &args.dest)
+        }),
+        "list_hosts" => {
+            with_body::<RepoArgs, _>(request, |args| kitout_core::ops::list_hosts(&args.repo))
+        }
+        "set_machine" => with_body::<MachineArgs, _>(request, |args| {
+            kitout_core::ops::set_machine(&args.repo, &args.host)
+        }),
         "overview" => reply(request, engine().and_then(|engine| engine.overview())),
         "plan" => reply(request, engine().and_then(|engine| engine.plan())),
         "agents_info" => reply(request, engine().and_then(|engine| engine.agents_info())),
@@ -239,6 +226,12 @@ fn api(request: Request, path: &str, state: &State) {
         }),
         "nix_status" => reply(request, engine().and_then(|engine| engine.nix_status())),
         "repo_status" => reply(request, engine().and_then(|engine| engine.repo_status())),
+        "repo_log" => with_body::<RepoLogArgs, _>(request, |args| {
+            engine()?.repo_log(args.limit.unwrap_or(15))
+        }),
+        "repo_fetch" => reply(request, engine().and_then(|engine| engine.repo_fetch())),
+        "repo_pull" => reply(request, engine().and_then(|engine| engine.repo_pull())),
+        "repo_push" => reply(request, engine().and_then(|engine| engine.repo_push())),
         "maintenance" => with_body::<BackendArgs, _>(request, |args| {
             Ok(json!(engine()?.maintenance(args.backend)))
         }),
@@ -318,37 +311,6 @@ fn engine() -> Result<Engine> {
     Engine::open(KitoutContext::discover(None, None)?)
 }
 
-fn machine_info() -> Result<Value> {
-    let machine = Machine::load()?;
-    Ok(json!({
-        "repo": machine.repo.map(|repo| repo.display().to_string()),
-        "host": machine.host,
-        "hostname": kitout_core::machine::hostname(),
-        "configPath": Machine::path()?.display().to_string(),
-        "version": kitout_core::VERSION,
-    }))
-}
-
-fn set_machine(repo: &str, host: &str) -> Result<()> {
-    let repo = kitout_core::paths::expand_home(repo)?;
-    if !repo.is_dir() {
-        return Err(anyhow!("repo: {} does not exist", repo.display()));
-    }
-    let repo = std::fs::canonicalize(&repo)
-        .with_context(|| format!("repo: canonicalize {}", repo.display()))?;
-    let config = kitout_core::Config::load(&repo)?;
-    if !config.hosts.contains_key(host) {
-        return Err(anyhow!(
-            "host {host:?} is not defined in {}",
-            repo.display()
-        ));
-    }
-    let mut machine = Machine::load()?;
-    machine.repo = Some(repo);
-    machine.host = Some(host.to_string());
-    machine.save()
-}
-
 // --- requests and responses -------------------------------------------------
 
 #[derive(Deserialize)]
@@ -365,6 +327,12 @@ struct CloneArgs {
 #[derive(Deserialize)]
 struct RepoArgs {
     repo: String,
+}
+
+#[derive(Deserialize)]
+struct RepoLogArgs {
+    #[serde(default)]
+    limit: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -590,6 +558,7 @@ mod tests {
     use std::net::TcpStream;
 
     use super::*;
+    use serde_json::Value;
 
     /// Sends one request over a real socket, so the checks the server runs on
     /// the wire are the ones under test.

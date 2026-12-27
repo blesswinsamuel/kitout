@@ -433,6 +433,13 @@ export interface RepoChange {
   unstaged: boolean;
 }
 
+export interface RepoCommit {
+  hash: string;
+  subject: string;
+  author: string;
+  date: string;
+}
+
 export interface RepoStatus {
   isGit: boolean;
   branch: string | null;
@@ -672,6 +679,10 @@ export const api = {
     call<JobSnapshot>("jobs_get", { id, after }),
   nixStatus: () => call<NixStatus>("nix_status"),
   repoStatus: () => call<RepoStatus>("repo_status"),
+  repoLog: (limit = 15) => call<RepoCommit[]>("repo_log", { limit }),
+  repoFetch: () => call<string>("repo_fetch"),
+  repoPull: () => call<string>("repo_pull"),
+  repoPush: () => call<string>("repo_push"),
   maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
   setMisePin: (tool: string, version: string) =>
     call<PinBump>("set_mise_pin", { tool, version }),
