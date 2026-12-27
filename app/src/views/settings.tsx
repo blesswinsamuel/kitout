@@ -102,14 +102,14 @@ function WebCard() {
   const status = statusQuery.data;
 
   return (
-    <Card>
-      <CardHeader className="border-b pb-3">
+    <Card className="gap-0 py-0">
+      <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
         <CardTitle className="text-sm">Web UI</CardTitle>
         <CardDescription className="text-xs">
           Serve this UI to a browser on this machine, and through devyard.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3 pt-4 text-xs">
+      <CardContent className="space-y-3 p-4 text-xs">
         <div className="flex items-center justify-between gap-4">
           <Label htmlFor="web-enabled" className="text-xs">
             Serve in a browser
@@ -300,14 +300,14 @@ export function SettingsView({
             </div>
           )}
 
-          <Card>
-            <CardHeader className="border-b pb-3">
+          <Card className="gap-0 py-0">
+            <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
               <CardTitle className="text-sm">Repo</CardTitle>
               <CardDescription className="text-xs">
                 Your dotfiles repo, cloned on this machine.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3 pt-4">
+            <CardContent className="space-y-3 p-4">
               <div className="flex gap-2">
                 <Input
                   value={repo}
@@ -358,7 +358,7 @@ export function SettingsView({
           </Card>
 
           <Card className="gap-0 py-0">
-            <CardHeader className="border-b py-4">
+            <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
               <CardTitle className="text-sm">Host</CardTitle>
               <CardDescription className="text-xs">
                 Which machine in the repo this is.
@@ -409,14 +409,14 @@ export function SettingsView({
 
           {inTauri && !firstRun && <WebCard />}
 
-          <Card>
-            <CardHeader className="border-b pb-3">
+          <Card className="gap-0 py-0">
+            <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
               <CardTitle className="text-sm">Appearance</CardTitle>
               <CardDescription className="text-xs">
-                Workbench palette, following your OS by default.
+                Choose a theme, or follow your system preference.
               </CardDescription>
             </CardHeader>
-            <CardContent className="pt-4">
+            <CardContent className="p-4">
               <Tabs value={theme} onValueChange={setTheme}>
                 <TabsList>
                   <TabsTrigger value="system" className="gap-1.5 text-xs">

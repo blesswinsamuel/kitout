@@ -23,14 +23,14 @@ export function SkillsTab() {
   return (
     <div className="h-full overflow-y-auto p-4 sm:p-5">
       <div className="mx-auto max-w-4xl space-y-4">
-        <Card>
-          <CardHeader className="border-b pb-3">
+        <Card className="gap-0 py-0">
+          <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
             <CardTitle className="text-sm">Skills source</CardTitle>
             <CardDescription className="text-xs">
               Directory in the repo whose subdirectories hold SKILL.md files.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-2 pt-4">
+          <CardContent className="space-y-2 p-4">
             <Field
               label="Source directory"
               hint={
@@ -57,7 +57,7 @@ export function SkillsTab() {
         </Card>
 
         <Card className="gap-0 py-0">
-          <CardHeader className="border-b py-4">
+          <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
             <CardTitle className="text-sm">Skills</CardTitle>
             <CardDescription className="text-xs">
               {a.include.length > 0
@@ -120,7 +120,7 @@ export function SkillsTab() {
         </Card>
 
         <Card className="gap-0 py-0">
-          <CardHeader className="border-b py-4">
+          <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
             <CardTitle className="text-sm">Upstream skills</CardTitle>
             <CardDescription className="text-xs">
               Skills pinned to upstream git repositories in kitout.lock.

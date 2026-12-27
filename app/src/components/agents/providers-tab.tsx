@@ -28,7 +28,7 @@ export function ProvidersTab() {
     <div className="h-full overflow-y-auto p-4 sm:p-5">
       <div className="mx-auto max-w-4xl space-y-4">
         <Card className="gap-0 py-0">
-          <CardHeader className="border-b py-4">
+          <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
             <CardTitle className="text-sm">Providers</CardTitle>
             <CardDescription className="text-xs">
               Endpoints harnesses can use. Keys are secret refs, resolved only at apply time.

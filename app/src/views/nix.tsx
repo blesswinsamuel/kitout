@@ -259,8 +259,8 @@ export function NixView() {
               ]}
             />
 
-            <Card className="py-0">
-              <CardHeader className="py-4">
+            <Card className="gap-0 py-0">
+              <CardHeader className="gap-1 px-4 py-3">
                 <CardTitle className="text-sm">System &amp; housekeeping</CardTitle>
                 <CardDescription className="text-xs">
                   Installed by {flavors[status.flavor]} from the repo&apos;s flake; kitout reads
@@ -294,7 +294,7 @@ export function NixView() {
 
             {status.generations.length > 0 && (
               <Card className="gap-0 py-0">
-                <CardHeader className="border-b py-4">
+                <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
                   <CardTitle className="text-sm">User profile generations</CardTitle>
                   <CardDescription className="text-xs">
                     From nix-env. The current one is what “Delete old generations” keeps.
@@ -303,17 +303,17 @@ export function NixView() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Generation</TableHead>
+                      <TableHead className="pl-4">Generation</TableHead>
                       <TableHead>Created</TableHead>
-                      <TableHead className="text-right">Status</TableHead>
+                      <TableHead className="pr-4 text-right">Status</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {status.generations.map((g) => (
                       <TableRow key={g.number}>
-                        <TableCell className="font-mono text-xs tabular-nums">{g.number}</TableCell>
+                        <TableCell className="pl-4 font-mono text-xs tabular-nums">{g.number}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">{g.date}</TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="pr-4 text-right">
                           {g.current && <ToneBadge tone="success">current</ToneBadge>}
                         </TableCell>
                       </TableRow>
@@ -325,7 +325,7 @@ export function NixView() {
 
             {status.packages.length > 0 && (
               <Card className="gap-0 py-0">
-                <CardHeader className="border-b py-4">
+                <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
                   <CardTitle className="text-sm">Profile packages</CardTitle>
                   <CardDescription className="text-xs">
                     Installed with nix profile, outside the repo&apos;s flake.
@@ -334,19 +334,19 @@ export function NixView() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Name</TableHead>
+                      <TableHead className="pl-4">Name</TableHead>
                       <TableHead>Version</TableHead>
-                      <TableHead className="text-right">Status</TableHead>
+                      <TableHead className="pr-4 text-right">Status</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {status.packages.map((p) => (
                       <TableRow key={p.name}>
-                        <TableCell className="font-mono text-xs">{p.name}</TableCell>
+                        <TableCell className="pl-4 font-mono text-xs">{p.name}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">
                           {p.version ?? "—"}
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="pr-4 text-right">
                           {!p.active && <ToneBadge tone="warning">inactive</ToneBadge>}
                         </TableCell>
                       </TableRow>
@@ -358,7 +358,7 @@ export function NixView() {
 
             {(status.flake?.inputs.length ?? 0) > 0 && (
               <Card className="gap-0 py-0">
-                <CardHeader className="border-b py-4">
+                <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
                   <CardTitle className="text-sm">Flake inputs</CardTitle>
                   <CardDescription className="text-xs">
                     Locked versions in {status.flake!.path}/flake.lock.
@@ -367,19 +367,19 @@ export function NixView() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Input</TableHead>
+                      <TableHead className="pl-4">Input</TableHead>
                       <TableHead>Source</TableHead>
-                      <TableHead className="text-right max-sm:hidden">Updated</TableHead>
+                      <TableHead className="pr-4 text-right max-sm:hidden">Updated</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {status.flake!.inputs.map((input) => (
                       <TableRow key={input.name}>
-                        <TableCell className="font-mono text-xs">{input.name}</TableCell>
+                        <TableCell className="pl-4 font-mono text-xs">{input.name}</TableCell>
                         <TableCell className="whitespace-normal break-all font-mono text-xs text-muted-foreground">
                           {input.source}
                         </TableCell>
-                        <TableCell className="text-right text-xs text-muted-foreground max-sm:hidden">
+                        <TableCell className="pr-4 text-right text-xs text-muted-foreground max-sm:hidden">
                           {date(input.lastModified) ?? "—"}
                         </TableCell>
                       </TableRow>

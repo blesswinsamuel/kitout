@@ -42,7 +42,7 @@ export function OverviewTab() {
         />
 
         <Card className="gap-0 py-0">
-          <CardHeader className="border-b py-4">
+          <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
             <CardTitle className="text-sm">On this host</CardTitle>
             <CardDescription className="text-xs">
               Effective harnesses after all of this host&apos;s profiles are merged, with what is on

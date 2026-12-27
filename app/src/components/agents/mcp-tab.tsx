@@ -192,7 +192,7 @@ export function McpTab() {
     <div className="h-full overflow-y-auto p-4 sm:p-5">
       <div className="mx-auto max-w-4xl space-y-4">
         <Card className="gap-0 py-0">
-          <CardHeader className="border-b py-4">
+          <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
             <CardTitle className="text-sm">MCP servers</CardTitle>
             <CardDescription className="text-xs">
               Shared model-context servers. Applied to every enabled harness that supports MCP;
@@ -411,7 +411,7 @@ export function McpTab() {
         </Card>
 
         <Card className="gap-0 py-0">
-          <CardHeader className="border-b py-4">
+          <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
             <CardTitle className="text-sm">Official MCP registry</CardTitle>
             <CardDescription className="text-xs">
               Search registry.modelcontextprotocol.io for servers and add them to every enabled

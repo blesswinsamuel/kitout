@@ -64,17 +64,17 @@ export function FilesView({ plan }: { plan: Plan | undefined }) {
           <Table>
             <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur">
               <TableRow>
-                <TableHead>Target</TableHead>
+                <TableHead className="pl-4">Target</TableHead>
                 <TableHead className="max-md:hidden">Source</TableHead>
                 <TableHead className="max-md:hidden">Mode</TableHead>
                 <TableHead className="max-md:hidden">Profile</TableHead>
-                <TableHead className="text-right">Status</TableHead>
+                <TableHead className="pr-4 text-right">Status</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {items.map((i) => (
                 <TableRow key={i.id}>
-                  <TableCell className="whitespace-normal font-mono text-xs">
+                  <TableCell className="whitespace-normal pl-4 font-mono text-xs">
                     <div className="break-all">{i.target}</div>
                     <div className="mt-0.5 font-sans text-[11px] text-muted-foreground md:hidden">
                       {[sourceOf(i), i.mode, i.profile].filter(Boolean).join(" · ")}
@@ -85,7 +85,7 @@ export function FilesView({ plan }: { plan: Plan | undefined }) {
                   </TableCell>
                   <TableCell className="text-xs max-md:hidden">{i.mode}</TableCell>
                   <TableCell className="text-xs max-md:hidden">{i.profile}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="pr-4 text-right">
                     <ActionBadge action={i.action} />
                   </TableCell>
                 </TableRow>

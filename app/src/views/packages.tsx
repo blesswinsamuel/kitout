@@ -85,7 +85,7 @@ function PackageRow({
 
   return (
     <TableRow className={cn(pruned && "bg-destructive/5 hover:bg-destructive/10")}>
-      <TableCell className="whitespace-normal text-xs">
+      <TableCell className="whitespace-normal pl-4 text-xs">
         {item.displayName ? (
           <>
             <div className="font-medium">{item.displayName}</div>
@@ -103,7 +103,7 @@ function PackageRow({
         {version}
       </TableCell>
       <TableCell className="text-xs max-md:hidden">{item.profile}</TableCell>
-      <TableCell>
+      <TableCell className="pr-4">
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           {outdated ? (
             <ToneBadge tone="warning">Outdated</ToneBadge>
@@ -376,10 +376,10 @@ export function PackagesView({
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur">
                 <TableRow>
-                  <TableHead>Name</TableHead>
+                  <TableHead className="pl-4">Name</TableHead>
                   <TableHead className="max-md:hidden">Version</TableHead>
                   <TableHead className="max-md:hidden">Profile</TableHead>
-                  <TableHead className="text-right">Status</TableHead>
+                  <TableHead className="pr-4 text-right">Status</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -395,7 +395,7 @@ export function PackagesView({
                 {pruned.length > 0 && (
                   <>
                     <TableRow className="bg-destructive/5 hover:bg-destructive/5">
-                      <TableCell colSpan={4} className="text-xs font-medium text-destructive">
+                      <TableCell colSpan={4} className="pl-4 text-xs font-medium text-destructive">
                         Installed but not listed · {pruned.length} will be pruned
                       </TableCell>
                     </TableRow>

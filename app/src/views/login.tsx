@@ -36,15 +36,17 @@ export function LoginView({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <div className="flex h-full items-center justify-center p-6">
       <form className="w-full max-w-sm" onSubmit={(e) => void submit(e)}>
-        <Card>
-          <CardHeader>
+        <Card className="gap-4 py-5">
+          <CardHeader className="gap-1 px-5">
             <CardTitle className="flex items-center gap-2 text-base">
               <span className="size-2 rounded-full bg-primary" />
               Sign in to kitout
             </CardTitle>
-            <CardDescription>This kitout web UI is protected by a password.</CardDescription>
+            <CardDescription className="text-xs">
+              This kitout web UI is protected by a password.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-3 px-5">
             <Input
               type="password"
               value={password}

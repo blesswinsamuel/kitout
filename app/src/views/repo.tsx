@@ -116,7 +116,7 @@ export function RepoView({
             />
 
             <Card className="gap-0 py-0">
-              <CardHeader className="border-b py-4">
+              <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
                 <CardTitle className="text-sm">Working tree</CardTitle>
                 <CardDescription className="text-xs">
                   Ahead and behind are compared with the remote-tracking ref from the last fetch;
@@ -132,15 +132,15 @@ export function RepoView({
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Path</TableHead>
+                      <TableHead className="pl-4">Path</TableHead>
                       <TableHead>Change</TableHead>
-                      <TableHead className="max-sm:hidden">State</TableHead>
+                      <TableHead className="pr-4 max-sm:hidden">State</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {status.changes.map((change) => (
                       <TableRow key={change.path}>
-                        <TableCell className="font-mono text-xs break-all">
+                        <TableCell className="pl-4 font-mono text-xs break-all">
                           {change.path}
                           <div className="mt-0.5 font-sans text-[11px] text-muted-foreground sm:hidden">
                             {stageLabel(change)}
@@ -151,7 +151,7 @@ export function RepoView({
                             {kindLabels[change.kind]}
                           </ToneBadge>
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground max-sm:hidden">
+                        <TableCell className="pr-4 text-xs text-muted-foreground max-sm:hidden">
                           {stageLabel(change)}
                         </TableCell>
                       </TableRow>

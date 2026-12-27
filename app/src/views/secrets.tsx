@@ -132,7 +132,7 @@ export function SecretsView() {
         <div className="flex-1 overflow-auto">
           <div className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
             <Card className="gap-0 py-0">
-              <CardHeader className="border-b py-4">
+              <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
                 <CardTitle className="text-sm">Secret references</CardTitle>
                 <CardDescription className="text-xs">
                   Used by this host&apos;s providers, MCP servers and templates. Values resolve only
@@ -142,17 +142,17 @@ export function SecretsView() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Reference</TableHead>
+                    <TableHead className="pl-4">Reference</TableHead>
                     <TableHead className="max-md:hidden">Backend</TableHead>
                     <TableHead className="max-sm:hidden">Used by</TableHead>
                     <TableHead className="text-right">Status</TableHead>
-                    <TableHead className="w-0" />
+                    <TableHead className="w-0 pr-4" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {refs.map((secret) => (
                     <TableRow key={secret.reference}>
-                      <TableCell className="align-top whitespace-normal">
+                      <TableCell className="pl-4 align-top whitespace-normal">
                         <div className="font-mono text-xs break-all">{secret.reference}</div>
                         {secret.error && (
                           <div className="mt-1 max-w-md text-xs break-words text-destructive">
@@ -203,7 +203,7 @@ export function SecretsView() {
                           <ToneBadge tone="danger">unresolved</ToneBadge>
                         )}
                       </TableCell>
-                      <TableCell className="align-top text-right">
+                      <TableCell className="pr-4 align-top text-right">
                         {secret.backend === "keychain" && (
                           <Button
                             size="sm"

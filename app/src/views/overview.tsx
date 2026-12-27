@@ -108,14 +108,14 @@ export function OverviewView({
           />
 
           <div className="grid gap-4 md:grid-cols-2">
-            <Card>
-              <CardHeader className="border-b pb-3">
+            <Card className="gap-0 py-0">
+              <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
                 <CardTitle className="text-sm">This machine</CardTitle>
                 <CardDescription className="text-xs">
                   Profiles merge in order; later ones win.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-3 pt-4 text-xs">
+              <CardContent className="space-y-2.5 p-4 text-xs">
                 <div className="flex items-center gap-2">
                   <span className="w-16 shrink-0 text-muted-foreground">Host</span>
                   <span className="font-mono font-medium">{overview?.host}</span>
@@ -155,7 +155,7 @@ export function OverviewView({
             </Card>
 
             <Card className="gap-0 py-0">
-              <CardHeader className="border-b py-4">
+              <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
                 <CardTitle className="text-sm">Hosts in this repo</CardTitle>
                 <CardDescription className="text-xs">
                   Every host declared in kitout.yaml.
