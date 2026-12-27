@@ -59,6 +59,7 @@ pub struct RemoteStatus {
     pub reachable: bool,
     pub host: Option<String>,
     pub version: Option<String>,
+    pub outdated: bool,
     pub repo: Option<String>,
     pub profiles: Vec<String>,
     #[ts(type = "number")]
@@ -184,6 +185,24 @@ pub struct RemoteInstallResult {
     pub output: String,
 }
 
+/// Compares `major.minor.patch` components (ignoring optional leading `v` or
+/// prerelease suffix) and returns `true` when `remote` is older than `local`.
+pub fn is_version_older(remote: &str, local: &str) -> bool {
+    fn parse(v: &str) -> Option<(u64, u64, u64)> {
+        let core = v.trim().strip_prefix('v').unwrap_or(v.trim());
+        let core = core.split(['-', '+']).next()?;
+        let mut parts = core.split('.');
+        let major = parts.next()?.parse().ok()?;
+        let minor = parts.next().unwrap_or("0").parse().ok()?;
+        let patch = parts.next().unwrap_or("0").parse().ok()?;
+        Some((major, minor, patch))
+    }
+    match (parse(remote), parse(local)) {
+        (Some(r), Some(l)) => r < l,
+        _ => false,
+    }
+}
+
 /// Validates a release tag (e.g. `v0.2.0`) before interpolating into URLs/args.
 pub fn normalize_release_version(version: Option<&str>) -> Result<String> {
     let raw = version.unwrap_or("").trim();
@@ -230,10 +249,16 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 if command -v curl >/dev/null 2>&1; then
-  curl -fsSL "${BASE_URL}/${ARCHIVE}" -o "${TMP}/${ARCHIVE}"
+  if ! curl -fsSL "${BASE_URL}/${ARCHIVE}" -o "${TMP}/${ARCHIVE}"; then
+    echo "failed to download ${BASE_URL}/${ARCHIVE} (release may not exist yet or is still building)" >&2
+    exit 1
+  fi
   curl -fsSL "${BASE_URL}/${ARCHIVE}.sha256" -o "${TMP}/${ARCHIVE}.sha256"
 elif command -v wget >/dev/null 2>&1; then
-  wget -qO "${TMP}/${ARCHIVE}" "${BASE_URL}/${ARCHIVE}"
+  if ! wget -qO "${TMP}/${ARCHIVE}" "${BASE_URL}/${ARCHIVE}"; then
+    echo "failed to download ${BASE_URL}/${ARCHIVE} (release may not exist yet or is still building)" >&2
+    exit 1
+  fi
   wget -qO "${TMP}/${ARCHIVE}.sha256" "${BASE_URL}/${ARCHIVE}.sha256"
 else
   echo "neither curl nor wget is installed on the remote" >&2
@@ -370,6 +395,7 @@ pub fn probe_remote(remote: &RemoteMachine, exec: &dyn Executor) -> RemoteStatus
         reachable: false,
         host: None,
         version: None,
+        outdated: false,
         repo: None,
         profiles: Vec::new(),
         ok_count: 0,
@@ -391,6 +417,7 @@ pub fn probe_remote(remote: &RemoteMachine, exec: &dyn Executor) -> RemoteStatus
 
     status.reachable = true;
     status.host = Some(overview.host);
+    status.outdated = is_version_older(&overview.version, VERSION);
     status.version = Some(overview.version);
     status.repo = Some(overview.repo);
     status.profiles = overview.profiles;
@@ -751,6 +778,16 @@ mod tests {
         let status = probe_remote(&sample_remote(), &fake);
         assert!(!status.reachable);
         assert!(status.error.as_deref().unwrap().contains("ssh"));
+    }
+
+    #[test]
+    fn is_version_older_compares_semver_triples() {
+        assert!(is_version_older("0.1.0", "0.2.0"));
+        assert!(is_version_older("v0.1.9", "0.2.0"));
+        assert!(is_version_older("0.2.0", "0.2.1"));
+        assert!(!is_version_older("0.2.0", "0.2.0"));
+        assert!(!is_version_older("0.3.0", "0.2.0"));
+        assert!(!is_version_older("dev", "0.2.0"));
     }
 
     #[test]

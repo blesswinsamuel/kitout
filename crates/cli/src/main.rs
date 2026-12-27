@@ -667,14 +667,21 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 } else {
                     for s in statuses {
                         if s.reachable {
+                            let outdated = if s.outdated {
+                                format!("  (outdated; run `kitout machines install {}`)", s.name)
+                            } else {
+                                String::new()
+                            };
                             println!(
-                                "{:<18} {:<8} host={}  pending={}  conflicts={}  blocked={}",
+                                "{:<18} {:<8} host={}  v={}  pending={}  conflicts={}  blocked={}{}",
                                 s.name,
                                 "online",
                                 s.host.as_deref().unwrap_or("-"),
+                                s.version.as_deref().unwrap_or("?"),
                                 s.pending_count,
                                 s.conflict_count,
                                 s.blocked_count,
+                                outdated,
                             );
                         } else {
                             println!(

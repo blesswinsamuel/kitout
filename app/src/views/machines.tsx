@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowUpCircle,
   Download,
   FileDiff,
   Play,
@@ -56,6 +57,7 @@ export function MachinesView() {
   const [removing, setRemoving] = useState(false);
 
   const [installTarget, setInstallTarget] = useState<RemoteMachine | null>(null);
+  const [installIsUpgrade, setInstallIsUpgrade] = useState(false);
   const [installVersion, setInstallVersion] = useState("");
   const [installing, setInstalling] = useState(false);
 
@@ -138,8 +140,9 @@ export function MachinesView() {
     }
   };
 
-  const openInstall = (remote: RemoteMachine) => {
+  const openInstall = (remote: RemoteMachine, isUpgrade: boolean) => {
     setInstallTarget(remote);
+    setInstallIsUpgrade(isUpgrade);
     setInstallVersion("");
   };
 
@@ -355,6 +358,9 @@ export function MachinesView() {
                           ) : (
                             <ToneBadge tone="neutral">Unknown</ToneBadge>
                           )}
+                          {status?.reachable && status.outdated && (
+                            <ToneBadge tone="warning">Update available</ToneBadge>
+                          )}
                         </div>
                         <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs">
                           <span className="inline-flex items-center gap-1">
@@ -369,12 +375,22 @@ export function MachinesView() {
                       <div className="flex shrink-0 items-center gap-1.5">
                         <Button
                           size="sm"
-                          variant={status && !status.reachable ? "default" : "outline"}
-                          onClick={() => openInstall(remote)}
-                          title="Install or update kitout CLI over SSH"
+                          variant={
+                            status && (!status.reachable || status.outdated)
+                              ? "default"
+                              : "outline"
+                          }
+                          onClick={() => openInstall(remote, Boolean(status?.outdated))}
+                          title={
+                            status?.outdated
+                              ? "Upgrade kitout CLI over SSH"
+                              : "Install or update kitout CLI over SSH"
+                          }
                         >
-                          <Download />
-                          <span className="max-sm:hidden">Install CLI</span>
+                          {status?.outdated ? <ArrowUpCircle /> : <Download />}
+                          <span className="max-sm:hidden">
+                            {status?.outdated ? "Upgrade CLI" : "Install CLI"}
+                          </span>
                         </Button>
                         <Button
                           size="sm"
@@ -520,7 +536,11 @@ export function MachinesView() {
       <ResponsiveDialog
         open={installTarget !== null}
         onOpenChange={(open) => !installing && !open && setInstallTarget(null)}
-        title={`Install kitout CLI on ${installTarget?.name ?? "remote"}`}
+        title={
+          installIsUpgrade
+            ? `Upgrade kitout CLI on ${installTarget?.name ?? "remote"}`
+            : `Install kitout CLI on ${installTarget?.name ?? "remote"}`
+        }
         description="Downloads the matching GitHub Release tarball over SSH, verifies its SHA-256 checksum, and installs it to the remote path."
         className="sm:max-w-md"
         footer={
@@ -539,8 +559,16 @@ export function MachinesView() {
               form="install-remote-form"
               disabled={installing}
             >
-              <Download />
-              <span>{installing ? "Installing…" : "Install"}</span>
+              {installIsUpgrade ? <ArrowUpCircle /> : <Download />}
+              <span>
+                {installing
+                  ? installIsUpgrade
+                    ? "Upgrading…"
+                    : "Installing…"
+                  : installIsUpgrade
+                    ? "Upgrade"
+                    : "Install"}
+              </span>
             </Button>
           </>
         }

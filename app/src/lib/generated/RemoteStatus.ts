@@ -3,4 +3,4 @@
 /**
  * Live summary of a configured remote machine.
  */
-export type RemoteStatus = { name: string, target: string, port: number | null, binary: string | null, reachable: boolean, host: string | null, version: string | null, repo: string | null, profiles: Array<string>, okCount: number, pendingCount: number, conflictCount: number, blockedCount: number, error: string | null, };
+export type RemoteStatus = { name: string, target: string, port: number | null, binary: string | null, reachable: boolean, host: string | null, version: string | null, outdated: boolean, repo: string | null, profiles: Array<string>, okCount: number, pendingCount: number, conflictCount: number, blockedCount: number, error: string | null, };
