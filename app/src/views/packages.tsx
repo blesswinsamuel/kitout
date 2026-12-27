@@ -9,14 +9,7 @@ import { CommandBlock, RunCommandDialog } from "@/components/run-command-dialog"
 import { ToneBadge } from "@/components/tone-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import {
   Table,
   TableBody,
@@ -430,23 +423,14 @@ export function PackagesView({
         onConfirm={() => pendingUpgrade && void runUpgrade(pendingUpgrade)}
       />
 
-      <Dialog
+      <ResponsiveDialog
         open={pendingPin !== null}
         onOpenChange={(open) => !open && setPendingPin(null)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              Update pin for {pendingPin ? labelOf(pendingPin) : ""}
-            </DialogTitle>
-            <DialogDescription>
-              This rewrites the version in kitout.yaml
-              {pendingPin?.profile ? ` (profile ${pendingPin.profile})` : ""}. Reconcile mise
-              afterwards to install it.
-            </DialogDescription>
-          </DialogHeader>
-          <CommandBlock command={pinChange} />
-          <DialogFooter>
+        title={`Update pin for ${pendingPin ? labelOf(pendingPin) : ""}`}
+        description={`This rewrites the version in kitout.yaml${pendingPin?.profile ? ` (profile ${pendingPin.profile})` : ""}. Reconcile mise afterwards to install it.`}
+        className="sm:max-w-md"
+        footer={
+          <>
             <Button size="sm" variant="outline" onClick={() => setPendingPin(null)}>
               Cancel
             </Button>
@@ -457,9 +441,11 @@ export function PackagesView({
             >
               {pinning ? "Updating…" : "Update pin"}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      >
+        <CommandBlock command={pinChange} />
+      </ResponsiveDialog>
     </div>
   );
 }

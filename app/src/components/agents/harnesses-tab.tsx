@@ -4,13 +4,7 @@ import { OptionSelect } from "@/components/option-select";
 import { SearchableCombobox } from "@/components/searchable-combobox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { api, errorMessage, type CatalogModel, type HarnessPreviewFile } from "@/lib/api";
@@ -633,46 +627,41 @@ export function HarnessesTab() {
         )}
       </section>
 
-      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              Config preview · {id ? (knownEntry?.label ?? id) : ""}
-            </DialogTitle>
-            <DialogDescription>
-              Saved keys kitout merges into this harness&apos;s config files. Secret refs stay
-              redacted as placeholders.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="max-h-[65vh] space-y-4 overflow-y-auto">
-            {previewLoading ? (
-              <div className="py-6 text-center text-xs text-muted-foreground">
-                Rendering preview…
-              </div>
-            ) : previewError ? (
-              <div className="rounded-md border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive">
-                {previewError}
-              </div>
-            ) : previewFiles.length === 0 ? (
-              <div className="py-6 text-center text-xs text-muted-foreground">
-                No merged config files for this harness yet. Save your changes first.
-              </div>
-            ) : (
-              previewFiles.map((file) => (
-                <div key={file.target} className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-mono font-medium">{file.target}</span>
-                    <Badge variant="secondary">{file.format}</Badge>
-                  </div>
-                  <pre className="overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-5">
-                    {file.content}
-                  </pre>
+      <ResponsiveDialog
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        title={`Config preview · ${id ? (knownEntry?.label ?? id) : ""}`}
+        description="Saved keys kitout merges into this harness's config files. Secret refs stay redacted as placeholders."
+        className="sm:max-w-2xl"
+      >
+        <div className="max-h-[65vh] space-y-4 overflow-y-auto">
+          {previewLoading ? (
+            <div className="py-6 text-center text-xs text-muted-foreground">
+              Rendering preview…
+            </div>
+          ) : previewError ? (
+            <div className="rounded-md border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive">
+              {previewError}
+            </div>
+          ) : previewFiles.length === 0 ? (
+            <div className="py-6 text-center text-xs text-muted-foreground">
+              No merged config files for this harness yet. Save your changes first.
+            </div>
+          ) : (
+            previewFiles.map((file) => (
+              <div key={file.target} className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-mono font-medium">{file.target}</span>
+                  <Badge variant="secondary">{file.format}</Badge>
                 </div>
-              ))
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+                <pre className="overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-5">
+                  {file.content}
+                </pre>
+              </div>
+            ))
+          )}
+        </div>
+      </ResponsiveDialog>
     </div>
   );
 }

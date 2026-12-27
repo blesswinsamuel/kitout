@@ -8,14 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -234,56 +227,56 @@ export function SecretsView() {
         </div>
       )}
 
-      <Dialog open={target !== null} onOpenChange={(open) => !open && closeSet()}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Store in keychain</DialogTitle>
-            <DialogDescription>
-              Saves the value in the OS keychain. kitout never writes it to the repo or state.
-            </DialogDescription>
-          </DialogHeader>
-          {target && (
-            <div className="space-y-3">
-              <div className="rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs break-all">
-                {target.reference}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="secret-value" className="text-xs text-muted-foreground">
-                  Value
-                </Label>
-                <Input
-                  id="secret-value"
-                  type="password"
-                  value={value}
-                  onChange={(e) => setValue(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && value && !saving) void save();
-                  }}
-                  placeholder="Paste the secret value"
-                  autoComplete="off"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Used in place of the reference during plan and apply.
-                </p>
-              </div>
-              {saveError && (
-                <Alert variant="destructive">
-                  <TriangleAlert className="size-4" />
-                  <AlertDescription>{saveError}</AlertDescription>
-                </Alert>
-              )}
-            </div>
-          )}
-          <DialogFooter>
+      <ResponsiveDialog
+        open={target !== null}
+        onOpenChange={(open) => !open && closeSet()}
+        title="Store in keychain"
+        description="Saves the value in the OS keychain. kitout never writes it to the repo or state."
+        className="sm:max-w-md"
+        footer={
+          <>
             <Button size="sm" variant="outline" onClick={closeSet} disabled={saving}>
               Cancel
             </Button>
             <Button size="sm" onClick={() => void save()} disabled={!value || saving}>
               {saving ? "Saving…" : "Save"}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      >
+        {target && (
+          <div className="space-y-3">
+            <div className="rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs break-all">
+              {target.reference}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="secret-value" className="text-xs text-muted-foreground">
+                Value
+              </Label>
+              <Input
+                id="secret-value"
+                type="password"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && value && !saving) void save();
+                }}
+                placeholder="Paste the secret value"
+                autoComplete="off"
+              />
+              <p className="text-xs text-muted-foreground">
+                Used in place of the reference during plan and apply.
+              </p>
+            </div>
+            {saveError && (
+              <Alert variant="destructive">
+                <TriangleAlert className="size-4" />
+                <AlertDescription>{saveError}</AlertDescription>
+              </Alert>
+            )}
+          </div>
+        )}
+      </ResponsiveDialog>
     </div>
   );
 }

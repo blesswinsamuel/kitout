@@ -14,13 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import {
   Table,
   TableBody,
@@ -410,104 +404,13 @@ export function NixView() {
         onConfirm={() => pending && void run(pending)}
       />
 
-      <Dialog open={switchOpen} onOpenChange={(open) => !open && closeSwitch()}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Switch system</DialogTitle>
-          </DialogHeader>
-          {switching && (
-            <ApplyProgressBar
-              className="rounded-md border"
-              label={
-                currentJob?.label ??
-                (switchPhase === "previewing" ? "Preview switch" : "Switch system")
-              }
-              progress={currentJob?.progress ?? null}
-              onShowLog={() => jobs.setLogOpen(true)}
-            />
-          )}
-          <div className="space-y-3 text-xs">
-            {switchPhase === "previewing" && (
-              <p className="text-muted-foreground">
-                Building the system from the repo&apos;s flake and comparing it with the running
-                one…
-              </p>
-            )}
-            {switchError && (
-              <Alert variant="destructive">
-                <TriangleAlert className="size-4" />
-                <AlertDescription>{switchError}</AlertDescription>
-              </Alert>
-            )}
-            {switchPlan && (
-              <>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  <span className="font-mono">{switchPlan.flake}</span>
-                  {switchPlan.currentGeneration != null && switchPlan.nextGeneration != null && (
-                    <span>
-                      generation {switchPlan.currentGeneration} → {switchPlan.nextGeneration}
-                    </span>
-                  )}
-                  {switchPlan.sizeBefore && switchPlan.sizeAfter && (
-                    <span>
-                      closure {switchPlan.sizeBefore} → {switchPlan.sizeAfter}
-                    </span>
-                  )}
-                </div>
-                <CommandBlock command={switchPlan.command} />
-                {switchPlan.warnings.length > 0 && (
-                  <div className="space-y-1 rounded-md border border-warning-foreground/25 bg-warning px-3 py-2 text-warning-foreground">
-                    {switchPlan.warnings.map((warning, idx) => (
-                      <div key={idx} className="flex items-start gap-1.5">
-                        <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-                        <span>{warning}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {switchPlan.upToDate ? (
-                  <p className="text-muted-foreground">
-                    Already running the system this repo builds.
-                  </p>
-                ) : switchPlan.changes.length === 0 ? (
-                  <p className="text-muted-foreground">No package changes in the closure.</p>
-                ) : (
-                  <div className="overflow-hidden rounded-md border">
-                    <div className="flex flex-wrap items-center gap-1.5 border-b bg-muted/40 px-2 py-1.5">
-                      {changeOrder.map((kind) => {
-                        const n = countChanges(switchPlan, kind);
-                        if (n === 0) return null;
-                        return (
-                          <ToneBadge key={kind} tone={changeTones[kind]}>
-                            {n} {changeLabels[kind]}
-                          </ToneBadge>
-                        );
-                      })}
-                    </div>
-                    <div className="max-h-56 divide-y overflow-auto">
-                      {orderedChanges(switchPlan).map((change, idx) => (
-                        <div key={`${change.name}-${idx}`} className="flex items-baseline gap-2 px-2.5 py-1.5">
-                          <div className="min-w-0 flex-1">
-                            <span className="font-mono text-xs">{change.name}</span>
-                            <span className="ml-2 text-muted-foreground">
-                              {changeVersions(change.from, change.to)}
-                            </span>
-                          </div>
-                          <ToneBadge tone={changeTones[change.kind]}>
-                            {changeLabels[change.kind]}
-                          </ToneBadge>
-                          <span className="w-20 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">
-                            {change.sizeDelta ?? ""}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-          <DialogFooter>
+      <ResponsiveDialog
+        open={switchOpen}
+        onOpenChange={(open) => !open && closeSwitch()}
+        title="Switch system"
+        className="sm:max-w-lg"
+        footer={
+          <>
             {switchError && jobLines.length > 0 && (
               <Button size="sm" variant="ghost" onClick={() => jobs.setLogOpen(true)}>
                 Log
@@ -533,9 +436,102 @@ export function NixView() {
                   : `Switch to generation ${switchPlan.nextGeneration}`}
               </Button>
             )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      >
+        {switching && (
+          <ApplyProgressBar
+            className="rounded-md border"
+            label={
+              currentJob?.label ??
+              (switchPhase === "previewing" ? "Preview switch" : "Switch system")
+            }
+            progress={currentJob?.progress ?? null}
+            onShowLog={() => jobs.setLogOpen(true)}
+          />
+        )}
+        <div className="space-y-3 text-xs">
+          {switchPhase === "previewing" && (
+            <p className="text-muted-foreground">
+              Building the system from the repo&apos;s flake and comparing it with the running
+              one…
+            </p>
+          )}
+          {switchError && (
+            <Alert variant="destructive">
+              <TriangleAlert className="size-4" />
+              <AlertDescription>{switchError}</AlertDescription>
+            </Alert>
+          )}
+          {switchPlan && (
+            <>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                <span className="font-mono">{switchPlan.flake}</span>
+                {switchPlan.currentGeneration != null && switchPlan.nextGeneration != null && (
+                  <span>
+                    generation {switchPlan.currentGeneration} → {switchPlan.nextGeneration}
+                  </span>
+                )}
+                {switchPlan.sizeBefore && switchPlan.sizeAfter && (
+                  <span>
+                    closure {switchPlan.sizeBefore} → {switchPlan.sizeAfter}
+                  </span>
+                )}
+              </div>
+              <CommandBlock command={switchPlan.command} />
+              {switchPlan.warnings.length > 0 && (
+                <div className="space-y-1 rounded-md border border-warning-foreground/25 bg-warning px-3 py-2 text-warning-foreground">
+                  {switchPlan.warnings.map((warning, idx) => (
+                    <div key={idx} className="flex items-start gap-1.5">
+                      <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                      <span>{warning}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {switchPlan.upToDate ? (
+                <p className="text-muted-foreground">
+                  Already running the system this repo builds.
+                </p>
+              ) : switchPlan.changes.length === 0 ? (
+                <p className="text-muted-foreground">No package changes in the closure.</p>
+              ) : (
+                <div className="overflow-hidden rounded-md border">
+                  <div className="flex flex-wrap items-center gap-1.5 border-b bg-muted/40 px-2 py-1.5">
+                    {changeOrder.map((kind) => {
+                      const n = countChanges(switchPlan, kind);
+                      if (n === 0) return null;
+                      return (
+                        <ToneBadge key={kind} tone={changeTones[kind]}>
+                          {n} {changeLabels[kind]}
+                        </ToneBadge>
+                      );
+                    })}
+                  </div>
+                  <div className="max-h-56 divide-y overflow-auto">
+                    {orderedChanges(switchPlan).map((change, idx) => (
+                      <div key={`${change.name}-${idx}`} className="flex items-baseline gap-2 px-2.5 py-1.5">
+                        <div className="min-w-0 flex-1">
+                          <span className="font-mono text-xs">{change.name}</span>
+                          <span className="ml-2 text-muted-foreground">
+                            {changeVersions(change.from, change.to)}
+                          </span>
+                        </div>
+                        <ToneBadge tone={changeTones[change.kind]}>
+                          {changeLabels[change.kind]}
+                        </ToneBadge>
+                        <span className="w-20 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">
+                          {change.sizeDelta ?? ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </ResponsiveDialog>
     </div>
   );
 }

@@ -13,14 +13,7 @@ import { OptionSelect } from "@/components/option-select";
 import { ErrorState, LoadingState, PageHeader } from "@/components/page";
 import { ToneBadge } from "@/components/tone-badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { hasAgents, tabIds, type TabId } from "@/lib/agents";
@@ -246,52 +239,16 @@ export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void })
           </>
         ) : null}
 
-        <Dialog
+        <ResponsiveDialog
           open={addHarnessOpen}
           onOpenChange={(open) => {
             if (!open) closeAddHarness();
             else setAddHarnessOpen(true);
           }}
-        >
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Add custom harness</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-3">
-              <Field label="Harness id" hint="Short identifier written to kitout.yaml.">
-                <Input
-                  value={newHarness}
-                  onChange={(e) => setNewHarness(e.target.value)}
-                  placeholder="another-harness"
-                  aria-label="New harness name"
-                  className="font-mono text-xs"
-                />
-              </Field>
-              <Field
-                label="Skills directory"
-                hint="Required for custom harnesses: a ~/… or absolute path."
-              >
-                <Input
-                  value={newDir}
-                  onChange={(e) => setNewDir(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && canAddHarness) {
-                      addHarness();
-                      setAddHarnessOpen(false);
-                    }
-                  }}
-                  placeholder="~/.another-agent/skills"
-                  aria-label="New harness skills directory"
-                  className="font-mono text-xs"
-                />
-              </Field>
-              {newHarness.trim() && allHarnessIds.includes(newHarness.trim()) && (
-                <div className="text-xs text-destructive">
-                  A harness with this id already exists.
-                </div>
-              )}
-            </div>
-            <DialogFooter>
+          title="Add custom harness"
+          className="sm:max-w-md"
+          footer={
+            <>
               <Button size="sm" variant="outline" onClick={closeAddHarness}>
                 Cancel
               </Button>
@@ -305,37 +262,58 @@ export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void })
               >
                 <Plus className="size-3.5" /> Add harness
               </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <Field label="Harness id" hint="Short identifier written to kitout.yaml.">
+              <Input
+                value={newHarness}
+                onChange={(e) => setNewHarness(e.target.value)}
+                placeholder="another-harness"
+                aria-label="New harness name"
+                className="font-mono text-xs"
+              />
+            </Field>
+            <Field
+              label="Skills directory"
+              hint="Required for custom harnesses: a ~/… or absolute path."
+            >
+              <Input
+                value={newDir}
+                onChange={(e) => setNewDir(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && canAddHarness) {
+                    addHarness();
+                    setAddHarnessOpen(false);
+                  }
+                }}
+                placeholder="~/.another-agent/skills"
+                aria-label="New harness skills directory"
+                className="font-mono text-xs"
+              />
+            </Field>
+            {newHarness.trim() && allHarnessIds.includes(newHarness.trim()) && (
+              <div className="text-xs text-destructive">
+                A harness with this id already exists.
+              </div>
+            )}
+          </div>
+        </ResponsiveDialog>
 
-        <Dialog open={diffOpen} onOpenChange={setDiffOpen}>
-          <DialogContent className="sm:max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>Review kitout.yaml changes</DialogTitle>
-              <DialogDescription>
-                Exact diff for profile{" "}
-                <span className="font-mono">{activeProfile?.profile}</span> before saving.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="max-h-[60vh] overflow-y-auto">
-              {diffLoading ? (
-                <div className="py-6 text-center text-xs text-muted-foreground">
-                  Computing YAML diff…
-                </div>
-              ) : diffError ? (
-                <div className="rounded-md border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive">
-                  {diffError}
-                </div>
-              ) : diffText ? (
-                <DiffView diff={diffText} />
-              ) : (
-                <div className="py-6 text-center text-xs text-muted-foreground">
-                  No changes to kitout.yaml.
-                </div>
-              )}
-            </div>
-            <DialogFooter>
+        <ResponsiveDialog
+          open={diffOpen}
+          onOpenChange={setDiffOpen}
+          title="Review kitout.yaml changes"
+          description={
+            <>
+              Exact diff for profile{" "}
+              <span className="font-mono">{activeProfile?.profile}</span> before saving.
+            </>
+          }
+          className="sm:max-w-2xl"
+          footer={
+            <>
               <Button size="sm" variant="outline" onClick={() => setDiffOpen(false)}>
                 Close
               </Button>
@@ -349,9 +327,27 @@ export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void })
               >
                 {saving ? "Saving…" : "Save to kitout.yaml"}
               </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+            </>
+          }
+        >
+          <div className="max-h-[60vh] overflow-y-auto">
+            {diffLoading ? (
+              <div className="py-6 text-center text-xs text-muted-foreground">
+                Computing YAML diff…
+              </div>
+            ) : diffError ? (
+              <div className="rounded-md border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive">
+                {diffError}
+              </div>
+            ) : diffText ? (
+              <DiffView diff={diffText} />
+            ) : (
+              <div className="py-6 text-center text-xs text-muted-foreground">
+                No changes to kitout.yaml.
+              </div>
+            )}
+          </div>
+        </ResponsiveDialog>
       </div>
     </AgentsProvider>
   );
