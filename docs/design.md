@@ -500,9 +500,12 @@ Built on the same core as the CLI. Looks and behaves like a native app:
 overlay title bar with the traffic lights, sidebar navigation, system font,
 light/dark following the OS, no text selection on chrome.
 
-UI stack: SolidJS, Tailwind CSS v4, `lucide-solid` icons, and Zaidan
-components (kobalte style) in `app/src/components/ui`, generated with the
-shadcn CLI and not hand-edited.
+UI stack: React 19, TanStack Query, Tailwind CSS v4, `lucide-react` icons,
+and official shadcn/ui (`base-mira` / `@base-ui/react`, Zinc + Teal theme)
+components in `app/src/components/ui`, generated with the shadcn CLI and
+not hand-edited. Shared core API types are exported to
+`app/src/lib/generated/` via `ts-rs`, and the browser server (`kitout-web`)
+uses `axum` with SSE streaming for live job output.
 
 Screens:
 
@@ -523,7 +526,7 @@ The app runs in the tray and can notify on drift. It never auto-applies.
 
 ## Stack
 
-**Rust + Tauri 2**, SolidJS frontend. (Decided.)
+**Rust + Tauri 2**, React 19 + shadcn/ui frontend. (Decided.)
 
 - Desktop is now a first-class target. Tauri 2 is stable, with tray,
   updater, signing and small binaries. Wails v3 (the Go option) is not
