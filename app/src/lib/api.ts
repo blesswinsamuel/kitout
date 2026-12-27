@@ -133,6 +133,21 @@ export type JobRequest =
 
 export type ProviderApi = "openai" | "openai-responses" | "anthropic" | "google";
 
+export interface ProviderTestResult {
+  ok: boolean;
+  url: string;
+  latencyMs: number;
+  modelCount: number | null;
+  sampleModels: string[];
+  error: string | null;
+}
+
+export interface HarnessPreviewFile {
+  target: string;
+  format: "jsonc" | "toml" | "yaml";
+  content: string;
+}
+
 export interface Provider {
   /** Display name; defaults to the provider id. */
   name?: string;
@@ -709,6 +724,10 @@ export const api = {
   models: (refresh = false) => call<ModelsCatalog>("models", { refresh }),
   /** Searches the official MCP registry; only called when the user asks. */
   mcpSearch: (query: string) => call<McpSearchResults>("mcp_search", { query }),
+  /** Pings a provider's /models endpoint; resolves secret refs in memory only. */
+  testProvider: (provider: Provider) => call<ProviderTestResult>("test_provider", { provider }),
+  /** Renders the merged config files kitout will write for a harness (secrets redacted). */
+  previewHarness: (harness: string) => call<HarnessPreviewFile[]>("preview_harness", { harness }),
   jobsStart: (request: JobRequest) => call<JobSnapshot>("jobs_start", { request }),
   jobsCurrent: () => call<JobSnapshot | null>("jobs_current"),
   jobsLatest: () => call<JobSnapshot | null>("jobs_latest"),

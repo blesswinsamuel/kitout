@@ -206,6 +206,18 @@ async fn mcp_search(query: String) -> CmdResult<kitout_core::mcp_registry::Searc
     blocking(move || engine()?.mcp_search(&query)).await
 }
 
+#[tauri::command]
+async fn test_provider(
+    provider: kitout_core::config::Provider,
+) -> CmdResult<kitout_core::ProviderTestResult> {
+    blocking(move || engine()?.test_provider(&provider)).await
+}
+
+#[tauri::command]
+async fn preview_harness(harness: String) -> CmdResult<Vec<kitout_core::HarnessPreviewFile>> {
+    blocking(move || engine()?.preview_harness(&harness)).await
+}
+
 /// The housekeeping commands a package backend offers.
 #[tauri::command]
 async fn maintenance(backend: PackageBackend) -> CmdResult<Vec<MaintenanceInfo>> {
@@ -390,6 +402,8 @@ pub fn run() {
             skills_update,
             models,
             mcp_search,
+            test_provider,
+            preview_harness,
             maintenance,
             set_mise_pin,
             web_status,

@@ -1,12 +1,19 @@
 import { useMemo, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { FileCode2, Plus, Trash2 } from "lucide-react";
 import { OptionSelect } from "@/components/option-select";
 import { SearchableCombobox } from "@/components/searchable-combobox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import type { CatalogModel } from "@/lib/api";
+import { api, errorMessage, type CatalogModel, type HarnessPreviewFile } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
   Field,
@@ -206,6 +213,25 @@ function FallbacksEditor({
 
 export function HarnessesTab() {
   const a = useAgents();
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewFiles, setPreviewFiles] = useState<HarnessPreviewFile[]>([]);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  const openPreview = async (harnessId: string) => {
+    setPreviewOpen(true);
+    setPreviewLoading(true);
+    setPreviewError(null);
+    setPreviewFiles([]);
+    try {
+      setPreviewFiles(await api.previewHarness(harnessId));
+    } catch (e) {
+      setPreviewError(errorMessage(e));
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
   const id = a.selectedHarness;
   const knownEntry = id ? a.knownById.get(id) : undefined;
   const settings = id ? a.draft.harnesses?.[id] : undefined;
@@ -308,6 +334,16 @@ export function HarnessesTab() {
                 <div className="font-mono text-xs text-muted-foreground">{id}</div>
               </div>
               <div className="flex items-center gap-2">
+                {active && (knownEntry?.providerConfig || knownEntry?.mcpConfig) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void openPreview(id)}
+                    title="Preview merged config keys (secrets redacted)"
+                  >
+                    <FileCode2 /> Preview
+                  </Button>
+                )}
                 <label className="flex items-center gap-2 text-xs">
                   <span className="text-muted-foreground">
                     {a.enabled(id) ? "Enabled" : "Disabled"}
@@ -596,6 +632,47 @@ export function HarnessesTab() {
           </div>
         )}
       </section>
+
+      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              Config preview · {id ? (knownEntry?.label ?? id) : ""}
+            </DialogTitle>
+            <DialogDescription>
+              Saved keys kitout merges into this harness&apos;s config files. Secret refs stay
+              redacted as placeholders.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[65vh] space-y-4 overflow-y-auto">
+            {previewLoading ? (
+              <div className="py-6 text-center text-xs text-muted-foreground">
+                Rendering preview…
+              </div>
+            ) : previewError ? (
+              <div className="rounded-md border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive">
+                {previewError}
+              </div>
+            ) : previewFiles.length === 0 ? (
+              <div className="py-6 text-center text-xs text-muted-foreground">
+                No merged config files for this harness yet. Save your changes first.
+              </div>
+            ) : (
+              previewFiles.map((file) => (
+                <div key={file.target} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-mono font-medium">{file.target}</span>
+                    <Badge variant="secondary">{file.format}</Badge>
+                  </div>
+                  <pre className="overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-5">
+                    {file.content}
+                  </pre>
+                </div>
+              ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

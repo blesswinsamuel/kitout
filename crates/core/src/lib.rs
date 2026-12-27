@@ -19,6 +19,7 @@ pub mod nix;
 pub mod ops;
 pub mod packages;
 pub mod paths;
+pub mod provider_check;
 pub mod providers;
 pub mod repo;
 pub mod resolve;
@@ -48,6 +49,7 @@ pub use macos::MacosItem;
 pub use maintenance::{Maintenance, MaintenanceInfo, MaintenanceOutcome};
 pub use nix::{ClosureChange, ClosureChangeKind, NixAction, NixFlavor, NixStatus, SwitchPlan};
 pub use packages::{PackageBackend, PackageItem};
+pub use provider_check::{HarnessPreviewFile, ProviderTestResult};
 pub use repo::{ChangeKind, RepoChange, RepoCommit, RepoStatus};
 pub use resolve::Resolved;
 pub use runner::{Command, Executor};
@@ -732,6 +734,29 @@ impl Engine {
     /// unless `refresh` fetches a fresh snapshot.
     pub fn models(&self, refresh: bool) -> Result<models::Catalog> {
         models::load(&self.ctx.state_dir, self.exec.as_ref(), refresh)
+    }
+
+    /// Tests connectivity and auth for a provider by pinging its `/models`
+    /// endpoint. Resolves secret refs in memory only.
+    pub fn test_provider(
+        &self,
+        provider: &config::Provider,
+    ) -> Result<provider_check::ProviderTestResult> {
+        provider_check::test_provider(provider, self.secrets.as_ref(), self.exec.as_ref())
+    }
+
+    /// Renders the merged config files kitout will write for `harness_id`,
+    /// replacing secret refs with `<secret: ref>` placeholders.
+    pub fn preview_harness(
+        &self,
+        harness_id: &str,
+    ) -> Result<Vec<provider_check::HarnessPreviewFile>> {
+        let resolved = self.resolve()?;
+        Ok(provider_check::preview_harness(
+            &resolved,
+            harness_id,
+            &self.ctx.home,
+        ))
     }
 
     /// Searches the official MCP registry. Runs only when the user asks.

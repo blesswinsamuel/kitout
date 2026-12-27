@@ -220,6 +220,12 @@ fn api(request: Request, path: &str, state: &State) {
         "mcp_search" => {
             with_body::<McpSearchArgs, _>(request, |args| engine()?.mcp_search(&args.query))
         }
+        "test_provider" => with_body::<TestProviderArgs, _>(request, |args| {
+            engine()?.test_provider(&args.provider)
+        }),
+        "preview_harness" => with_body::<PreviewHarnessArgs, _>(request, |args| {
+            engine()?.preview_harness(&args.harness)
+        }),
         "save_agents" => with_body::<SaveAgentsArgs, _>(request, |args| {
             engine()?.save_agents(&args.profile, &args.agents)?;
             Ok(())
@@ -359,6 +365,16 @@ struct ModelsArgs {
 struct McpSearchArgs {
     #[serde(default)]
     query: String,
+}
+
+#[derive(Deserialize)]
+struct TestProviderArgs {
+    provider: kitout_core::config::Provider,
+}
+
+#[derive(Deserialize)]
+struct PreviewHarnessArgs {
+    harness: String,
 }
 
 #[derive(Deserialize)]

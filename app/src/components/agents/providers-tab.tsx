@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { Plus, RefreshCcw, Trash2, TriangleAlert } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Activity, Plus, RefreshCcw, Trash2, TriangleAlert } from "lucide-react";
 import { OptionSelect } from "@/components/option-select";
 import { SearchableCombobox } from "@/components/searchable-combobox";
 import { ToneBadge } from "@/components/tone-badge";
@@ -8,12 +8,37 @@ import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { apiLabel, PROVIDER_APIS } from "@/lib/agents";
-import type { ProviderApi } from "@/lib/api";
+import { api, errorMessage, type Provider, type ProviderApi, type ProviderTestResult } from "@/lib/api";
 import { Field } from "./shared";
 import { useAgents } from "./state";
 
 export function ProvidersTab() {
   const a = useAgents();
+  const [testing, setTesting] = useState<string | null>(null);
+  const [testResults, setTestResults] = useState<Record<string, ProviderTestResult>>({});
+
+  const testProvider = async (id: string, provider: Provider) => {
+    setTesting(id);
+    try {
+      const res = await api.testProvider(provider);
+      setTestResults((prev) => ({ ...prev, [id]: res }));
+    } catch (e) {
+      setTestResults((prev) => ({
+        ...prev,
+        [id]: {
+          ok: false,
+          url: provider.baseUrl,
+          latencyMs: 0,
+          modelCount: null,
+          sampleModels: [],
+          error: errorMessage(e),
+        },
+      }));
+    } finally {
+      setTesting(null);
+    }
+  };
+
   const providerComboboxOptions = useMemo(
     () =>
       a.addableProviders.map((p) => ({
@@ -69,6 +94,7 @@ export function ProvidersTab() {
                 if (!p) return null;
                 const entry = a.catalogById.get(id);
                 const usage = a.providerUsage(id);
+                const test = testResults[id];
                 return (
                   <div key={id} className="space-y-3 p-4">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -87,16 +113,27 @@ export function ProvidersTab() {
                           Used by {usage.join(", ")}
                         </span>
                       )}
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        className="ml-auto"
-                        aria-label={`Remove provider ${id}`}
-                        title="Remove provider"
-                        onClick={() => a.removeProvider(id)}
-                      >
-                        <Trash2 />
-                      </Button>
+                      <div className="ml-auto flex items-center gap-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={testing !== null || !p.baseUrl.trim()}
+                          onClick={() => void testProvider(id, p)}
+                          title="Ping /models endpoint with in-memory secret resolution"
+                        >
+                          <Activity className={testing === id ? "animate-pulse" : undefined} />
+                          {testing === id ? "Testing…" : "Test"}
+                        </Button>
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label={`Remove provider ${id}`}
+                          title="Remove provider"
+                          onClick={() => a.removeProvider(id)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <Field label="Display name">
@@ -135,6 +172,33 @@ export function ProvidersTab() {
                         />
                       </Field>
                     </div>
+                    {test && (
+                      <div
+                        className={
+                          test.ok
+                            ? "flex flex-wrap items-center gap-2 rounded-md border border-success-foreground/20 bg-success/70 px-3 py-2 text-xs text-success-foreground"
+                            : "flex flex-wrap items-start gap-2 rounded-md border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                        }
+                      >
+                        {test.ok ? (
+                          <>
+                            <span className="font-medium">Connected ({test.latencyMs} ms)</span>
+                            {test.modelCount !== null && (
+                              <span>· {test.modelCount} models</span>
+                            )}
+                            {test.sampleModels.length > 0 && (
+                              <span className="truncate font-mono opacity-80">
+                                ({test.sampleModels.join(", ")})
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="break-words">
+                            Failed: {test.error ?? "Unknown error"}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
