@@ -25,6 +25,9 @@ import type { PinBump } from "./generated/PinBump";
 import type { Plan } from "./generated/Plan";
 import type { PlanItem } from "./generated/PlanItem";
 import type { ProviderTestResult } from "./generated/ProviderTestResult";
+import type { RemoteMachine } from "./generated/RemoteMachine";
+import type { RemoteOverview } from "./generated/RemoteOverview";
+import type { RemoteStatus } from "./generated/RemoteStatus";
 import type { Resolution } from "./generated/Resolution";
 import type { Upgrade } from "./generated/Upgrade";
 
@@ -55,6 +58,9 @@ export type {
   Plan,
   PlanItem,
   ProviderTestResult,
+  RemoteMachine,
+  RemoteOverview,
+  RemoteStatus,
   Resolution,
   Upgrade,
 };
@@ -700,6 +706,13 @@ export const api = {
   backupDiff: (id: string, path: string) => call<BackupDiff>("backup_diff", { id, path }),
   restoreBackup: (id: string, path: string) => call<string>("restore_backup", { id, path }),
   doctor: () => call<DoctorReport>("doctor"),
+  remotesList: () => call<RemoteMachine[]>("remotes_list"),
+  remotesAdd: (remote: RemoteMachine) => call<RemoteMachine[]>("remotes_add", { remote }),
+  remotesRemove: (name: string) => call<RemoteMachine[]>("remotes_remove", { name }),
+  remoteStatus: (name?: string) => call<RemoteStatus[]>("remote_status", { name: name ?? null }),
+  remotePlan: (name: string) => call<Plan>("remote_plan", { name }),
+  remoteApply: (name: string, resolutions: Record<string, Resolution>, layers?: ApplyLayer[]) =>
+    call<ApplyReport>("remote_apply", { name, resolutions, layers: layers ?? null }),
   maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
   setMisePin: (tool: string, version: string) =>
     call<PinBump>("set_mise_pin", { tool, version }),

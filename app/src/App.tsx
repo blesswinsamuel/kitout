@@ -34,8 +34,8 @@ const BackupsView = lazy(() =>
 const DoctorView = lazy(() =>
   import("@/views/doctor").then((m) => ({ default: m.DoctorView })),
 );
-const PlannedView = lazy(() =>
-  import("@/views/planned").then((m) => ({ default: m.PlannedView })),
+const MachinesView = lazy(() =>
+  import("@/views/machines").then((m) => ({ default: m.MachinesView })),
 );
 const SettingsView = lazy(() =>
   import("@/views/settings").then((m) => ({ default: m.SettingsView })),
@@ -270,7 +270,7 @@ export default function App() {
         {activeView === "secrets" && <SecretsView />}
         {activeView === "backups" && <BackupsView />}
         {activeView === "doctor" && <DoctorView />}
-        {activeView === "machines" && <PlannedView id="machines" />}
+        {activeView === "machines" && <MachinesView />}
       </Suspense>
     );
   };

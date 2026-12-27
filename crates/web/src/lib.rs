@@ -371,6 +371,22 @@ fn dispatch(name: &str, body: &[u8], state: &AppState) -> Response {
             with_body::<BackupArgs, _>(body, |args| engine()?.restore_backup(&args.id, &args.path))
         }
         "doctor" => reply(engine().and_then(|engine| engine.doctor())),
+        "remotes_list" => reply(kitout_core::ops::remotes_list()),
+        "remotes_add" => {
+            with_body::<RemoteAddArgs, _>(body, |args| kitout_core::ops::remotes_add(args.remote))
+        }
+        "remotes_remove" => with_body::<RemoteNameArgs, _>(body, |args| {
+            kitout_core::ops::remotes_remove(&args.name)
+        }),
+        "remote_status" => with_body::<RemoteStatusArgs, _>(body, |args| {
+            kitout_core::ops::remote_status(args.name.as_deref())
+        }),
+        "remote_plan" => {
+            with_body::<RemoteNameArgs, _>(body, |args| kitout_core::ops::remote_plan(&args.name))
+        }
+        "remote_apply" => with_body::<RemoteApplyArgs, _>(body, |args| {
+            kitout_core::ops::remote_apply(&args.name, &args.resolutions, args.layers.as_deref())
+        }),
         "maintenance" => {
             with_body::<BackendArgs, _>(body, |args| Ok(json!(engine()?.maintenance(args.backend))))
         }
@@ -458,6 +474,31 @@ struct RepoLogArgs {
 struct BackupArgs {
     id: String,
     path: String,
+}
+
+#[derive(Deserialize)]
+struct RemoteAddArgs {
+    remote: kitout_core::RemoteMachine,
+}
+
+#[derive(Deserialize)]
+struct RemoteNameArgs {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct RemoteStatusArgs {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RemoteApplyArgs {
+    name: String,
+    #[serde(default)]
+    resolutions: std::collections::BTreeMap<String, kitout_core::Resolution>,
+    #[serde(default)]
+    layers: Option<Vec<kitout_core::ApplyLayer>>,
 }
 
 #[derive(Deserialize)]

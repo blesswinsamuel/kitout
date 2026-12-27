@@ -116,6 +116,42 @@ async fn doctor() -> CmdResult<kitout_core::DoctorReport> {
     blocking(|| engine()?.doctor()).await
 }
 
+#[tauri::command]
+async fn remotes_list() -> CmdResult<Vec<kitout_core::RemoteMachine>> {
+    blocking(kitout_core::ops::remotes_list).await
+}
+
+#[tauri::command]
+async fn remotes_add(
+    remote: kitout_core::RemoteMachine,
+) -> CmdResult<Vec<kitout_core::RemoteMachine>> {
+    blocking(move || kitout_core::ops::remotes_add(remote)).await
+}
+
+#[tauri::command]
+async fn remotes_remove(name: String) -> CmdResult<Vec<kitout_core::RemoteMachine>> {
+    blocking(move || kitout_core::ops::remotes_remove(&name)).await
+}
+
+#[tauri::command]
+async fn remote_status(name: Option<String>) -> CmdResult<Vec<kitout_core::RemoteStatus>> {
+    blocking(move || kitout_core::ops::remote_status(name.as_deref())).await
+}
+
+#[tauri::command]
+async fn remote_plan(name: String) -> CmdResult<Plan> {
+    blocking(move || kitout_core::ops::remote_plan(&name)).await
+}
+
+#[tauri::command]
+async fn remote_apply(
+    name: String,
+    resolutions: std::collections::BTreeMap<String, kitout_core::Resolution>,
+    layers: Option<Vec<kitout_core::ApplyLayer>>,
+) -> CmdResult<kitout_core::ApplyReport> {
+    blocking(move || kitout_core::ops::remote_apply(&name, &resolutions, layers.as_deref())).await
+}
+
 /// Starts a job (apply, reconcile, nix or maintenance) and returns at once;
 /// the UI follows its progress with `jobs_get`.
 #[tauri::command]
@@ -403,6 +439,12 @@ pub fn run() {
             backup_diff,
             restore_backup,
             doctor,
+            remotes_list,
+            remotes_add,
+            remotes_remove,
+            remote_status,
+            remote_plan,
+            remote_apply,
             agents_info,
             diff_agents,
             save_agents,
