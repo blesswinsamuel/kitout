@@ -53,7 +53,7 @@ pub use packages::{PackageBackend, PackageItem};
 pub use provider_check::{HarnessPreviewFile, ProviderTestResult};
 pub use repo::{ChangeKind, RepoChange, RepoCommit, RepoStatus};
 pub use resolve::Resolved;
-pub use rpc::{RemoteOverview, RemoteStatus};
+pub use rpc::{RemoteInstallResult, RemoteOverview, RemoteStatus};
 pub use runner::{Command, Executor};
 pub use secrets::{SecretRef, SecretScheme, SecretUse, SecretUseKind};
 

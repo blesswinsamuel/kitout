@@ -68,6 +68,7 @@ import type { RegistryPackage } from "./generated/RegistryPackage";
 import type { RegistryRemote } from "./generated/RegistryRemote";
 import type { RegistryServer } from "./generated/RegistryServer";
 import type { RegistryVariable } from "./generated/RegistryVariable";
+import type { RemoteInstallResult } from "./generated/RemoteInstallResult";
 import type { RemoteMachine } from "./generated/RemoteMachine";
 import type { RemoteOverview } from "./generated/RemoteOverview";
 import type { RemoteStatus } from "./generated/RemoteStatus";
@@ -163,6 +164,7 @@ export type {
   RegistryRemote,
   RegistryServer,
   RegistryVariable,
+  RemoteInstallResult,
   RemoteMachine,
   RemoteOverview,
   RemoteStatus,
@@ -396,6 +398,8 @@ export const api = {
   remotePlan: (name: string) => call<Plan>("remote_plan", { name }),
   remoteApply: (name: string, resolutions: Record<string, Resolution>, layers?: ApplyLayer[]) =>
     call<ApplyReport>("remote_apply", { name, resolutions, layers: layers ?? null }),
+  remoteInstall: (name: string, version?: string) =>
+    call<RemoteInstallResult>("remote_install", { name, version: version ?? null }),
   maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
   setMisePin: (tool: string, version: string) =>
     call<PinBump>("set_mise_pin", { tool, version }),

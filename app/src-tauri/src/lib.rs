@@ -152,6 +152,14 @@ async fn remote_apply(
     blocking(move || kitout_core::ops::remote_apply(&name, &resolutions, layers.as_deref())).await
 }
 
+#[tauri::command]
+async fn remote_install(
+    name: String,
+    version: Option<String>,
+) -> CmdResult<kitout_core::RemoteInstallResult> {
+    blocking(move || kitout_core::ops::remote_install(&name, version.as_deref())).await
+}
+
 /// Starts a job (apply, reconcile, nix or maintenance) and returns at once;
 /// the UI follows its progress with `jobs_get`.
 #[tauri::command]
@@ -445,6 +453,7 @@ pub fn run() {
             remote_status,
             remote_plan,
             remote_apply,
+            remote_install,
             agents_info,
             diff_agents,
             save_agents,

@@ -7,8 +7,8 @@ use anyhow::{Context as _, Result, anyhow};
 use serde::Serialize;
 
 use crate::{
-    ApplyLayer, ApplyReport, Config, HostSummary, Machine, Plan, RemoteMachine, RemoteStatus,
-    Resolution, VERSION, config, machine, paths, repo, rpc, runner,
+    ApplyLayer, ApplyReport, Config, HostSummary, Machine, Plan, RemoteInstallResult,
+    RemoteMachine, RemoteStatus, Resolution, VERSION, config, machine, paths, repo, rpc, runner,
 };
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
@@ -126,4 +126,10 @@ pub fn remote_apply(
     let exec = runner::Command;
     let remote = rpc::find_remote(name)?;
     rpc::apply_remote(&remote, resolutions, layers, &exec)
+}
+
+pub fn remote_install(name: &str, version: Option<&str>) -> Result<RemoteInstallResult> {
+    let exec = runner::Command;
+    let remote = rpc::find_remote(name)?;
+    rpc::install_remote_binary(&remote, version, &exec)
 }
