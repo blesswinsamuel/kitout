@@ -735,6 +735,50 @@ export const api = {
   jobsLatest: () => call<JobSnapshot | null>("jobs_latest"),
   jobsGet: (id: string, after: number | null) =>
     call<JobSnapshot>("jobs_get", { id, after }),
+  /**
+   * Subscribes to live job snapshots over SSE when served by the web UI.
+   * Uses fetch so X-Kitout-UI and Bearer auth headers are sent on the request.
+   */
+  jobsStream: async (
+    id: string,
+    after: number | null,
+    onSnapshot: (snapshot: JobSnapshot) => void,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const query = after !== null ? `?after=${encodeURIComponent(String(after))}` : "";
+    const response = await fetch(`/api/jobs/${encodeURIComponent(id)}/events${query}`, {
+      method: "GET",
+      headers: headers(),
+      signal,
+    });
+    if (!response.ok) throw await failure(response);
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("kitout: response body is empty");
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (!signal.aborted) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary !== -1) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const dataLines = frame
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trimStart());
+          if (dataLines.length > 0) {
+            onSnapshot(JSON.parse(dataLines.join("\n")) as JobSnapshot);
+          }
+          boundary = buffer.indexOf("\n\n");
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  },
   nixStatus: () => call<NixStatus>("nix_status"),
   repoStatus: () => call<RepoStatus>("repo_status"),
   repoLog: (limit = 15) => call<RepoCommit[]>("repo_log", { limit }),

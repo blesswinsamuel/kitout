@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import {
   api,
+  inTauri,
   type ApplyEvent,
   type JobRequest,
   type JobSnapshot,
@@ -79,6 +80,7 @@ function emit(patch: Partial<JobsStoreSnapshot>) {
 let cursor = 0;
 let generation = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
+let streamAbort: AbortController | undefined;
 let resuming = false;
 let failures = 0;
 let waiters: { id: string; resolve: (snapshot: JobSnapshot) => void }[] = [];
@@ -111,6 +113,10 @@ function adopt(snapshot: JobSnapshot, reset: boolean) {
     clearTimeout(timer);
     timer = undefined;
   }
+  if (streamAbort) {
+    streamAbort.abort();
+    streamAbort = undefined;
+  }
   if (reset) {
     const events = snapshot.events ?? [];
     cursor = events.length > 0 ? events[events.length - 1].seq : 0;
@@ -123,10 +129,51 @@ function adopt(snapshot: JobSnapshot, reset: boolean) {
     emit({ current: stripEvents(snapshot) });
   }
   if (snapshot.status === "running") {
-    schedule(snapshot.id, generation, POLL_MS);
+    follow(snapshot.id, generation);
   } else {
     resolveWaiters(snapshot);
   }
+}
+
+function follow(id: string, gen: number) {
+  if (inTauri) {
+    schedule(id, gen, POLL_MS);
+    return;
+  }
+  const controller = new AbortController();
+  streamAbort = controller;
+  void api
+    .jobsStream(
+      id,
+      cursor,
+      (next) => {
+        if (gen !== generation) return;
+        failures = 0;
+        appendLines(next.events.map(lineOf));
+        if (next.events.length > 0) {
+          cursor = next.events[next.events.length - 1].seq;
+        }
+        emit({ current: stripEvents(next) });
+        if (next.status !== "running") {
+          streamAbort = undefined;
+          controller.abort();
+          resolveWaiters(next);
+        }
+      },
+      controller.signal,
+    )
+    .then(() => {
+      if (gen !== generation || controller.signal.aborted) return;
+      streamAbort = undefined;
+      if (state.current?.id === id && state.current.status === "running") {
+        schedule(id, gen, POLL_MS);
+      }
+    })
+    .catch(() => {
+      if (gen !== generation || controller.signal.aborted) return;
+      streamAbort = undefined;
+      schedule(id, gen, POLL_MS);
+    });
 }
 
 function schedule(id: string, gen: number, delay: number) {

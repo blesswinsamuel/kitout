@@ -1,5 +1,6 @@
 //! Serves kitout's UI over HTTP, for a browser instead of the app window:
-//! the same operations as the Tauri commands, plus the built frontend.
+//! the same operations as the Tauri commands, plus the built frontend and an
+//! SSE stream for live job output.
 //!
 //! The server binds to loopback only, and every API call must come from a
 //! loopback `Host` (so DNS rebinding fails) with an `X-Kitout-UI: 1` header
@@ -8,28 +9,39 @@
 //! need the token `POST /api/login` hands out. Sessions are kept in the state
 //! dir, so they survive a server restart.
 
-use std::io::{Cursor, Read as _};
+use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Result, anyhow};
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, Query, State as AxumState};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
 use kitout_core::auth::Sessions;
 use kitout_core::{Context as KitoutContext, Engine, JobRequest, Jobs, PackageBackend};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tiny_http::{Header, Method, Request, Response, Server as Http, StatusCode};
+use tokio::sync::{mpsc, oneshot};
+use tokio_stream::StreamExt as _;
+use tokio_stream::wrappers::ReceiverStream;
 
 mod assets {
     include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 }
 
 /// The most request body the API reads; every call is small.
-const MAX_BODY: u64 = 1 << 20;
+const MAX_BODY: usize = 1 << 20;
+
+/// How often the SSE stream checks the job store for new events.
+const SSE_POLL: Duration = Duration::from_millis(100);
 
 /// What the server needs before it starts.
 #[derive(Clone)]
@@ -48,39 +60,77 @@ pub struct Config {
 
 /// A running server. Dropping it stops accepting requests.
 pub struct Server {
-    http: Arc<Http>,
     addr: SocketAddr,
-    stop: Arc<AtomicBool>,
+    shutdown: Option<oneshot::Sender<()>>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
 impl Server {
     pub fn start(config: Config) -> Result<Server> {
-        let http = Http::http((Ipv4Addr::LOCALHOST, config.port))
+        let std_listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port))
             .map_err(|e| anyhow!("web: listen on 127.0.0.1:{}: {e}", config.port))?;
-        let addr = http
-            .server_addr()
-            .to_ip()
-            .ok_or_else(|| anyhow!("web: no TCP address"))?;
-        let http = Arc::new(http);
-        let stop = Arc::new(AtomicBool::new(false));
+        std_listener
+            .set_nonblocking(true)
+            .map_err(|e| anyhow!("web: configure listener: {e}"))?;
+        let addr = std_listener
+            .local_addr()
+            .map_err(|e| anyhow!("web: no TCP address: {e}"))?;
+
         let sessions = Sessions::load(&config.state_dir, config.password.as_deref());
-        let state = Arc::new(State {
+        let state = Arc::new(AppState {
             password: config.password,
             sessions: Mutex::new(sessions),
             jobs: config.jobs,
         });
-        let thread = {
-            let http = http.clone();
-            let stop = stop.clone();
-            thread::spawn(move || serve(http, stop, state))
-        };
-        Ok(Server {
-            http,
-            addr,
-            stop,
-            thread: Some(thread),
-        })
+
+        let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<()>>();
+
+        let thread = thread::spawn(move || {
+            let rt = match tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => rt,
+                Err(e) => {
+                    let _ = ready_tx.send(Err(anyhow!("web: build runtime: {e}")));
+                    return;
+                }
+            };
+            rt.block_on(async move {
+                let listener = match tokio::net::TcpListener::from_std(std_listener) {
+                    Ok(l) => l,
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(anyhow!("web: adopt listener: {e}")));
+                        return;
+                    }
+                };
+                let app = router(state);
+                let _ = ready_tx.send(Ok(()));
+                let _ = axum::serve(listener, app)
+                    .with_graceful_shutdown(async {
+                        let _ = shutdown_rx.await;
+                    })
+                    .await;
+            });
+        });
+
+        match ready_rx.recv() {
+            Ok(Ok(())) => Ok(Server {
+                addr,
+                shutdown: Some(shutdown_tx),
+                thread: Some(thread),
+            }),
+            Ok(Err(e)) => {
+                let _ = thread.join();
+                Err(e)
+            }
+            Err(_) => {
+                let _ = thread.join();
+                Err(anyhow!("web: server thread exited before starting"))
+            }
+        }
     }
 
     pub fn port(&self) -> u16 {
@@ -95,22 +145,23 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        self.http.unblock();
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
     }
 }
 
-struct State {
+struct AppState {
     password: Option<String>,
     /// Sessions handed out by `POST /api/login`.
     sessions: Mutex<Sessions>,
     jobs: Jobs,
 }
 
-impl State {
+impl AppState {
     fn authorizes(&self, token: Option<&str>) -> bool {
         self.sessions
             .lock()
@@ -119,61 +170,127 @@ impl State {
     }
 }
 
-fn serve(http: Arc<Http>, stop: Arc<AtomicBool>, state: Arc<State>) {
-    while !stop.load(Ordering::Relaxed) {
-        match http.recv_timeout(Duration::from_millis(250)) {
-            Ok(Some(request)) => {
-                let state = state.clone();
-                // An apply or a package install takes minutes; each request
-                // gets its own thread so the UI stays responsive meanwhile.
-                thread::spawn(move || handle(request, state));
+fn router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/api/jobs/{id}/events", get(job_events))
+        .route("/api/{name}", get(api_handler).post(api_handler))
+        .route("/api", get(api_missing).post(api_missing))
+        .fallback(static_handler)
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .with_state(state)
+}
+
+async fn api_missing(headers: HeaderMap) -> Response {
+    if !loopback_host(&headers) {
+        return json_error(StatusCode::FORBIDDEN, "web: the host must be loopback");
+    }
+    if !has_ui_header(&headers) {
+        return json_error(StatusCode::FORBIDDEN, "web: missing the X-Kitout-UI header");
+    }
+    json_error(StatusCode::NOT_FOUND, "web: no API call named \"\"")
+}
+
+#[derive(Deserialize)]
+struct EventsQuery {
+    #[serde(default)]
+    after: Option<u64>,
+}
+
+async fn job_events(
+    AxumState(state): AxumState<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<EventsQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !loopback_host(&headers) {
+        return json_error(StatusCode::FORBIDDEN, "web: the host must be loopback");
+    }
+    if !has_ui_header(&headers) {
+        return json_error(StatusCode::FORBIDDEN, "web: missing the X-Kitout-UI header");
+    }
+    let token = bearer(&headers);
+    if !state.authorizes(token.as_deref()) {
+        return json_error(StatusCode::UNAUTHORIZED, "sign in to the web UI first");
+    }
+
+    let initial = match state.jobs.snapshot(&id, query.after) {
+        Ok(snapshot) => snapshot,
+        Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
+    };
+
+    let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(32);
+    let jobs = state.jobs.clone();
+    let mut cursor = initial
+        .events
+        .last()
+        .map(|event| event.seq)
+        .or(query.after)
+        .unwrap_or(0);
+    let done_initially = initial.status != kitout_core::JobStatus::Running;
+
+    tokio::spawn(async move {
+        if let Ok(data) = serde_json::to_string(&initial)
+            && tx.send(Ok(Event::default().data(data))).await.is_err()
+        {
+            return;
+        }
+        if done_initially {
+            return;
+        }
+        let mut interval = tokio::time::interval(SSE_POLL);
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            let snap = match jobs.snapshot(&id, Some(cursor)) {
+                Ok(snap) => snap,
+                Err(_) => break,
+            };
+            let finished = snap.status != kitout_core::JobStatus::Running;
+            let has_events = !snap.events.is_empty();
+            if has_events || finished {
+                if let Some(last) = snap.events.last() {
+                    cursor = last.seq;
+                }
+                match serde_json::to_string(&snap) {
+                    Ok(data) => {
+                        if tx.send(Ok(Event::default().data(data))).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+                if finished {
+                    break;
+                }
+            } else if tx.is_closed() {
+                break;
             }
-            Ok(None) => {}
-            // `unblock` on shutdown.
-            Err(_) => break,
         }
-    }
+    });
+
+    let stream = ReceiverStream::new(rx).map(|item| item);
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
 }
 
-fn handle(request: Request, state: Arc<State>) {
-    if !loopback_host(&request) {
-        return respond_json(
-            request,
-            StatusCode(403),
-            &json!({ "error": "web: the host must be loopback" }),
-        );
+async fn api_handler(
+    AxumState(state): AxumState<Arc<AppState>>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !loopback_host(&headers) {
+        return json_error(StatusCode::FORBIDDEN, "web: the host must be loopback");
+    }
+    if !has_ui_header(&headers) {
+        return json_error(StatusCode::FORBIDDEN, "web: missing the X-Kitout-UI header");
     }
 
-    let path = request.url().split('?').next().unwrap_or("/").to_string();
-    if path == "/api" || path.starts_with("/api/") {
-        if !has_ui_header(&request) {
-            return respond_json(
-                request,
-                StatusCode(403),
-                &json!({ "error": "web: missing the X-Kitout-UI header" }),
-            );
-        }
-        return api(request, &path, &state);
-    }
-
-    if request.method() != &Method::Get {
-        return respond_json(
-            request,
-            StatusCode(405),
-            &json!({ "error": "method not allowed" }),
-        );
-    }
-    serve_static(request, &path);
-}
-
-fn api(request: Request, path: &str, state: &State) {
-    let name = path.strip_prefix("/api/").unwrap_or_default();
-    let token = bearer(&request);
-
+    let token = bearer(&headers);
     if name == "session" {
-        return respond_json(
-            request,
-            StatusCode(200),
+        return json_response(
+            StatusCode::OK,
             &json!({
                 "password": state.password.is_some(),
                 "authenticated": state.authorizes(token.as_deref()),
@@ -181,133 +298,122 @@ fn api(request: Request, path: &str, state: &State) {
         );
     }
     if name == "login" {
-        return login(request, state);
+        return login(body, state).await;
     }
     if !state.authorizes(token.as_deref()) {
-        return respond_json(
-            request,
-            StatusCode(401),
-            &json!({ "error": "sign in to the web UI first" }),
-        );
+        return json_error(StatusCode::UNAUTHORIZED, "sign in to the web UI first");
     }
 
+    // Core calls run on blocking threads (git, brew, curl, filesystem).
+    let result = tokio::task::spawn_blocking(move || dispatch(&name, &body, &state)).await;
+    match result {
+        Ok(resp) => resp,
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("web: {e}")),
+    }
+}
+
+fn dispatch(name: &str, body: &[u8], state: &AppState) -> Response {
     match name {
-        "machine" => reply(request, kitout_core::ops::machine_info()),
+        "machine" => reply(kitout_core::ops::machine_info()),
         "repo_state" => {
-            with_body::<PathArgs, _>(request, |args| kitout_core::ops::repo_state(&args.path))
+            with_body::<PathArgs, _>(body, |args| kitout_core::ops::repo_state(&args.path))
         }
-        "clone_repo" => with_body::<CloneArgs, _>(request, |args| {
+        "clone_repo" => with_body::<CloneArgs, _>(body, |args| {
             kitout_core::ops::clone_repo(&args.url, &args.dest)
         }),
         "list_hosts" => {
-            with_body::<RepoArgs, _>(request, |args| kitout_core::ops::list_hosts(&args.repo))
+            with_body::<RepoArgs, _>(body, |args| kitout_core::ops::list_hosts(&args.repo))
         }
-        "set_machine" => with_body::<MachineArgs, _>(request, |args| {
+        "set_machine" => with_body::<MachineArgs, _>(body, |args| {
             kitout_core::ops::set_machine(&args.repo, &args.host)
         }),
-        "overview" => reply(request, engine().and_then(|engine| engine.overview())),
-        "plan" => reply(request, engine().and_then(|engine| engine.plan())),
-        "agents_info" => reply(request, engine().and_then(|engine| engine.agents_info())),
-        "secrets" => reply(request, engine().and_then(|engine| engine.secrets())),
-        "set_secret" => with_body::<SetSecretArgs, _>(request, |args| {
+        "overview" => reply(engine().and_then(|engine| engine.overview())),
+        "plan" => reply(engine().and_then(|engine| engine.plan())),
+        "agents_info" => reply(engine().and_then(|engine| engine.agents_info())),
+        "secrets" => reply(engine().and_then(|engine| engine.secrets())),
+        "set_secret" => with_body::<SetSecretArgs, _>(body, |args| {
             engine()?.set_secret(&args.reference, &args.value)
         }),
-        "skills_check" => reply(request, engine().and_then(|engine| engine.skills_check())),
-        "skills_update" => with_body::<SkillsUpdateArgs, _>(request, |args| {
+        "skills_check" => reply(engine().and_then(|engine| engine.skills_check())),
+        "skills_update" => with_body::<SkillsUpdateArgs, _>(body, |args| {
             engine()?.skills_update(&args.names, args.force)
         }),
-        "models" => with_body::<ModelsArgs, _>(request, |args| engine()?.models(args.refresh)),
+        "models" => with_body::<ModelsArgs, _>(body, |args| engine()?.models(args.refresh)),
         "mcp_search" => {
-            with_body::<McpSearchArgs, _>(request, |args| engine()?.mcp_search(&args.query))
+            with_body::<McpSearchArgs, _>(body, |args| engine()?.mcp_search(&args.query))
         }
-        "test_provider" => with_body::<TestProviderArgs, _>(request, |args| {
-            engine()?.test_provider(&args.provider)
-        }),
-        "preview_harness" => with_body::<PreviewHarnessArgs, _>(request, |args| {
+        "test_provider" => {
+            with_body::<TestProviderArgs, _>(body, |args| engine()?.test_provider(&args.provider))
+        }
+        "preview_harness" => with_body::<PreviewHarnessArgs, _>(body, |args| {
             engine()?.preview_harness(&args.harness)
         }),
-        "diff_agents" => with_body::<SaveAgentsArgs, _>(request, |args| {
+        "diff_agents" => with_body::<SaveAgentsArgs, _>(body, |args| {
             engine()?.diff_agents(&args.profile, &args.agents)
         }),
-        "save_agents" => with_body::<SaveAgentsArgs, _>(request, |args| {
+        "save_agents" => with_body::<SaveAgentsArgs, _>(body, |args| {
             engine()?.save_agents(&args.profile, &args.agents)?;
             Ok(())
         }),
-        "nix_status" => reply(request, engine().and_then(|engine| engine.nix_status())),
-        "repo_status" => reply(request, engine().and_then(|engine| engine.repo_status())),
-        "repo_log" => with_body::<RepoLogArgs, _>(request, |args| {
-            engine()?.repo_log(args.limit.unwrap_or(15))
-        }),
-        "repo_fetch" => reply(request, engine().and_then(|engine| engine.repo_fetch())),
-        "repo_pull" => reply(request, engine().and_then(|engine| engine.repo_pull())),
-        "repo_push" => reply(request, engine().and_then(|engine| engine.repo_push())),
-        "backups" => reply(request, engine().and_then(|engine| engine.backups())),
-        "backup_diff" => {
-            with_body::<BackupArgs, _>(request, |args| engine()?.backup_diff(&args.id, &args.path))
+        "nix_status" => reply(engine().and_then(|engine| engine.nix_status())),
+        "repo_status" => reply(engine().and_then(|engine| engine.repo_status())),
+        "repo_log" => {
+            with_body::<RepoLogArgs, _>(body, |args| engine()?.repo_log(args.limit.unwrap_or(15)))
         }
-        "restore_backup" => with_body::<BackupArgs, _>(request, |args| {
-            engine()?.restore_backup(&args.id, &args.path)
-        }),
-        "doctor" => reply(request, engine().and_then(|engine| engine.doctor())),
-        "maintenance" => with_body::<BackendArgs, _>(request, |args| {
-            Ok(json!(engine()?.maintenance(args.backend)))
-        }),
-        "set_mise_pin" => with_body::<SetMisePinArgs, _>(request, |args| {
+        "repo_fetch" => reply(engine().and_then(|engine| engine.repo_fetch())),
+        "repo_pull" => reply(engine().and_then(|engine| engine.repo_pull())),
+        "repo_push" => reply(engine().and_then(|engine| engine.repo_push())),
+        "backups" => reply(engine().and_then(|engine| engine.backups())),
+        "backup_diff" => {
+            with_body::<BackupArgs, _>(body, |args| engine()?.backup_diff(&args.id, &args.path))
+        }
+        "restore_backup" => {
+            with_body::<BackupArgs, _>(body, |args| engine()?.restore_backup(&args.id, &args.path))
+        }
+        "doctor" => reply(engine().and_then(|engine| engine.doctor())),
+        "maintenance" => {
+            with_body::<BackendArgs, _>(body, |args| Ok(json!(engine()?.maintenance(args.backend))))
+        }
+        "set_mise_pin" => with_body::<SetMisePinArgs, _>(body, |args| {
             engine()?.set_mise_pin(&args.tool, &args.version)
         }),
-        "jobs_start" => with_body::<JobStartArgs, _>(request, |args| {
+        "jobs_start" => with_body::<JobStartArgs, _>(body, |args| {
             let ctx = KitoutContext::discover(None, None)?;
             state.jobs.start(ctx, args.request)
         }),
-        "jobs_current" => reply(request, Ok(state.jobs.current())),
-        "jobs_latest" => reply(request, Ok(state.jobs.latest())),
+        "jobs_current" => reply(Ok(state.jobs.current())),
+        "jobs_latest" => reply(Ok(state.jobs.latest())),
         "jobs_get" => {
-            with_body::<JobGetArgs, _>(request, |args| state.jobs.snapshot(&args.id, args.after))
+            with_body::<JobGetArgs, _>(body, |args| state.jobs.snapshot(&args.id, args.after))
         }
-        _ => respond_json(
-            request,
-            StatusCode(404),
-            &json!({ "error": format!("web: no API call named {name:?}") }),
+        _ => json_error(
+            StatusCode::NOT_FOUND,
+            format!("web: no API call named {name:?}"),
         ),
     }
 }
 
-fn login(mut request: Request, state: &State) {
-    let Some(hash) = state.password.as_deref() else {
-        return respond_json(
-            request,
-            StatusCode(400),
-            &json!({ "error": "the web UI has no password" }),
-        );
+async fn login(body: Bytes, state: Arc<AppState>) -> Response {
+    let Some(hash) = state.password.clone() else {
+        return json_error(StatusCode::BAD_REQUEST, "the web UI has no password");
     };
-    let args = match body::<LoginArgs>(&mut request) {
+    let args: LoginArgs = match serde_json::from_slice(&body) {
         Ok(args) => args,
-        Err(e) => {
-            return respond_json(
-                request,
-                StatusCode(400),
-                &json!({ "error": format!("{e:#}") }),
-            );
-        }
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, format!("web: parse body: {e}")),
     };
-    if !kitout_core::auth::verify_password(&args.password, hash) {
+    let ok = tokio::task::spawn_blocking(move || {
+        kitout_core::auth::verify_password(&args.password, &hash)
+    })
+    .await
+    .unwrap_or(false);
+    if !ok {
         // Slow a guess down without blocking anyone else.
-        thread::sleep(Duration::from_millis(500));
-        return respond_json(
-            request,
-            StatusCode(401),
-            &json!({ "error": "Wrong password." }),
-        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        return json_error(StatusCode::UNAUTHORIZED, "Wrong password.");
     }
     let token = match kitout_core::auth::random_token() {
         Ok(token) => token,
-        Err(e) => {
-            return respond_json(
-                request,
-                StatusCode(500),
-                &json!({ "error": format!("{e:#}") }),
-            );
-        }
+        Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
     };
     let saved = state
         .sessions
@@ -315,13 +421,9 @@ fn login(mut request: Request, state: &State) {
         .map_err(|_| anyhow!("web: sessions lock is poisoned"))
         .and_then(|mut sessions| sessions.insert(&token));
     if let Err(e) = saved {
-        return respond_json(
-            request,
-            StatusCode(500),
-            &json!({ "error": format!("{e:#}") }),
-        );
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"));
     }
-    respond_json(request, StatusCode(200), &json!({ "token": token }));
+    json_response(StatusCode::OK, &json!({ "token": token }))
 }
 
 fn engine() -> Result<Engine> {
@@ -434,98 +536,78 @@ struct LoginArgs {
     password: String,
 }
 
-fn body<T: DeserializeOwned>(request: &mut Request) -> Result<T> {
-    let mut buf = Vec::new();
-    request
-        .as_reader()
-        .take(MAX_BODY)
-        .read_to_end(&mut buf)
-        .context("web: read the request body")?;
-    serde_json::from_slice(&buf).context("web: parse the request body")
-}
-
-fn reply<T: Serialize>(request: Request, result: Result<T>) {
+fn reply<T: Serialize>(result: Result<T>) -> Response {
     match result {
-        Ok(value) => respond_json(request, StatusCode(200), &value),
-        Err(e) => respond_json(
-            request,
-            StatusCode(500),
-            &json!({ "error": format!("{e:#}") }),
-        ),
+        Ok(value) => json_response(StatusCode::OK, &value),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
     }
 }
 
 fn with_body<T: DeserializeOwned, R: Serialize>(
-    mut request: Request,
+    body: &[u8],
     work: impl FnOnce(T) -> Result<R>,
-) {
-    match body::<T>(&mut request) {
-        Ok(args) => reply(request, work(args)),
-        Err(e) => respond_json(
-            request,
-            StatusCode(400),
-            &json!({ "error": format!("{e:#}") }),
+) -> Response {
+    match serde_json::from_slice::<T>(body) {
+        Ok(args) => reply(work(args)),
+        Err(e) => json_error(
+            StatusCode::BAD_REQUEST,
+            format!("web: parse the request body: {e}"),
         ),
     }
 }
 
-fn respond_json<T: Serialize>(request: Request, status: StatusCode, value: &T) {
-    let body = serde_json::to_vec(value).unwrap_or_else(|_| b"{\"error\":\"web\"}".to_vec());
-    let len = body.len();
-    let response = Response::new(
-        status,
-        vec![
-            header("Content-Type", "application/json; charset=utf-8"),
-            header("Cache-Control", "no-store"),
-        ],
-        Cursor::new(body),
-        Some(len),
-        None,
-    );
-    let _ = request.respond(response);
+fn json_error(status: StatusCode, error: impl Into<String>) -> Response {
+    json_response(status, &json!({ "error": error.into() }))
 }
 
-fn header(name: &str, value: &str) -> Header {
-    Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("static header")
+fn json_response<T: Serialize>(status: StatusCode, value: &T) -> Response {
+    let mut resp = (status, Json(value)).into_response();
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    resp
 }
 
 // --- serving the frontend ---------------------------------------------------
 
-fn serve_static(request: Request, path: &str) {
-    let path = path.trim_start_matches('/');
+async fn static_handler(method: Method, uri: Uri, headers: HeaderMap) -> Response {
+    if !loopback_host(&headers) {
+        return json_error(StatusCode::FORBIDDEN, "web: the host must be loopback");
+    }
+    if method != Method::GET {
+        return json_error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+    }
+    let path = uri.path().trim_start_matches('/');
     // A path with no extension is a UI route, which the single page serves.
     let is_page = path.is_empty() || !path.contains('.');
     let Some((_, bytes, mime)) = find_asset(path, is_page) else {
         let (status, body) = if is_page {
             (
-                StatusCode(503),
+                StatusCode::SERVICE_UNAVAILABLE,
                 "The kitout UI is not in this binary. Run `bun run build` in app/ and rebuild.\n",
             )
         } else {
-            (StatusCode(404), "not found\n")
+            (StatusCode::NOT_FOUND, "not found\n")
         };
-        let _ = request.respond(
-            Response::from_string(body)
-                .with_status_code(status)
-                .with_header(header("Content-Type", "text/plain; charset=utf-8")),
-        );
-        return;
+        return (
+            status,
+            [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+            body,
+        )
+            .into_response();
     };
 
-    let mut headers = vec![header("Content-Type", mime)];
+    let mut resp = (StatusCode::OK, bytes).into_response();
+    let headers = resp.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
     if mime.starts_with("text/html") {
-        headers.push(header(
-            "Content-Security-Policy",
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
-        ));
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
+            ),
+        );
     }
-    let _ = request.respond(Response::new(
-        StatusCode(200),
-        headers,
-        Cursor::new(bytes),
-        Some(bytes.len()),
-        None,
-    ));
+    resp
 }
 
 fn find_asset(path: &str, is_page: bool) -> Option<(&'static str, &'static [u8], &'static str)> {
@@ -545,13 +627,8 @@ fn find_asset(path: &str, is_page: bool) -> Option<(&'static str, &'static [u8],
 
 /// Only loopback names reach this server, so a host another site resolves to
 /// 127.0.0.1 (DNS rebinding) is turned away.
-fn loopback_host(request: &Request) -> bool {
-    let Some(host) = request
-        .headers()
-        .iter()
-        .find(|h| h.field.equiv("Host"))
-        .map(|h| h.value.as_str())
-    else {
+fn loopback_host(headers: &HeaderMap) -> bool {
+    let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
         return false;
     };
     let name = match host.strip_prefix('[') {
@@ -563,20 +640,17 @@ fn loopback_host(request: &Request) -> bool {
 
 /// A header a page on another origin cannot add without a CORS preflight,
 /// which this server never answers.
-fn has_ui_header(request: &Request) -> bool {
-    request
-        .headers()
-        .iter()
-        .any(|h| h.field.equiv("X-Kitout-UI") && h.value.as_str().trim() == "1")
+fn has_ui_header(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-kitout-ui")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim() == "1")
 }
 
-fn bearer(request: &Request) -> Option<String> {
-    let value = request
-        .headers()
-        .iter()
-        .find(|h| h.field.equiv("Authorization"))?
-        .value
-        .as_str()
+fn bearer(headers: &HeaderMap) -> Option<String> {
+    let value = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())?
         .trim();
     value
         .strip_prefix("Bearer ")
@@ -587,7 +661,7 @@ fn bearer(request: &Request) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufReader, Write as _};
+    use std::io::{BufReader, Read as _, Write as _};
     use std::net::TcpStream;
 
     use super::*;
@@ -646,7 +720,7 @@ mod tests {
     #[test]
     fn states_without_a_password_are_open() {
         let dir = tempfile::tempdir().unwrap();
-        let state = State {
+        let state = AppState {
             password: None,
             sessions: Mutex::new(Sessions::load(dir.path(), None)),
             jobs: Jobs::new(dir.path()).unwrap(),
@@ -661,7 +735,7 @@ mod tests {
         let hash = "pbkdf2-sha256$1000$00$0f";
         let mut sessions = Sessions::load(dir.path(), Some(hash));
         sessions.insert("good").unwrap();
-        let state = State {
+        let state = AppState {
             password: Some(hash.into()),
             sessions: Mutex::new(sessions),
             jobs: Jobs::new(dir.path()).unwrap(),
@@ -700,6 +774,31 @@ mod tests {
         );
         assert!(text.starts_with("HTTP/1.1 500"), "{text}");
         assert!(text.contains("no job"), "{text}");
+    }
+
+    #[test]
+    fn sse_requires_ui_header_and_rejects_unknown_job() {
+        let server = start(None);
+        let no_hdr = request(
+            &server,
+            "GET",
+            "/api/jobs/nope/events",
+            "127.0.0.1",
+            &[],
+            None,
+        );
+        assert!(no_hdr.starts_with("HTTP/1.1 403"), "{no_hdr}");
+
+        let missing = request(
+            &server,
+            "GET",
+            "/api/jobs/nope/events",
+            "127.0.0.1",
+            &[("X-Kitout-UI", "1")],
+            None,
+        );
+        assert!(missing.starts_with("HTTP/1.1 500"), "{missing}");
+        assert!(missing.contains("no job"), "{missing}");
     }
 
     #[test]
