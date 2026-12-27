@@ -11,6 +11,7 @@ import {
   Server,
   Settings,
   Snowflake,
+  Stethoscope,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -51,6 +52,7 @@ const groups: {
       { id: "agents", label: "AI agents", icon: Bot },
       { id: "secrets", label: "Secrets", icon: KeyRound },
       { id: "backups", label: "Backups", icon: History },
+      { id: "doctor", label: "Doctor", icon: Stethoscope },
     ],
   },
   {

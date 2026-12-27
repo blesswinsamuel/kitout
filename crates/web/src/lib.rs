@@ -239,6 +239,7 @@ fn api(request: Request, path: &str, state: &State) {
         "restore_backup" => with_body::<BackupArgs, _>(request, |args| {
             engine()?.restore_backup(&args.id, &args.path)
         }),
+        "doctor" => reply(request, engine().and_then(|engine| engine.doctor())),
         "maintenance" => with_body::<BackendArgs, _>(request, |args| {
             Ok(json!(engine()?.maintenance(args.backend)))
         }),

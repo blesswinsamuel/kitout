@@ -111,6 +111,11 @@ async fn restore_backup(id: String, path: String) -> CmdResult<String> {
     blocking(move || engine()?.restore_backup(&id, &path)).await
 }
 
+#[tauri::command]
+async fn doctor() -> CmdResult<kitout_core::DoctorReport> {
+    blocking(|| engine()?.doctor()).await
+}
+
 /// Starts a job (apply, reconcile, nix or maintenance) and returns at once;
 /// the UI follows its progress with `jobs_get`.
 #[tauri::command]
@@ -376,6 +381,7 @@ pub fn run() {
             backups,
             backup_diff,
             restore_backup,
+            doctor,
             agents_info,
             save_agents,
             secrets,

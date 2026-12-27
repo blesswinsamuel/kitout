@@ -433,6 +433,22 @@ export interface RepoChange {
   unstaged: boolean;
 }
 
+export type CheckLevel = "ok" | "warn" | "error";
+
+export interface DoctorCheck {
+  category: string;
+  name: string;
+  level: CheckLevel;
+  message: string;
+}
+
+export interface DoctorReport {
+  checks: DoctorCheck[];
+  okCount: number;
+  warnCount: number;
+  errorCount: number;
+}
+
 export interface BackupEntry {
   path: string;
   target: string;
@@ -705,6 +721,7 @@ export const api = {
   backups: () => call<BackupSnapshot[]>("backups"),
   backupDiff: (id: string, path: string) => call<BackupDiff>("backup_diff", { id, path }),
   restoreBackup: (id: string, path: string) => call<string>("restore_backup", { id, path }),
+  doctor: () => call<DoctorReport>("doctor"),
   maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
   setMisePin: (tool: string, version: string) =>
     call<PinBump>("set_mise_pin", { tool, version }),

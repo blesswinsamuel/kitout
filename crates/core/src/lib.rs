@@ -4,6 +4,7 @@ pub mod agents;
 pub mod auth;
 pub mod backups;
 pub mod config;
+pub mod doctor;
 pub mod events;
 pub mod files;
 pub mod jobs;
@@ -36,6 +37,7 @@ use serde::Serialize;
 
 pub use backups::{BackupDiff, BackupEntry, BackupSnapshot};
 pub use config::Config;
+pub use doctor::{CheckLevel, DoctorCheck, DoctorReport};
 pub use events::ApplyEvent;
 pub use files::{Action, ApplyReport, Outcome, Plan, PlanItem, Resolution};
 pub use jobs::{
@@ -635,6 +637,12 @@ impl Engine {
             repo::commit_paths(&self.ctx.repo, self.exec.as_ref(), &[path], &message)?;
         }
         Ok(())
+    }
+
+    /// Runs local health checks on tools, secrets, git state, symlinks,
+    /// orphaned repo files, and plan conflicts/blocks.
+    pub fn doctor(&self) -> Result<doctor::DoctorReport> {
+        doctor::run(self, self.exec.as_ref())
     }
 
     /// Lists file backups saved under `$XDG_STATE_HOME/kitout/backups/`.

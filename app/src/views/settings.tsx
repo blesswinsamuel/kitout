@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useTheme } from "next-themes";
 import {
+  Copy,
   ExternalLink,
   FolderOpen,
   GitBranch,
@@ -400,6 +401,37 @@ export function SettingsView({
           </Card>
 
           {inTauri && !firstRun && <WebCard />}
+
+          {!firstRun && repo && host && (
+            <Card>
+              <CardHeader>
+                <CardTitle>New machine bootstrap</CardTitle>
+                <CardDescription>
+                  Copyable CLI command to point a fresh machine at this repo and host.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex items-start gap-2">
+                <pre className="min-w-0 flex-1 overflow-x-auto rounded-md border bg-muted/50 px-2.5 py-2 font-mono text-xs">
+                  {`kitout use ${repo} ${host} && kitout doctor && kitout plan`}
+                </pre>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  aria-label="Copy bootstrap command"
+                  title="Copy command"
+                  onClick={() => {
+                    const cmd = `kitout use ${repo} ${host} && kitout doctor && kitout plan`;
+                    void navigator.clipboard
+                      ?.writeText(cmd)
+                      .then(() => toast.success("Copied bootstrap command."))
+                      .catch(() => toast.error("Could not access clipboard."));
+                  }}
+                >
+                  <Copy />
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader>

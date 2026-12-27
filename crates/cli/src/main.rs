@@ -113,6 +113,8 @@ enum Command {
         #[command(subcommand)]
         action: Option<BackupsCommand>,
     },
+    /// Run local health checks on tools, secrets, repo, symlinks and plan
+    Doctor,
     /// Show the state of the Nix installation (packages come from the flake)
     Nix {
         #[command(subcommand)]
@@ -386,6 +388,31 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 }
             }
             Ok(ExitCode::SUCCESS)
+        }
+        Command::Doctor => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            let report = engine.doctor()?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                for check in &report.checks {
+                    let badge = match check.level {
+                        kitout_core::CheckLevel::Ok => paint("32", "ok  "),
+                        kitout_core::CheckLevel::Warn => paint("33", "warn"),
+                        kitout_core::CheckLevel::Error => paint("31", "fail"),
+                    };
+                    println!("[{badge}] {:<18} {}", check.name, check.message);
+                }
+                println!(
+                    "\n{} ok, {} warning(s), {} error(s)",
+                    report.ok_count, report.warn_count, report.error_count
+                );
+            }
+            Ok(if report.error_count > 0 {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            })
         }
         Command::Hosts => {
             let ctx = Context::discover(cli.repo, cli.host.or(Some(String::new())))?;

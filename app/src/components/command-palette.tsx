@@ -17,6 +17,7 @@ import {
   Server,
   Settings,
   Snowflake,
+  Stethoscope,
   Sun,
   Terminal,
 } from "lucide-react";
@@ -44,6 +45,7 @@ const navItems: { id: View; label: string; keywords: string[]; icon: typeof Layo
   { id: "agents", label: "AI agents", keywords: ["claude", "codex", "opencode", "mcp", "skills", "providers"], icon: Bot },
   { id: "secrets", label: "Secrets", keywords: ["keychain", "1password", "dotenv", "api key"], icon: KeyRound },
   { id: "backups", label: "Backups", keywords: ["history", "restore", "rollback"], icon: History },
+  { id: "doctor", label: "Doctor", keywords: ["health", "check", "prereqs", "symlinks", "orphans"], icon: Stethoscope },
   { id: "machines", label: "Machines", keywords: ["fleet", "ssh", "remote"], icon: Server },
   { id: "settings", label: "Settings", keywords: ["host", "repo", "web ui", "config"], icon: Settings },
 ];
