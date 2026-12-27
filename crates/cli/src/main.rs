@@ -70,7 +70,10 @@ enum Command {
     /// Show only what differs from the repo
     Status,
     /// Show the agent harnesses and skills configured for this host
-    Agents,
+    Agents {
+        #[command(subcommand)]
+        action: Option<AgentsCommand>,
+    },
     /// Show secret references and whether they resolve, or store a keychain value
     Secret {
         #[command(subcommand)]
@@ -146,6 +149,24 @@ enum Command {
 enum RepoCommand {
     /// Show branch, remote sync state and uncommitted changes
     Status,
+}
+
+#[derive(Subcommand)]
+enum AgentsCommand {
+    /// Show active harnesses, skills, providers and MCP servers
+    Status,
+    /// Preview the merged config files kitout writes for a harness (secrets redacted)
+    Preview {
+        /// Harness id (e.g. claude-code, codex, opencode, pi)
+        #[arg(value_name = "HARNESS")]
+        harness: String,
+    },
+    /// Ping a configured provider's /models endpoint (resolves secret ref in memory)
+    TestProvider {
+        /// Provider id from agents.providers
+        #[arg(value_name = "PROVIDER")]
+        id: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -469,19 +490,67 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
-        Command::Agents => {
+        Command::Agents { action } => {
             let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
-            let info = engine.agents_info()?;
-            if cli.json {
-                println!("{}", serde_json::to_string_pretty(&info)?);
-            } else {
-                print_agents(&info);
+            match action.unwrap_or(AgentsCommand::Status) {
+                AgentsCommand::Status => {
+                    let info = engine.agents_info()?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&info)?);
+                    } else {
+                        print_agents(&info);
+                    }
+                    Ok(if info.blocked.is_some() {
+                        ExitCode::from(2)
+                    } else {
+                        ExitCode::SUCCESS
+                    })
+                }
+                AgentsCommand::Preview { harness } => {
+                    let files = engine.preview_harness(&harness)?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&files)?);
+                    } else if files.is_empty() {
+                        println!("No merged config files for harness {harness}.");
+                    } else {
+                        for file in files {
+                            println!("# {} ({:?})", file.target, file.format);
+                            println!("{}", file.content);
+                        }
+                    }
+                    Ok(ExitCode::SUCCESS)
+                }
+                AgentsCommand::TestProvider { id } => {
+                    let info = engine.agents_info()?;
+                    let provider = info.providers.get(&id).ok_or_else(|| {
+                        anyhow!("unknown provider {id:?} (configured in agents.providers?)")
+                    })?;
+                    let res = engine.test_provider(provider)?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&res)?);
+                    } else if res.ok {
+                        print!("[{}] {id} · {} ms", paint("32", "ok"), res.latency_ms);
+                        if let Some(count) = res.model_count {
+                            print!(" · {count} models");
+                        }
+                        println!();
+                        if !res.sample_models.is_empty() {
+                            println!("  sample: {}", res.sample_models.join(", "));
+                        }
+                    } else {
+                        println!(
+                            "[{}] {id}: {}",
+                            paint("31", "fail"),
+                            res.error.as_deref().unwrap_or("unknown error")
+                        );
+                    }
+                    Ok(if res.ok {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::FAILURE
+                    })
+                }
             }
-            Ok(if info.blocked.is_some() {
-                ExitCode::from(2)
-            } else {
-                ExitCode::SUCCESS
-            })
         }
         Command::Secret { action } => {
             let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
