@@ -611,15 +611,26 @@ export function MachinesView() {
           <div className="space-y-1.5">
             <Label htmlFor="setup-host">Host id</Label>
             {knownHosts.length > 0 ? (
-              <OptionSelect
-                value={setupHost}
-                onChange={setSetupHost}
-                ariaLabel="Host id"
-                options={knownHosts.map((h) => ({
-                  value: h.name,
-                  label: `${h.name} (${h.profiles.join(" → ")})`,
-                }))}
-              />
+              <>
+                <OptionSelect
+                  value={setupHost}
+                  onChange={setSetupHost}
+                  ariaLabel="Host id"
+                  className="w-full"
+                  options={knownHosts.map((h) => ({
+                    value: h.name,
+                    label: h.name,
+                  }))}
+                />
+                {(() => {
+                  const selected = knownHosts.find((h) => h.name === setupHost);
+                  return selected ? (
+                    <p className="truncate font-mono text-xs text-muted-foreground">
+                      {selected.profiles.join(" → ")}
+                    </p>
+                  ) : null;
+                })()}
+              </>
             ) : (
               <Input
                 id="setup-host"

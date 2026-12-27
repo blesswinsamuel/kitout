@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import {
   Select,
   SelectContent,
@@ -49,8 +50,12 @@ export function OptionSelect({
       }
       disabled={disabled}
     >
-      <SelectTrigger aria-label={ariaLabel} size={size} className={className}>
-        <SelectValue placeholder={placeholder} />
+      <SelectTrigger
+        aria-label={ariaLabel}
+        size={size}
+        className={cn("min-w-0 max-w-full", className)}
+      >
+        <SelectValue placeholder={placeholder} className="truncate" />
       </SelectTrigger>
       <SelectContent>
         {items.map((opt) => (
