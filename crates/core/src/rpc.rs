@@ -57,6 +57,8 @@ pub struct RemoteStatus {
     pub port: Option<u16>,
     pub binary: Option<String>,
     pub reachable: bool,
+    /// True when `kitout` responded on the remote but has no repo/host configured yet.
+    pub needs_setup: bool,
     pub host: Option<String>,
     pub version: Option<String>,
     pub outdated: bool,
@@ -332,6 +334,136 @@ pub fn install_remote_binary(
     })
 }
 
+/// Result of cloning the repo (if needed) and running `kitout use` on a remote host.
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteSetupResult {
+    pub name: String,
+    pub target: String,
+    pub host: String,
+    pub repo_url: String,
+    pub dest: String,
+    pub output: String,
+}
+
+/// POSIX shell script run via `ssh <target> sh -s -- <repo_url> <dest> <host> [binary]`
+/// to ensure the dotfiles repo is cloned and run `kitout use <dest> <host>`.
+pub fn setup_script() -> &'static str {
+    r#"set -eu
+REPO_URL="$1"
+DEST="$2"
+HOST_ID="$3"
+BIN="${4:-}"
+
+case "$DEST" in
+  "~/"*) DEST="$HOME/${DEST#\~/}" ;;
+esac
+
+if [ -f "${DEST}/kitout.yaml" ]; then
+  echo "using existing repo at ${DEST}"
+elif [ -e "$DEST" ]; then
+  echo "${DEST} already exists and does not contain kitout.yaml" >&2
+  exit 1
+else
+  if ! command -v git >/dev/null 2>&1; then
+    echo "git is not installed on the remote" >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$DEST")"
+  git clone -- "$REPO_URL" "$DEST"
+fi
+
+if [ -n "$BIN" ]; then
+  case "$BIN" in
+    "~/"*) BIN="$HOME/${BIN#\~/}" ;;
+  esac
+  KITOUT="$BIN"
+elif command -v kitout >/dev/null 2>&1; then
+  KITOUT="$(command -v kitout)"
+elif [ -x "$HOME/.local/bin/kitout" ]; then
+  KITOUT="$HOME/.local/bin/kitout"
+else
+  echo "kitout binary not found on remote (install it first)" >&2
+  exit 127
+fi
+
+"$KITOUT" use "$DEST" "$HOST_ID"
+printf '%s\n' "$DEST"
+"#
+}
+
+/// Configures a remote machine over SSH by cloning `repo_url` (if `dest` does
+/// not already have `kitout.yaml`) and running `kitout use <dest> <host>`.
+pub fn setup_remote(
+    remote: &RemoteMachine,
+    repo_url: &str,
+    dest: &str,
+    host: &str,
+    exec: &dyn Executor,
+) -> Result<RemoteSetupResult> {
+    validate_remote(remote)?;
+    if !exec.available("ssh") {
+        bail!("remote: ssh is not installed or not on PATH");
+    }
+    let repo_url = repo_url.trim();
+    if repo_url.is_empty() || repo_url.starts_with('-') {
+        bail!("remote: invalid repository URL {repo_url:?}");
+    }
+    let dest = dest.trim();
+    if dest.is_empty() || dest.starts_with('-') {
+        bail!("remote: invalid remote repo path {dest:?}");
+    }
+    let host = host.trim();
+    if host.is_empty() || host.contains(char::is_whitespace) || host.starts_with('-') {
+        bail!("remote: invalid host id {host:?}");
+    }
+
+    let port_str = remote.port.map(|p| p.to_string());
+    let remote_cmd = match remote.binary.as_deref() {
+        Some(bin) => format!(
+            "sh -s -- {} {} {} {}",
+            shell_quote(repo_url),
+            shell_quote(dest),
+            shell_quote(host),
+            shell_quote(bin)
+        ),
+        None => format!(
+            "sh -s -- {} {} {}",
+            shell_quote(repo_url),
+            shell_quote(dest),
+            shell_quote(host)
+        ),
+    };
+
+    let mut args = vec!["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"];
+    if let Some(port) = port_str.as_deref() {
+        args.push("-p");
+        args.push(port);
+    }
+    args.push("--");
+    args.push(&remote.target);
+    args.push(&remote_cmd);
+
+    let output = exec
+        .output_input("ssh", &args, setup_script())
+        .with_context(|| format!("remote: setup {} on {}", host, remote.target))?;
+    let resolved_dest = output
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| dest.to_string());
+
+    Ok(RemoteSetupResult {
+        name: remote.name.clone(),
+        target: remote.target.clone(),
+        host: host.to_string(),
+        repo_url: repo_url.to_string(),
+        dest: resolved_dest,
+        output: output.trim().to_string(),
+    })
+}
+
 /// Sends a single JSON-RPC call over SSH and parses its JSON response.
 pub fn call_remote(
     remote: &RemoteMachine,
@@ -391,6 +523,7 @@ pub fn probe_remote(remote: &RemoteMachine, exec: &dyn Executor) -> RemoteStatus
         port: remote.port,
         binary: remote.binary.clone(),
         reachable: false,
+        needs_setup: false,
         host: None,
         version: None,
         outdated: false,
@@ -408,7 +541,9 @@ pub fn probe_remote(remote: &RemoteMachine, exec: &dyn Executor) -> RemoteStatus
     }) {
         Ok(o) => o,
         Err(e) => {
-            status.error = Some(format!("{e:#}"));
+            let msg = format!("{e:#}");
+            status.needs_setup = msg.contains("no repo configured");
+            status.error = Some(msg);
             return status;
         }
     };
@@ -786,6 +921,80 @@ mod tests {
         assert!(!is_version_older("0.2.0", "0.2.0"));
         assert!(!is_version_older("0.3.0", "0.2.0"));
         assert!(!is_version_older("dev", "0.2.0"));
+    }
+
+    #[test]
+    fn setup_remote_validates_inputs_and_passes_quoted_args() {
+        use std::sync::Mutex;
+
+        struct CaptureSsh {
+            args: Mutex<Vec<String>>,
+            stdin: Mutex<String>,
+        }
+        impl Executor for CaptureSsh {
+            fn available(&self, program: &str) -> bool {
+                program == "ssh"
+            }
+            fn output(&self, _program: &str, _args: &[&str]) -> Result<String> {
+                bail!("unexpected output")
+            }
+            fn output_env(
+                &self,
+                _program: &str,
+                _args: &[&str],
+                _env: &[(&str, &str)],
+            ) -> Result<String> {
+                bail!("unexpected output_env")
+            }
+            fn output_input(&self, program: &str, args: &[&str], input: &str) -> Result<String> {
+                assert_eq!(program, "ssh");
+                *self.args.lock().unwrap() = args.iter().map(|s| (*s).to_string()).collect();
+                *self.stdin.lock().unwrap() = input.to_string();
+                Ok("using existing repo at /home/u/dotfiles\n/home/u/dotfiles\n".into())
+            }
+            fn run(
+                &self,
+                _program: &str,
+                _args: &[&str],
+                _on_line: &mut dyn FnMut(crate::runner::Line<'_>),
+            ) -> Result<()> {
+                bail!("unexpected run")
+            }
+        }
+
+        let ssh = CaptureSsh {
+            args: Mutex::new(Vec::new()),
+            stdin: Mutex::new(String::new()),
+        };
+        assert!(setup_remote(&sample_remote(), "-bad", "~/dotfiles", "work", &ssh).is_err());
+        assert!(
+            setup_remote(
+                &sample_remote(),
+                "git@github.com:u/dotfiles.git",
+                "~/dotfiles",
+                "bad host",
+                &ssh
+            )
+            .is_err()
+        );
+
+        let res = setup_remote(
+            &sample_remote(),
+            "git@github.com:u/dotfiles.git",
+            "~/dotfiles",
+            "work-mbp",
+            &ssh,
+        )
+        .unwrap();
+        assert_eq!(res.host, "work-mbp");
+        assert_eq!(res.dest, "/home/u/dotfiles");
+        let args = ssh.args.lock().unwrap();
+        assert!(
+            args.last()
+                .unwrap()
+                .contains("sh -s -- 'git@github.com:u/dotfiles.git' '~/dotfiles' 'work-mbp'")
+        );
+        assert!(ssh.stdin.lock().unwrap().contains("git clone --"));
     }
 
     #[test]

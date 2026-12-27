@@ -10,10 +10,12 @@ import {
   Server,
   Terminal,
   Trash2,
+  Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ActionBadge } from "@/components/action";
 import { DiffView } from "@/components/diff-view";
+import { OptionSelect } from "@/components/option-select";
 import { EmptyState, ErrorState, LoadingState, PageHeader, StatusStrip } from "@/components/page";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { ToneBadge } from "@/components/tone-badge";
@@ -60,6 +62,11 @@ export function MachinesView() {
   const [installIsUpgrade, setInstallIsUpgrade] = useState(false);
   const [installing, setInstalling] = useState(false);
 
+  const [setupTarget, setSetupTarget] = useState<RemoteMachine | null>(null);
+  const [setupHost, setSetupHost] = useState("");
+  const [setupDest, setSetupDest] = useState("");
+  const [settingUp, setSettingUp] = useState(false);
+
   const [planTarget, setPlanTarget] = useState<string | null>(null);
   const [remotePlan, setRemotePlan] = useState<Plan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
@@ -72,6 +79,12 @@ export function MachinesView() {
     queryFn: () => api.remotesList(),
   });
 
+  const overviewQuery = useQuery({
+    queryKey: ["overview"],
+    queryFn: () => api.overview(),
+  });
+
+  const knownHosts = overviewQuery.data?.hosts ?? [];
   const remotes = listQuery.data ?? [];
 
   const statusQuery = useQuery({
@@ -156,6 +169,33 @@ export function MachinesView() {
       toast.error(errorMessage(err));
     } finally {
       setInstalling(false);
+    }
+  };
+
+  const openSetup = (remote: RemoteMachine) => {
+    setSetupTarget(remote);
+    const match = knownHosts.find((h) => h.name === remote.name);
+    setSetupHost(match?.name ?? knownHosts[0]?.name ?? "");
+    setSetupDest("");
+  };
+
+  const handleSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!setupTarget || !setupHost.trim()) return;
+    setSettingUp(true);
+    try {
+      const res = await api.remoteSetup(
+        setupTarget.name,
+        setupHost.trim(),
+        setupDest.trim() || undefined,
+      );
+      toast.success(`Configured ${res.name} as ${res.host} (${res.dest})`);
+      setSetupTarget(null);
+      await queryClient.invalidateQueries({ queryKey: ["remote-status"] });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSettingUp(false);
     }
   };
 
@@ -347,6 +387,8 @@ export function MachinesView() {
                             <ToneBadge tone="neutral">Checking…</ToneBadge>
                           ) : status?.reachable ? (
                             <ToneBadge tone="success">Online</ToneBadge>
+                          ) : status?.needsSetup ? (
+                            <ToneBadge tone="warning">Needs setup</ToneBadge>
                           ) : status ? (
                             <ToneBadge tone="danger">Offline</ToneBadge>
                           ) : (
@@ -367,10 +409,20 @@ export function MachinesView() {
                         </CardDescription>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
+                        {status?.needsSetup && (
+                          <Button
+                            size="sm"
+                            onClick={() => openSetup(remote)}
+                            title="Clone your repo and run kitout use on the remote"
+                          >
+                            <Wrench />
+                            <span className="max-sm:hidden">Set up</span>
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant={
-                            status && (!status.reachable || status.outdated)
+                            status && ((!status.reachable && !status.needsSetup) || status.outdated)
                               ? "default"
                               : "outline"
                           }
@@ -523,6 +575,69 @@ export function MachinesView() {
                 onChange={(e) => setBinary(e.target.value)}
               />
             </div>
+          </div>
+        </form>
+      </ResponsiveDialog>
+
+      <ResponsiveDialog
+        open={setupTarget !== null}
+        onOpenChange={(open) => !settingUp && !open && setSetupTarget(null)}
+        title={`Set up ${setupTarget?.name ?? "remote"}`}
+        description="Clones this machine's git repo on the remote (if not already present) and runs kitout use with the selected host id."
+        className="sm:max-w-md"
+        footer={
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={settingUp}
+              onClick={() => setSetupTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              type="submit"
+              form="setup-remote-form"
+              disabled={settingUp || !setupHost.trim()}
+            >
+              <Wrench />
+              <span>{settingUp ? "Setting up…" : "Set up"}</span>
+            </Button>
+          </>
+        }
+      >
+        <form id="setup-remote-form" onSubmit={(e) => void handleSetup(e)} className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="setup-host">Host id</Label>
+            {knownHosts.length > 0 ? (
+              <OptionSelect
+                value={setupHost}
+                onChange={setSetupHost}
+                ariaLabel="Host id"
+                options={knownHosts.map((h) => ({
+                  value: h.name,
+                  label: `${h.name} (${h.profiles.join(" → ")})`,
+                }))}
+              />
+            ) : (
+              <Input
+                id="setup-host"
+                placeholder="work-mbp"
+                value={setupHost}
+                onChange={(e) => setSetupHost(e.target.value)}
+                required
+              />
+            )}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="setup-dest">Remote repo path (optional)</Label>
+            <Input
+              id="setup-dest"
+              placeholder="Defaults to ~/<repo-dir-name>"
+              value={setupDest}
+              onChange={(e) => setSetupDest(e.target.value)}
+            />
           </div>
         </form>
       </ResponsiveDialog>

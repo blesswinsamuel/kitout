@@ -198,6 +198,19 @@ pub(crate) enum MachinesCommand {
         /// Machine name
         name: String,
     },
+    /// Clone this machine's repo on the remote (if needed) and run `kitout use`
+    Setup {
+        /// Machine name
+        name: String,
+        /// Host id from kitout.yaml
+        host: String,
+        /// Optional destination path on the remote (default: ~/<repo-dir-name>)
+        #[arg(long)]
+        dest: Option<String>,
+        /// Optional git remote URL override (default: local repo's origin URL)
+        #[arg(long)]
+        repo_url: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]

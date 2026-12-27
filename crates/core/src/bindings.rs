@@ -128,4 +128,5 @@ fn export_bindings() {
     crate::rpc::RemoteOverview::export_all(&cfg).unwrap();
     crate::rpc::RemoteStatus::export_all(&cfg).unwrap();
     crate::rpc::RemoteInstallResult::export_all(&cfg).unwrap();
+    crate::rpc::RemoteSetupResult::export_all(&cfg).unwrap();
 }

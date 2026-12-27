@@ -71,6 +71,7 @@ import type { RegistryVariable } from "./generated/RegistryVariable";
 import type { RemoteInstallResult } from "./generated/RemoteInstallResult";
 import type { RemoteMachine } from "./generated/RemoteMachine";
 import type { RemoteOverview } from "./generated/RemoteOverview";
+import type { RemoteSetupResult } from "./generated/RemoteSetupResult";
 import type { RemoteStatus } from "./generated/RemoteStatus";
 import type { RepoChange } from "./generated/RepoChange";
 import type { RepoCommit } from "./generated/RepoCommit";
@@ -167,6 +168,7 @@ export type {
   RemoteInstallResult,
   RemoteMachine,
   RemoteOverview,
+  RemoteSetupResult,
   RemoteStatus,
   RepoChange,
   RepoCommit,
@@ -399,6 +401,13 @@ export const api = {
   remoteApply: (name: string, resolutions: Record<string, Resolution>, layers?: ApplyLayer[]) =>
     call<ApplyReport>("remote_apply", { name, resolutions, layers: layers ?? null }),
   remoteInstall: (name: string) => call<RemoteInstallResult>("remote_install", { name }),
+  remoteSetup: (name: string, host: string, dest?: string, repoUrl?: string) =>
+    call<RemoteSetupResult>("remote_setup", {
+      name,
+      host,
+      dest: dest ?? null,
+      repoUrl: repoUrl ?? null,
+    }),
   maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
   setMisePin: (tool: string, version: string) =>
     call<PinBump>("set_mise_pin", { tool, version }),

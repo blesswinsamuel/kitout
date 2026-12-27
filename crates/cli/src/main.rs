@@ -739,6 +739,28 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 }
                 Ok(ExitCode::SUCCESS)
             }
+            MachinesCommand::Setup {
+                name,
+                host,
+                dest,
+                repo_url,
+            } => {
+                let res = kitout_core::ops::remote_setup(
+                    &name,
+                    &host,
+                    dest.as_deref(),
+                    repo_url.as_deref(),
+                )?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&res)?);
+                } else {
+                    println!(
+                        "Configured {} as host {} ({})",
+                        res.name, res.host, res.dest
+                    );
+                }
+                Ok(ExitCode::SUCCESS)
+            }
         },
     }
 }

@@ -6,9 +6,11 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, Result, anyhow};
 use serde::Serialize;
 
+use crate::runner::Executor as _;
 use crate::{
     ApplyLayer, ApplyReport, Config, HostSummary, Machine, Plan, RemoteInstallResult,
-    RemoteMachine, RemoteStatus, Resolution, VERSION, config, machine, paths, repo, rpc, runner,
+    RemoteMachine, RemoteSetupResult, RemoteStatus, Resolution, VERSION, config, machine, paths,
+    repo, rpc, runner,
 };
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
@@ -132,4 +134,52 @@ pub fn remote_install(name: &str) -> Result<RemoteInstallResult> {
     let exec = runner::Command;
     let remote = rpc::find_remote(name)?;
     rpc::install_remote_binary(&remote, &exec)
+}
+
+/// Configures a remote machine using this machine's repo `origin` URL (unless
+/// `repo_url` is explicitly provided) and `~/<repo_dir_name>` (unless `dest` is
+/// explicitly provided).
+pub fn remote_setup(
+    name: &str,
+    host: &str,
+    dest: Option<&str>,
+    repo_url: Option<&str>,
+) -> Result<RemoteSetupResult> {
+    let exec = runner::Command;
+    let remote = rpc::find_remote(name)?;
+    let local = Machine::load()?;
+    let local_repo = local
+        .repo
+        .as_deref()
+        .ok_or_else(|| anyhow!("no local repo configured; run `kitout use <repo> <host>` first"))?;
+
+    let url = match repo_url.map(str::trim).filter(|u| !u.is_empty()) {
+        Some(u) => u.to_string(),
+        None => exec
+            .output(
+                "git",
+                &[
+                    "-C",
+                    &local_repo.display().to_string(),
+                    "remote",
+                    "get-url",
+                    "origin",
+                ],
+            )
+            .context("remote: read local repo origin URL (configure origin or pass repo URL)")?
+            .trim()
+            .to_string(),
+    };
+
+    let default_dest = local_repo
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| format!("~/{n}"))
+        .unwrap_or_else(|| "~/dotfiles".to_string());
+    let dest = dest
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .unwrap_or(&default_dest);
+
+    rpc::setup_remote(&remote, &url, dest, host, &exec)
 }
