@@ -28,6 +28,9 @@ const AgentsView = lazy(() =>
 const SecretsView = lazy(() =>
   import("@/views/secrets").then((m) => ({ default: m.SecretsView })),
 );
+const BackupsView = lazy(() =>
+  import("@/views/backups").then((m) => ({ default: m.BackupsView })),
+);
 const PlannedView = lazy(() =>
   import("@/views/planned").then((m) => ({ default: m.PlannedView })),
 );
@@ -262,6 +265,7 @@ export default function App() {
           />
         )}
         {activeView === "secrets" && <SecretsView />}
+        {activeView === "backups" && <BackupsView />}
         {activeView === "machines" && <PlannedView id="machines" />}
       </Suspense>
     );

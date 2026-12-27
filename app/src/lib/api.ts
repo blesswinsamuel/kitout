@@ -433,6 +433,25 @@ export interface RepoChange {
   unstaged: boolean;
 }
 
+export interface BackupEntry {
+  path: string;
+  target: string;
+  isDir: boolean;
+  size: number;
+}
+
+export interface BackupSnapshot {
+  id: string;
+  timestamp: number | null;
+  entries: BackupEntry[];
+}
+
+export interface BackupDiff {
+  id: string;
+  target: string;
+  diff: string | null;
+}
+
 export interface RepoCommit {
   hash: string;
   subject: string;
@@ -683,6 +702,9 @@ export const api = {
   repoFetch: () => call<string>("repo_fetch"),
   repoPull: () => call<string>("repo_pull"),
   repoPush: () => call<string>("repo_push"),
+  backups: () => call<BackupSnapshot[]>("backups"),
+  backupDiff: (id: string, path: string) => call<BackupDiff>("backup_diff", { id, path }),
+  restoreBackup: (id: string, path: string) => call<string>("restore_backup", { id, path }),
   maintenance: (backend: PackageBackend) => call<MaintenanceInfo[]>("maintenance", { backend }),
   setMisePin: (tool: string, version: string) =>
     call<PinBump>("set_mise_pin", { tool, version }),

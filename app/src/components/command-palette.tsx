@@ -7,6 +7,7 @@ import {
   FileText,
   GitBranch,
   GitCompareArrows,
+  History,
   KeyRound,
   LayoutDashboard,
   Monitor,
@@ -42,6 +43,7 @@ const navItems: { id: View; label: string; keywords: string[]; icon: typeof Layo
   { id: "nix", label: "Nix", keywords: ["flake", "darwin", "generations"], icon: Snowflake },
   { id: "agents", label: "AI agents", keywords: ["claude", "codex", "opencode", "mcp", "skills", "providers"], icon: Bot },
   { id: "secrets", label: "Secrets", keywords: ["keychain", "1password", "dotenv", "api key"], icon: KeyRound },
+  { id: "backups", label: "Backups", keywords: ["history", "restore", "rollback"], icon: History },
   { id: "machines", label: "Machines", keywords: ["fleet", "ssh", "remote"], icon: Server },
   { id: "settings", label: "Settings", keywords: ["host", "repo", "web ui", "config"], icon: Settings },
 ];

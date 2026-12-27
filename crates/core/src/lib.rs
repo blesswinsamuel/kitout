@@ -2,6 +2,7 @@
 
 pub mod agents;
 pub mod auth;
+pub mod backups;
 pub mod config;
 pub mod events;
 pub mod files;
@@ -33,6 +34,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result, anyhow};
 use serde::Serialize;
 
+pub use backups::{BackupDiff, BackupEntry, BackupSnapshot};
 pub use config::Config;
 pub use events::ApplyEvent;
 pub use files::{Action, ApplyReport, Outcome, Plan, PlanItem, Resolution};
@@ -633,6 +635,22 @@ impl Engine {
             repo::commit_paths(&self.ctx.repo, self.exec.as_ref(), &[path], &message)?;
         }
         Ok(())
+    }
+
+    /// Lists file backups saved under `$XDG_STATE_HOME/kitout/backups/`.
+    pub fn backups(&self) -> Result<Vec<backups::BackupSnapshot>> {
+        backups::list(&self.ctx.state_dir, &self.ctx.home)
+    }
+
+    /// Computes a unified diff from the live file on disk to a backed-up copy.
+    pub fn backup_diff(&self, id: &str, path: &str) -> Result<backups::BackupDiff> {
+        backups::diff(&self.ctx.state_dir, &self.ctx.home, id, path)
+    }
+
+    /// Restores a backed-up file, saving whatever is currently at the target
+    /// into a new snapshot first.
+    pub fn restore_backup(&self, id: &str, path: &str) -> Result<String> {
+        backups::restore(&self.ctx.state_dir, &self.ctx.home, id, path)
     }
 
     /// The repo's git branch, sync state and uncommitted changes. Read-only

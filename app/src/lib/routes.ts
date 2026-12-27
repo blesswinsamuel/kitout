@@ -7,6 +7,7 @@ const viewIds = [
   "nix",
   "agents",
   "secrets",
+  "backups",
   "machines",
   "settings",
 ] as const;

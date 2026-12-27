@@ -108,6 +108,11 @@ enum Command {
         #[command(subcommand)]
         action: Option<RepoCommand>,
     },
+    /// List, diff or restore files saved in kitout's backup folder
+    Backups {
+        #[command(subcommand)]
+        action: Option<BackupsCommand>,
+    },
     /// Show the state of the Nix installation (packages come from the flake)
     Nix {
         #[command(subcommand)]
@@ -131,6 +136,26 @@ enum Command {
 enum RepoCommand {
     /// Show branch, remote sync state and uncommitted changes
     Status,
+}
+
+#[derive(Subcommand)]
+enum BackupsCommand {
+    /// List saved backup snapshots (newest first)
+    List,
+    /// Show the diff between the live file and a backed-up copy
+    Diff {
+        /// Snapshot directory name (timestamp)
+        id: String,
+        /// Path relative to the snapshot directory
+        path: String,
+    },
+    /// Restore a backed-up file (saves the current live file first)
+    Restore {
+        /// Snapshot directory name (timestamp)
+        id: String,
+        /// Path relative to the snapshot directory
+        path: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -322,6 +347,45 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 ExitCode::SUCCESS
             })
+        }
+        Command::Backups { action } => {
+            let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
+            match action.unwrap_or(BackupsCommand::List) {
+                BackupsCommand::List => {
+                    let list = engine.backups()?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&list)?);
+                    } else if list.is_empty() {
+                        println!("No backups yet.");
+                    } else {
+                        for snap in list {
+                            println!("{} ({} file(s))", snap.id, snap.entries.len());
+                            for entry in snap.entries {
+                                println!("  {}  {}", entry.target, entry.path);
+                            }
+                        }
+                    }
+                }
+                BackupsCommand::Diff { id, path } => {
+                    let d = engine.backup_diff(&id, &path)?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&d)?);
+                    } else if let Some(text) = d.diff {
+                        print!("{text}");
+                    } else {
+                        println!("No text diff for {} (snapshot {id}).", d.target);
+                    }
+                }
+                BackupsCommand::Restore { id, path } => {
+                    let target = engine.restore_backup(&id, &path)?;
+                    if cli.json {
+                        println!("{}", serde_json::json!({ "restored": target }));
+                    } else {
+                        println!("Restored {target} from snapshot {id}.");
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
         }
         Command::Hosts => {
             let ctx = Context::discover(cli.repo, cli.host.or(Some(String::new())))?;

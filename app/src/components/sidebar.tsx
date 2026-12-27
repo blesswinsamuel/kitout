@@ -3,6 +3,7 @@ import {
   FileStack,
   GitBranch,
   GitCompareArrows,
+  History,
   KeyRound,
   LayoutDashboard,
   Package,
@@ -49,6 +50,7 @@ const groups: {
       { id: "nix", label: "Nix", icon: Snowflake },
       { id: "agents", label: "AI agents", icon: Bot },
       { id: "secrets", label: "Secrets", icon: KeyRound },
+      { id: "backups", label: "Backups", icon: History },
     ],
   },
   {

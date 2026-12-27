@@ -232,6 +232,13 @@ fn api(request: Request, path: &str, state: &State) {
         "repo_fetch" => reply(request, engine().and_then(|engine| engine.repo_fetch())),
         "repo_pull" => reply(request, engine().and_then(|engine| engine.repo_pull())),
         "repo_push" => reply(request, engine().and_then(|engine| engine.repo_push())),
+        "backups" => reply(request, engine().and_then(|engine| engine.backups())),
+        "backup_diff" => {
+            with_body::<BackupArgs, _>(request, |args| engine()?.backup_diff(&args.id, &args.path))
+        }
+        "restore_backup" => with_body::<BackupArgs, _>(request, |args| {
+            engine()?.restore_backup(&args.id, &args.path)
+        }),
         "maintenance" => with_body::<BackendArgs, _>(request, |args| {
             Ok(json!(engine()?.maintenance(args.backend)))
         }),
@@ -333,6 +340,12 @@ struct RepoArgs {
 struct RepoLogArgs {
     #[serde(default)]
     limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct BackupArgs {
+    id: String,
+    path: String,
 }
 
 #[derive(Deserialize)]

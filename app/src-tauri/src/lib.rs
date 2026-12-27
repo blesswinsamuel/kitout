@@ -96,6 +96,21 @@ async fn repo_push() -> CmdResult<String> {
     blocking(|| engine()?.repo_push()).await
 }
 
+#[tauri::command]
+async fn backups() -> CmdResult<Vec<kitout_core::BackupSnapshot>> {
+    blocking(|| engine()?.backups()).await
+}
+
+#[tauri::command]
+async fn backup_diff(id: String, path: String) -> CmdResult<kitout_core::BackupDiff> {
+    blocking(move || engine()?.backup_diff(&id, &path)).await
+}
+
+#[tauri::command]
+async fn restore_backup(id: String, path: String) -> CmdResult<String> {
+    blocking(move || engine()?.restore_backup(&id, &path)).await
+}
+
 /// Starts a job (apply, reconcile, nix or maintenance) and returns at once;
 /// the UI follows its progress with `jobs_get`.
 #[tauri::command]
@@ -358,6 +373,9 @@ pub fn run() {
             repo_fetch,
             repo_pull,
             repo_push,
+            backups,
+            backup_diff,
+            restore_backup,
             agents_info,
             save_agents,
             secrets,
