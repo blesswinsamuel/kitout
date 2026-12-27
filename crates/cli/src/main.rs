@@ -149,6 +149,68 @@ enum Command {
         #[arg(value_name = "ITEM", required = true)]
         items: Vec<String>,
     },
+    /// Manage remote machines over SSH (`kitout rpc --stdio`)
+    Machines {
+        #[command(subcommand)]
+        action: Option<MachinesCommand>,
+    },
+    /// Serve kitout's JSON-RPC protocol over stdin/stdout (used by SSH remotes)
+    Rpc {
+        /// Communicate via newline-delimited JSON over stdin/stdout
+        #[arg(long)]
+        stdio: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum MachinesCommand {
+    /// List configured remote machines
+    List,
+    /// Add or update a remote machine
+    Add {
+        /// Unique friendly name
+        name: String,
+        /// SSH target (e.g. user@host or ~/.ssh/config alias)
+        target: String,
+        /// Optional SSH port
+        #[arg(long)]
+        port: Option<u16>,
+        /// Optional path to kitout binary on the remote
+        #[arg(long)]
+        binary: Option<String>,
+    },
+    /// Remove a configured remote machine
+    Remove {
+        /// Machine name
+        name: String,
+    },
+    /// Probe reachability, host id, version, and plan counts over SSH
+    Status {
+        /// Probe only one named machine (default: all)
+        name: Option<String>,
+    },
+    /// Show the remote machine's plan over SSH
+    Plan {
+        /// Machine name
+        name: String,
+        /// Also list items already ok
+        #[arg(long)]
+        all: bool,
+        /// Print diffs for updates as well as conflicts
+        #[arg(long)]
+        diff: bool,
+    },
+    /// Apply the remote machine's plan over SSH
+    Apply {
+        /// Machine name
+        name: String,
+        /// Apply only these layers (repeatable); default is all
+        #[arg(long = "layer", value_enum)]
+        layers: Vec<LayerArg>,
+        /// Overwrite conflicts remotely (backups are saved on the remote)
+        #[arg(long)]
+        overwrite: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -875,6 +937,134 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let engine = Engine::open(Context::discover(cli.repo, cli.host)?)?;
             upgrade_items(&engine, &items, cli.json)
         }
+        Command::Rpc { stdio } => {
+            if !stdio {
+                bail!("rpc: pass --stdio");
+            }
+            let repo = cli.repo.clone();
+            let host = cli.host.clone();
+            let stdin = std::io::stdin();
+            let stdout = std::io::stdout();
+            kitout_core::rpc::serve_stdio(
+                || Engine::open(Context::discover(repo.clone(), host.clone())?),
+                stdin.lock(),
+                stdout.lock(),
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Machines { action } => match action.unwrap_or(MachinesCommand::List) {
+            MachinesCommand::List => {
+                let remotes = kitout_core::ops::remotes_list()?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&remotes)?);
+                } else if remotes.is_empty() {
+                    println!(
+                        "No remote machines configured. Add one with `kitout machines add <name> <target>`."
+                    );
+                } else {
+                    for r in remotes {
+                        let port = r.port.map(|p| format!(":{p}")).unwrap_or_default();
+                        let bin = r
+                            .binary
+                            .as_deref()
+                            .map(|b| format!("  ({b})"))
+                            .unwrap_or_default();
+                        println!("{:<18} {}{}{}", r.name, r.target, port, bin);
+                    }
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            MachinesCommand::Add {
+                name,
+                target,
+                port,
+                binary,
+            } => {
+                let remotes = kitout_core::ops::remotes_add(kitout_core::RemoteMachine {
+                    name: name.clone(),
+                    target: target.clone(),
+                    port,
+                    binary,
+                })?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&remotes)?);
+                } else {
+                    println!("Saved remote machine {name} ({target}).");
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            MachinesCommand::Remove { name } => {
+                let remotes = kitout_core::ops::remotes_remove(&name)?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&remotes)?);
+                } else {
+                    println!("Removed remote machine {name}.");
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            MachinesCommand::Status { name } => {
+                let statuses = kitout_core::ops::remote_status(name.as_deref())?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&statuses)?);
+                } else if statuses.is_empty() {
+                    println!("No remote machines configured.");
+                } else {
+                    for s in statuses {
+                        if s.reachable {
+                            println!(
+                                "{:<18} {:<8} host={}  pending={}  conflicts={}  blocked={}",
+                                s.name,
+                                "online",
+                                s.host.as_deref().unwrap_or("-"),
+                                s.pending_count,
+                                s.conflict_count,
+                                s.blocked_count,
+                            );
+                        } else {
+                            println!(
+                                "{:<18} {:<8} {}",
+                                s.name,
+                                "offline",
+                                s.error.as_deref().unwrap_or("unreachable")
+                            );
+                        }
+                    }
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            MachinesCommand::Plan { name, all, diff } => {
+                let plan = kitout_core::ops::remote_plan(&name)?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&plan)?);
+                } else {
+                    print_plan(&plan, all, diff);
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            MachinesCommand::Apply {
+                name,
+                layers,
+                overwrite,
+            } => {
+                let mut resolutions = BTreeMap::new();
+                if overwrite {
+                    let plan = kitout_core::ops::remote_plan(&name)?;
+                    for item in &plan.items {
+                        if item.action == Action::Conflict {
+                            resolutions.insert(item.id.clone(), Resolution::Overwrite);
+                        }
+                    }
+                }
+                let layer_list: Option<Vec<ApplyLayer>> = if layers.is_empty() {
+                    None
+                } else {
+                    Some(layers.into_iter().map(Into::into).collect())
+                };
+                let report =
+                    kitout_core::ops::remote_apply(&name, &resolutions, layer_list.as_deref())?;
+                finish(&report, cli.json)
+            }
+        },
     }
 }
 
