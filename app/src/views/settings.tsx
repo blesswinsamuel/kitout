@@ -102,29 +102,25 @@ function WebCard() {
   const status = statusQuery.data;
 
   return (
-    <Card className="gap-0 py-0">
-      <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-        <CardTitle className="text-sm">Web UI</CardTitle>
-        <CardDescription className="text-xs">
+    <Card>
+      <CardHeader>
+        <CardTitle>Web UI</CardTitle>
+        <CardDescription>
           Serve this UI to a browser on this machine, and through devyard.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3 p-4 text-xs">
+      <CardContent className="space-y-4">
         <div className="flex items-center justify-between gap-4">
-          <Label htmlFor="web-enabled" className="text-xs">
-            Serve in a browser
-          </Label>
+          <Label htmlFor="web-enabled">Serve in a browser</Label>
           <Switch id="web-enabled" checked={enabled} onCheckedChange={setEnabled} />
         </div>
         <div className="flex items-center justify-between gap-4">
-          <Label htmlFor="web-port" className="text-xs">
-            Port
-          </Label>
+          <Label htmlFor="web-port">Port</Label>
           <Input
             id="web-port"
             value={port}
             onChange={(e) => setPort(e.target.value)}
-            className="h-8 w-24 text-right font-mono text-xs"
+            className="w-24 text-right font-mono"
           />
         </div>
         <div className="flex gap-2">
@@ -135,38 +131,37 @@ function WebCard() {
             placeholder={status?.hasPassword ? "A password is set" : "No password"}
             autoComplete="new-password"
             aria-label="Password"
-            className="h-8 min-w-0 flex-1 text-xs"
+            className="min-w-0 flex-1"
           />
           {status?.hasPassword && (
-            <Button size="sm" variant="outline" onClick={removePassword} disabled={busy}>
+            <Button variant="outline" onClick={removePassword} disabled={busy}>
               Remove
             </Button>
           )}
         </div>
-        <div className="text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Without a password, anything that can reach the port sees the UI. The server listens on
           this machine only; devyard proxies it. Changing the password signs browsers out.
-        </div>
+        </p>
         {error && (
           <Alert variant="destructive">
-            <TriangleAlert className="size-4" />
+            <TriangleAlert />
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <span className="min-w-0 truncate font-mono text-muted-foreground">
+          <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
             {status?.running ? status.url : "not running"}
           </span>
           <div className="flex gap-2">
             <Button
-              size="sm"
               variant="outline"
               onClick={openInBrowser}
               disabled={!status?.running || busy}
             >
-              <ExternalLink className="size-3.5" /> Open
+              <ExternalLink /> Open
             </Button>
-            <Button size="sm" onClick={save} disabled={busy}>
+            <Button onClick={save} disabled={busy}>
               {busy ? "Saving…" : "Save"}
             </Button>
           </div>
@@ -287,12 +282,12 @@ export function SettingsView({
   return (
     <div className="flex h-full flex-col">
       <PageHeader title={firstRun ? "Set up this machine" : "Settings"} />
-      <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-        <div className="mx-auto max-w-xl space-y-4">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="mx-auto max-w-xl space-y-6">
           {firstRun && (
-            <div className="space-y-1 pb-2">
+            <div className="space-y-1">
               <div className="text-lg font-semibold tracking-tight">Welcome to kitout</div>
-              <div className="text-xs text-muted-foreground">
+              <div className="text-sm text-muted-foreground">
                 Point kitout at the repo that holds your <span className="font-mono">kitout.yaml</span>
                 , then pick which host this machine is. Nothing is changed until you review and
                 apply.
@@ -300,14 +295,12 @@ export function SettingsView({
             </div>
           )}
 
-          <Card className="gap-0 py-0">
-            <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-              <CardTitle className="text-sm">Repo</CardTitle>
-              <CardDescription className="text-xs">
-                Your dotfiles repo, cloned on this machine.
-              </CardDescription>
+          <Card>
+            <CardHeader>
+              <CardTitle>Repo</CardTitle>
+              <CardDescription>Your dotfiles repo, cloned on this machine.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3 p-4">
+            <CardContent className="space-y-4">
               <div className="flex gap-2">
                 <Input
                   value={repo}
@@ -318,17 +311,17 @@ export function SettingsView({
                   }}
                   placeholder="~/dotfiles"
                   aria-label="Repo path"
-                  className="min-w-0 flex-1 font-mono text-xs"
+                  className="min-w-0 flex-1 font-mono"
                 />
                 {inTauri && (
-                  <Button size="sm" variant="outline" onClick={() => void pick()}>
-                    <FolderOpen className="size-3.5" /> Choose…
+                  <Button variant="outline" onClick={() => void pick()}>
+                    <FolderOpen /> Choose…
                   </Button>
                 )}
               </div>
               {missing && (
-                <div className="space-y-2 border-t pt-3 text-xs">
-                  <div className="text-muted-foreground">
+                <div className="space-y-3 border-t pt-4">
+                  <div className="text-sm text-muted-foreground">
                     <span className="font-mono">{repo}</span> does not exist yet. Clone your repo
                     into it.
                   </div>
@@ -341,14 +334,13 @@ export function SettingsView({
                       }}
                       placeholder="git@github.com:you/dotfiles.git"
                       aria-label="Git URL"
-                      className="min-w-0 flex-1 font-mono text-xs"
+                      className="min-w-0 flex-1 font-mono"
                     />
                     <Button
-                      size="sm"
                       onClick={() => void clone()}
                       disabled={!gitUrl.trim() || cloning}
                     >
-                      <GitBranch className="size-3.5" />
+                      <GitBranch />
                       {cloning ? "Cloning…" : "Clone"}
                     </Button>
                   </div>
@@ -357,17 +349,15 @@ export function SettingsView({
             </CardContent>
           </Card>
 
-          <Card className="gap-0 py-0">
-            <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-              <CardTitle className="text-sm">Host</CardTitle>
-              <CardDescription className="text-xs">
-                Which machine in the repo this is.
-              </CardDescription>
+          <Card>
+            <CardHeader>
+              <CardTitle>Host</CardTitle>
+              <CardDescription>Which machine in the repo this is.</CardDescription>
             </CardHeader>
-            <div className="space-y-1 p-2">
+            <CardContent className="space-y-1">
               {hosts.length === 0 ? (
-                <div className="flex items-center gap-2 p-2 text-xs text-muted-foreground">
-                  {loadingHosts && <Loader2 className="size-3.5 animate-spin" />}
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  {loadingHosts && <Loader2 className="size-4 animate-spin" />}
                   <span>
                     {loadingHosts
                       ? "Looking for hosts…"
@@ -383,50 +373,48 @@ export function SettingsView({
                     type="button"
                     onClick={() => setHost(h.name)}
                     className={cn(
-                      "flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-left text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                      "flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                       host === h.name
                         ? "border-primary bg-primary/5"
-                        : "border-transparent hover:bg-accent/60",
+                        : "border-transparent hover:bg-accent",
                     )}
                   >
-                    <span className="flex items-center gap-1.5 font-mono font-medium">
+                    <span className="flex items-center gap-2 font-mono font-medium">
                       <Check
                         className={cn(
-                          "size-3.5 text-primary",
+                          "size-4 text-primary",
                           host === h.name ? "opacity-100" : "opacity-0",
                         )}
                       />
                       {h.name}
                     </span>
-                    <span className="truncate font-mono text-[11px] text-muted-foreground">
+                    <span className="truncate font-mono text-xs text-muted-foreground">
                       {h.profiles.join(" → ")}
                     </span>
                   </button>
                 ))
               )}
-            </div>
+            </CardContent>
           </Card>
 
           {inTauri && !firstRun && <WebCard />}
 
-          <Card className="gap-0 py-0">
-            <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-              <CardTitle className="text-sm">Appearance</CardTitle>
-              <CardDescription className="text-xs">
-                Choose a theme, or follow your system preference.
-              </CardDescription>
+          <Card>
+            <CardHeader>
+              <CardTitle>Appearance</CardTitle>
+              <CardDescription>Choose a theme, or follow your system preference.</CardDescription>
             </CardHeader>
-            <CardContent className="p-4">
+            <CardContent>
               <Tabs value={theme} onValueChange={setTheme}>
                 <TabsList>
-                  <TabsTrigger value="system" className="gap-1.5 text-xs">
-                    <Monitor className="size-3.5" /> System
+                  <TabsTrigger value="system">
+                    <Monitor /> System
                   </TabsTrigger>
-                  <TabsTrigger value="light" className="gap-1.5 text-xs">
-                    <Sun className="size-3.5" /> Light
+                  <TabsTrigger value="light">
+                    <Sun /> Light
                   </TabsTrigger>
-                  <TabsTrigger value="dark" className="gap-1.5 text-xs">
-                    <Moon className="size-3.5" /> Dark
+                  <TabsTrigger value="dark">
+                    <Moon /> Dark
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
@@ -435,16 +423,16 @@ export function SettingsView({
 
           {error && (
             <Alert variant="destructive">
-              <TriangleAlert className="size-4" />
+              <TriangleAlert />
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">
+            <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
               Saved to {machine?.configPath}
             </span>
-            <Button size="sm" onClick={() => void save()} disabled={!repo || !host || saving}>
+            <Button onClick={() => void save()} disabled={!repo || !host || saving}>
               {saving ? "Saving…" : firstRun ? "Continue" : "Save"}
             </Button>
           </div>

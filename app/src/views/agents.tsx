@@ -106,7 +106,7 @@ export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void })
           <Banner
             tone="destructive"
             actions={
-              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setError(null)}>
+              <Button variant="ghost" size="sm" onClick={() => setError(null)}>
                 Dismiss
               </Button>
             }
@@ -147,7 +147,7 @@ export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void })
           <div className="p-4 text-xs text-muted-foreground">This host has no profiles.</div>
         ) : info ? (
           <>
-            <div className="shrink-0 overflow-x-auto border-b px-4 py-2">
+            <div className="shrink-0 overflow-x-auto border-b px-4 py-3 sm:px-6">
               <Tabs
                 value={tab}
                 onValueChange={(id) => {
@@ -155,25 +155,23 @@ export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void })
                 }}
               >
                 <TabsList>
-                  <TabsTrigger value="overview" className="text-xs">
-                    Overview
-                  </TabsTrigger>
-                  <TabsTrigger value="harnesses" className="gap-1.5 text-xs">
+                  <TabsTrigger value="overview">Overview</TabsTrigger>
+                  <TabsTrigger value="harnesses">
                     Harnesses
                     <TabsCount value={enabledCount} />
                     {conflicts.length > 0 && (
                       <span className="size-1.5 rounded-full bg-destructive" title="Has conflicts" />
                     )}
                   </TabsTrigger>
-                  <TabsTrigger value="mcp" className="gap-1.5 text-xs">
+                  <TabsTrigger value="mcp">
                     MCP
                     <TabsCount value={mcpIds.length} />
                   </TabsTrigger>
-                  <TabsTrigger value="providers" className="gap-1.5 text-xs">
+                  <TabsTrigger value="providers">
                     Providers
                     <TabsCount value={providerIds.length} />
                   </TabsTrigger>
-                  <TabsTrigger value="skills" className="gap-1.5 text-xs">
+                  <TabsTrigger value="skills">
                     Skills
                     <TabsCount value={allSkills.length} />
                   </TabsTrigger>

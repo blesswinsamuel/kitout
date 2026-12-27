@@ -24,15 +24,12 @@ export function PageHeader({
   return (
     <header
       data-tauri-drag-region
-      className="flex min-h-12 shrink-0 select-none flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b bg-background/95 px-3 py-2 backdrop-blur sm:px-4"
+      className="flex min-h-14 shrink-0 select-none flex-wrap items-center justify-between gap-3 border-b bg-background px-4 py-2 sm:px-6"
     >
-      <div
-        data-tauri-drag-region
-        className="flex min-w-0 flex-1 items-center gap-2"
-      >
-        <SidebarTrigger className="-ml-1 size-8 md:hidden" />
-        <Separator orientation="vertical" className="mr-0.5 h-4 md:hidden" />
-        <h1 data-tauri-drag-region className="truncate text-sm font-semibold tracking-tight">
+      <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-2">
+        <SidebarTrigger className="-ml-1 md:hidden" />
+        <Separator orientation="vertical" className="mr-1 h-4 md:hidden" />
+        <h1 data-tauri-drag-region className="truncate text-base font-semibold tracking-tight">
           {title}
         </h1>
         {subtitle && (
@@ -44,14 +41,12 @@ export function PageHeader({
           </span>
         )}
       </div>
-      {children && (
-        <div className="flex shrink-0 items-center gap-1.5">{children}</div>
-      )}
+      {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
     </header>
   );
 }
 
-/** Compact single-row workbench metric strip (replaces generic 4-card KPI grids). */
+/** Compact single-row summary strip styled with official shadcn tokens. */
 export function StatusStrip({
   items,
   className,
@@ -68,21 +63,26 @@ export function StatusStrip({
   return (
     <div
       className={cn(
-        "grid grid-cols-2 divide-x divide-y overflow-hidden rounded-lg border bg-card sm:grid-cols-4 sm:divide-y-0",
+        "grid grid-cols-2 divide-x divide-y overflow-hidden rounded-xl border bg-card shadow-sm sm:grid-cols-4 sm:divide-y-0",
         className,
       )}
     >
       {items.map((item) => {
         const inner = (
           <>
-            <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <div className="truncate text-xs font-medium text-muted-foreground">
               {item.label}
             </div>
-            <div className={cn("mt-0.5 truncate text-lg font-semibold tabular-nums", item.tone)}>
+            <div
+              className={cn(
+                "mt-1 truncate text-2xl font-semibold tracking-tight tabular-nums",
+                item.tone,
+              )}
+            >
               {item.value}
             </div>
             {item.hint && (
-              <div className="truncate text-[11px] text-muted-foreground">{item.hint}</div>
+              <div className="mt-0.5 truncate text-xs text-muted-foreground">{item.hint}</div>
             )}
           </>
         );
@@ -92,14 +92,14 @@ export function StatusStrip({
               key={item.label}
               type="button"
               onClick={item.onClick}
-              className="flex min-w-0 flex-col px-3.5 py-2.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              className="flex min-w-0 flex-col p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
               {inner}
             </button>
           );
         }
         return (
-          <div key={item.label} className="flex min-w-0 flex-col px-3.5 py-2.5">
+          <div key={item.label} className="flex min-w-0 flex-col p-4">
             {inner}
           </div>
         );
@@ -118,11 +118,11 @@ export function EmptyState({
   children?: ReactNode;
 }) {
   return (
-    <Empty className="h-full border-0 p-8">
-      <EmptyHeader className="gap-2">
+    <Empty className="h-full border-0">
+      <EmptyHeader>
         <EmptyMedia variant="icon">{icon}</EmptyMedia>
-        <EmptyTitle className="text-sm">{title}</EmptyTitle>
-        {children && <EmptyDescription className="text-xs">{children}</EmptyDescription>}
+        <EmptyTitle>{title}</EmptyTitle>
+        {children && <EmptyDescription>{children}</EmptyDescription>}
       </EmptyHeader>
     </Empty>
   );
@@ -138,7 +138,7 @@ export function LoadingState({
   return (
     <div
       className={cn(
-        "flex h-full min-h-0 w-full flex-1 flex-col items-center justify-center gap-2 p-8 text-xs text-muted-foreground",
+        "flex h-full min-h-0 w-full flex-1 flex-col items-center justify-center gap-2 p-8 text-sm text-muted-foreground",
         className,
       )}
     >

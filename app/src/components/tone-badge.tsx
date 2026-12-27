@@ -28,7 +28,7 @@ export function ToneBadge({
     <Badge
       variant="outline"
       title={title}
-      className={cn("h-5 px-1.5 text-[11px] font-medium", toneClasses[tone], className)}
+      className={cn(toneClasses[tone], className)}
     >
       {children}
     </Badge>

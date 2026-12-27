@@ -243,7 +243,7 @@ export function NixView() {
         </EmptyState>
       ) : status ? (
         <div className="flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
+          <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
             <StatusStrip
               items={[
                 { label: "Version", value: status.version ?? "—" },
@@ -259,21 +259,21 @@ export function NixView() {
               ]}
             />
 
-            <Card className="gap-0 py-0">
-              <CardHeader className="gap-1 px-4 py-3">
-                <CardTitle className="text-sm">System &amp; housekeeping</CardTitle>
-                <CardDescription className="text-xs">
+            <Card>
+              <CardHeader>
+                <CardTitle>System &amp; housekeeping</CardTitle>
+                <CardDescription>
                   Installed by {flavors[status.flavor]} from the repo&apos;s flake; kitout reads
                   it, it does not write it.
                 </CardDescription>
-                <CardAction className="flex flex-wrap justify-end gap-1.5">
+                <CardAction className="flex flex-wrap justify-end gap-2">
                   {status.flavor !== "nix" && (
                     <Button
                       size="sm"
                       disabled={jobRunning || switching || switchOpen}
                       onClick={() => void openSwitch()}
                     >
-                      <ArrowUpCircle className="size-3.5" />
+                      <ArrowUpCircle />
                       Switch system
                     </Button>
                   )}
@@ -293,99 +293,107 @@ export function NixView() {
             </Card>
 
             {status.generations.length > 0 && (
-              <Card className="gap-0 py-0">
-                <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-                  <CardTitle className="text-sm">User profile generations</CardTitle>
-                  <CardDescription className="text-xs">
+              <Card className="overflow-hidden pb-0">
+                <CardHeader>
+                  <CardTitle>User profile generations</CardTitle>
+                  <CardDescription>
                     From nix-env. The current one is what “Delete old generations” keeps.
                   </CardDescription>
                 </CardHeader>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="pl-4">Generation</TableHead>
-                      <TableHead>Created</TableHead>
-                      <TableHead className="pr-4 text-right">Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {status.generations.map((g) => (
-                      <TableRow key={g.number}>
-                        <TableCell className="pl-4 font-mono text-xs tabular-nums">{g.number}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{g.date}</TableCell>
-                        <TableCell className="pr-4 text-right">
-                          {g.current && <ToneBadge tone="success">current</ToneBadge>}
-                        </TableCell>
+                <div className="border-t">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="pl-6">Generation</TableHead>
+                        <TableHead>Created</TableHead>
+                        <TableHead className="pr-6 text-right">Status</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {status.generations.map((g) => (
+                        <TableRow key={g.number}>
+                          <TableCell className="pl-6 font-mono text-xs tabular-nums">
+                            {g.number}
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">{g.date}</TableCell>
+                          <TableCell className="pr-6 text-right">
+                            {g.current && <ToneBadge tone="success">current</ToneBadge>}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
               </Card>
             )}
 
             {status.packages.length > 0 && (
-              <Card className="gap-0 py-0">
-                <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-                  <CardTitle className="text-sm">Profile packages</CardTitle>
-                  <CardDescription className="text-xs">
+              <Card className="overflow-hidden pb-0">
+                <CardHeader>
+                  <CardTitle>Profile packages</CardTitle>
+                  <CardDescription>
                     Installed with nix profile, outside the repo&apos;s flake.
                   </CardDescription>
                 </CardHeader>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="pl-4">Name</TableHead>
-                      <TableHead>Version</TableHead>
-                      <TableHead className="pr-4 text-right">Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {status.packages.map((p) => (
-                      <TableRow key={p.name}>
-                        <TableCell className="pl-4 font-mono text-xs">{p.name}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {p.version ?? "—"}
-                        </TableCell>
-                        <TableCell className="pr-4 text-right">
-                          {!p.active && <ToneBadge tone="warning">inactive</ToneBadge>}
-                        </TableCell>
+                <div className="border-t">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="pl-6">Name</TableHead>
+                        <TableHead>Version</TableHead>
+                        <TableHead className="pr-6 text-right">Status</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {status.packages.map((p) => (
+                        <TableRow key={p.name}>
+                          <TableCell className="pl-6 font-mono text-xs">{p.name}</TableCell>
+                          <TableCell className="text-muted-foreground">
+                            {p.version ?? "—"}
+                          </TableCell>
+                          <TableCell className="pr-6 text-right">
+                            {!p.active && <ToneBadge tone="warning">inactive</ToneBadge>}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
               </Card>
             )}
 
             {(status.flake?.inputs.length ?? 0) > 0 && (
-              <Card className="gap-0 py-0">
-                <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-                  <CardTitle className="text-sm">Flake inputs</CardTitle>
-                  <CardDescription className="text-xs">
+              <Card className="overflow-hidden pb-0">
+                <CardHeader>
+                  <CardTitle>Flake inputs</CardTitle>
+                  <CardDescription>
                     Locked versions in {status.flake!.path}/flake.lock.
                   </CardDescription>
                 </CardHeader>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="pl-4">Input</TableHead>
-                      <TableHead>Source</TableHead>
-                      <TableHead className="pr-4 text-right max-sm:hidden">Updated</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {status.flake!.inputs.map((input) => (
-                      <TableRow key={input.name}>
-                        <TableCell className="pl-4 font-mono text-xs">{input.name}</TableCell>
-                        <TableCell className="whitespace-normal break-all font-mono text-xs text-muted-foreground">
-                          {input.source}
-                        </TableCell>
-                        <TableCell className="pr-4 text-right text-xs text-muted-foreground max-sm:hidden">
-                          {date(input.lastModified) ?? "—"}
-                        </TableCell>
+                <div className="border-t">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="pl-6">Input</TableHead>
+                        <TableHead>Source</TableHead>
+                        <TableHead className="pr-6 text-right max-sm:hidden">Updated</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {status.flake!.inputs.map((input) => (
+                        <TableRow key={input.name}>
+                          <TableCell className="pl-6 font-mono text-xs">{input.name}</TableCell>
+                          <TableCell className="whitespace-normal break-all font-mono text-xs text-muted-foreground">
+                            {input.source}
+                          </TableCell>
+                          <TableCell className="pr-6 text-right text-muted-foreground max-sm:hidden">
+                            {date(input.lastModified) ?? "—"}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
               </Card>
             )}
           </div>

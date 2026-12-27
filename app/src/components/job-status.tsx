@@ -68,10 +68,10 @@ export function JobStatus() {
             tone="success"
             actions={
               <>
-                <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={showLog}>
+                <Button variant="ghost" size="sm" onClick={showLog}>
                   Log
                 </Button>
-                <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={jobs.dismiss}>
+                <Button variant="ghost" size="sm" onClick={jobs.dismiss}>
                   Dismiss
                 </Button>
               </>

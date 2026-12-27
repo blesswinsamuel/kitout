@@ -5,7 +5,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
 
 export interface Option {
   value: string;
@@ -43,11 +42,7 @@ export function OptionSelect({
       onValueChange={(next) => onChange(next === EMPTY_SENTINEL ? "" : next)}
       disabled={disabled}
     >
-      <SelectTrigger
-        aria-label={ariaLabel}
-        size={size}
-        className={cn("text-xs", size === "sm" ? "h-8 md:h-7" : "h-9 md:h-8", className)}
-      >
+      <SelectTrigger aria-label={ariaLabel} size={size} className={className}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
@@ -55,7 +50,6 @@ export function OptionSelect({
           <SelectItem
             key={opt.value || EMPTY_SENTINEL}
             value={opt.value === "" ? EMPTY_SENTINEL : opt.value}
-            className="text-xs"
           >
             {opt.label}
           </SelectItem>

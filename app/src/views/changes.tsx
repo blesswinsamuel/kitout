@@ -162,12 +162,11 @@ export function ChangesView({
         <Button
           variant="ghost"
           size="icon"
-          className="size-8 md:size-7"
           title="Refresh"
           onClick={onRefresh}
           disabled={loading}
         >
-          <RotateCw className={cn("size-3.5", loading && "animate-spin")} />
+          <RotateCw className={cn(loading && "animate-spin")} />
         </Button>
         <Button
           size="sm"
@@ -197,7 +196,7 @@ export function ChangesView({
               if (items.length === 0) return null;
               return (
                 <div key={action}>
-                  <div className="sticky top-0 z-10 bg-background/95 px-4 pt-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground backdrop-blur">
+                  <div className="sticky top-0 z-10 bg-background/95 px-4 pt-2 pb-1 text-xs font-medium text-muted-foreground backdrop-blur">
                     {groupLabel[action]} · {items.length}
                   </div>
                   <div className="space-y-0.5 px-2">
@@ -207,7 +206,7 @@ export function ChangesView({
                         type="button"
                         onClick={() => setSelected(i.id)}
                         className={cn(
-                          "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring md:py-1.5",
+                          "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                           current?.id === i.id
                             ? "bg-accent text-accent-foreground"
                             : "hover:bg-accent/60",
@@ -216,7 +215,7 @@ export function ChangesView({
                         <ActionIcon action={i.action} />
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-mono text-xs">{i.title}</div>
-                          <div className="truncate text-[11px] text-muted-foreground capitalize">
+                          <div className="truncate text-xs text-muted-foreground capitalize">
                             {i.action === "conflict"
                               ? resolutionOf(i)
                               : `${i.section} · ${i.kind}`}
@@ -298,7 +297,6 @@ export function ChangesView({
                             value={value}
                             title={hint}
                             disabled={value === "adopt" && !current.canAdopt}
-                            className="text-xs"
                           >
                             {label}
                           </TabsTrigger>

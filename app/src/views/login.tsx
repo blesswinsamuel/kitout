@@ -36,17 +36,15 @@ export function LoginView({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <div className="flex h-full items-center justify-center p-6">
       <form className="w-full max-w-sm" onSubmit={(e) => void submit(e)}>
-        <Card className="gap-4 py-5">
-          <CardHeader className="gap-1 px-5">
-            <CardTitle className="flex items-center gap-2 text-base">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
               <span className="size-2 rounded-full bg-primary" />
               Sign in to kitout
             </CardTitle>
-            <CardDescription className="text-xs">
-              This kitout web UI is protected by a password.
-            </CardDescription>
+            <CardDescription>This kitout web UI is protected by a password.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3 px-5">
+          <CardContent className="space-y-4">
             <Input
               type="password"
               value={password}
@@ -54,16 +52,15 @@ export function LoginView({ onSignedIn }: { onSignedIn: () => void }) {
               placeholder="Password"
               autoComplete="current-password"
               autoFocus
-              className="h-10 text-base sm:h-9 sm:text-xs"
             />
             {error && (
               <Alert variant="destructive">
-                <TriangleAlert className="size-4" />
+                <TriangleAlert />
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
             <Button type="submit" className="w-full" disabled={!password || busy}>
-              <Lock className="size-3.5" />
+              <Lock />
               {busy ? "Signing in…" : "Sign in"}
             </Button>
           </CardContent>

@@ -130,101 +130,98 @@ export function SecretsView() {
         </EmptyState>
       ) : (
         <div className="flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
-            <Card className="gap-0 py-0">
-              <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-                <CardTitle className="text-sm">Secret references</CardTitle>
-                <CardDescription className="text-xs">
+          <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+            <Card className="overflow-hidden pb-0">
+              <CardHeader>
+                <CardTitle>Secret references</CardTitle>
+                <CardDescription>
                   Used by this host&apos;s providers, MCP servers and templates. Values resolve only
                   during plan and apply, and are never shown here.
                 </CardDescription>
               </CardHeader>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="pl-4">Reference</TableHead>
-                    <TableHead className="max-md:hidden">Backend</TableHead>
-                    <TableHead className="max-sm:hidden">Used by</TableHead>
-                    <TableHead className="text-right">Status</TableHead>
-                    <TableHead className="w-0 pr-4" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {refs.map((secret) => (
-                    <TableRow key={secret.reference}>
-                      <TableCell className="pl-4 align-top whitespace-normal">
-                        <div className="font-mono text-xs break-all">{secret.reference}</div>
-                        {secret.error && (
-                          <div className="mt-1 max-w-md text-xs break-words text-destructive">
-                            {secret.error}
-                          </div>
-                        )}
-                        <div className="mt-1 flex flex-wrap gap-1 text-[11px] text-muted-foreground sm:hidden">
-                          {secret.backend && (
-                            <Badge variant="outline" className="text-[10px]">
-                              {backendLabels[secret.backend]}
-                            </Badge>
-                          )}
-                          {secret.uses.map((u, i) => (
-                            <span key={i}>
-                              {useKindLabels[u.kind]} {u.name}
-                            </span>
-                          ))}
-                        </div>
-                      </TableCell>
-                      <TableCell className="align-top max-md:hidden">
-                        {secret.backend ? (
-                          <Badge variant="outline" className="text-[11px]">
-                            {backendLabels[secret.backend]}
-                          </Badge>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">unknown</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="align-top max-sm:hidden">
-                        <ul className="space-y-0.5 text-xs">
-                          {secret.uses.map((entry, idx) => (
-                            <li key={idx}>
-                              <span className="text-muted-foreground">
-                                {useKindLabels[entry.kind]}
-                              </span>{" "}
-                              <span className="font-medium">{entry.name}</span>
-                              {entry.field && (
-                                <span className="text-muted-foreground"> · {entry.field}</span>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      </TableCell>
-                      <TableCell className="align-top text-right">
-                        {secret.resolved ? (
-                          <ToneBadge tone="success">resolves</ToneBadge>
-                        ) : (
-                          <ToneBadge tone="danger">unresolved</ToneBadge>
-                        )}
-                      </TableCell>
-                      <TableCell className="pr-4 align-top text-right">
-                        {secret.backend === "keychain" && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 px-2 text-xs"
-                            onClick={() => openSet(secret)}
-                          >
-                            {secret.resolved ? "Update" : "Set value"}
-                          </Button>
-                        )}
-                      </TableCell>
+              <div className="border-t">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="pl-6">Reference</TableHead>
+                      <TableHead className="max-md:hidden">Backend</TableHead>
+                      <TableHead className="max-sm:hidden">Used by</TableHead>
+                      <TableHead className="text-right">Status</TableHead>
+                      <TableHead className="w-0 pr-6" />
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {refs.map((secret) => (
+                      <TableRow key={secret.reference}>
+                        <TableCell className="pl-6 align-top whitespace-normal">
+                          <div className="font-mono text-xs break-all">{secret.reference}</div>
+                          {secret.error && (
+                            <div className="mt-1 max-w-md text-xs break-words text-destructive">
+                              {secret.error}
+                            </div>
+                          )}
+                          <div className="mt-1 flex flex-wrap gap-1.5 text-xs text-muted-foreground sm:hidden">
+                            {secret.backend && (
+                              <Badge variant="outline">{backendLabels[secret.backend]}</Badge>
+                            )}
+                            {secret.uses.map((u, i) => (
+                              <span key={i}>
+                                {useKindLabels[u.kind]} {u.name}
+                              </span>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell className="align-top max-md:hidden">
+                          {secret.backend ? (
+                            <Badge variant="outline">{backendLabels[secret.backend]}</Badge>
+                          ) : (
+                            <span className="text-muted-foreground">unknown</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="align-top max-sm:hidden">
+                          <ul className="space-y-0.5 text-xs">
+                            {secret.uses.map((entry, idx) => (
+                              <li key={idx}>
+                                <span className="text-muted-foreground">
+                                  {useKindLabels[entry.kind]}
+                                </span>{" "}
+                                <span className="font-medium">{entry.name}</span>
+                                {entry.field && (
+                                  <span className="text-muted-foreground"> · {entry.field}</span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </TableCell>
+                        <TableCell className="align-top text-right">
+                          {secret.resolved ? (
+                            <ToneBadge tone="success">resolves</ToneBadge>
+                          ) : (
+                            <ToneBadge tone="danger">unresolved</ToneBadge>
+                          )}
+                        </TableCell>
+                        <TableCell className="pr-6 align-top text-right">
+                          {secret.backend === "keychain" && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openSet(secret)}
+                            >
+                              {secret.resolved ? "Update" : "Set value"}
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             </Card>
 
             {unresolved > 0 && (
               <Alert>
-                <TriangleAlert className="size-4" />
-                <AlertDescription className="text-xs">
+                <TriangleAlert />
+                <AlertDescription>
                   {unresolved === 1
                     ? "1 reference does not resolve."
                     : `${unresolved} references do not resolve.`}{" "}
@@ -265,7 +262,7 @@ export function SecretsView() {
                   placeholder="Paste the secret value"
                   autoComplete="off"
                 />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Used in place of the reference during plan and apply.
                 </p>
               </div>

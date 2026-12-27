@@ -64,13 +64,13 @@ export function SearchableCombobox({
           aria-label={ariaLabel}
           title={title}
           className={cn(
-            "h-9 justify-between gap-2 px-2.5 font-mono text-xs font-normal md:h-8",
-            !value && "font-sans text-muted-foreground",
+            "justify-between font-normal",
+            value ? "font-mono" : "text-muted-foreground",
             className,
           )}
         >
           <span className="truncate">{value || placeholder || "Select…"}</span>
-          <ChevronsUpDown className="size-3.5 shrink-0 opacity-50" />
+          <ChevronsUpDown className="opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-64 p-0" align="start">
@@ -79,10 +79,9 @@ export function SearchableCombobox({
             placeholder={searchPlaceholder}
             value={query}
             onValueChange={setQuery}
-            className="text-xs"
           />
           <CommandList>
-            <CommandEmpty className="py-3 text-center text-xs text-muted-foreground">
+            <CommandEmpty>
               {trimmed ? (
                 <button
                   type="button"
@@ -108,7 +107,7 @@ export function SearchableCombobox({
                     setOpen(false);
                     setQuery("");
                   }}
-                  className="font-mono text-xs"
+                  className="font-mono"
                 >
                   Use “{trimmed}”
                 </CommandItem>
@@ -125,17 +124,15 @@ export function SearchableCombobox({
                       setOpen(false);
                       setQuery("");
                     }}
-                    className="gap-2 text-xs"
                   >
                     <Check
                       className={cn(
-                        "size-3.5 shrink-0",
                         value === opt.value ? "opacity-100" : "opacity-0",
                       )}
                     />
                     <span className="truncate">{opt.label}</span>
                     {opt.hint && opt.hint !== opt.label && (
-                      <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
+                      <span className="ml-auto truncate font-mono text-xs text-muted-foreground">
                         {opt.hint}
                       </span>
                     )}
@@ -152,7 +149,7 @@ export function SearchableCombobox({
                     setOpen(false);
                     setQuery("");
                   }}
-                  className="text-xs text-muted-foreground"
+                  className="text-muted-foreground"
                 >
                   Clear value
                 </CommandItem>

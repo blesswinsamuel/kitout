@@ -68,10 +68,10 @@ export function ApplyResultBanner({
       tone="success"
       actions={
         <>
-          <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={onShowLog}>
+          <Button variant="ghost" size="sm" onClick={onShowLog}>
             Log
           </Button>
-          <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={onDismiss}>
+          <Button variant="ghost" size="sm" onClick={onDismiss}>
             Dismiss
           </Button>
         </>
@@ -100,12 +100,12 @@ export function ApplyErrorBanner({
       actions={
         <>
           {onShowLog && (
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={onShowLog}>
+            <Button variant="ghost" size="sm" onClick={onShowLog}>
               Log
             </Button>
           )}
           {onDismiss && (
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={onDismiss}>
+            <Button variant="ghost" size="sm" onClick={onDismiss}>
               Dismiss
             </Button>
           )}

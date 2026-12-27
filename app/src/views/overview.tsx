@@ -42,10 +42,9 @@ export function OverviewView({
       </PageHeader>
 
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
-          {/* Actionable status callout */}
+        <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
           {pending > 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
               <div className="flex min-w-0 items-start gap-2.5">
                 {conflicts > 0 ? (
                   <TriangleAlert className="mt-0.5 size-4 shrink-0 text-conflict" />
@@ -56,7 +55,7 @@ export function OverviewView({
                   <div className="text-sm font-medium">
                     {pending} change{pending === 1 ? "" : "s"} waiting to be applied
                   </div>
-                  <div className="text-xs text-muted-foreground">
+                  <div className="text-sm text-muted-foreground">
                     {conflicts > 0
                       ? `${conflicts} need a decision before they can be applied.`
                       : "Review the diff in Changes, then apply."}
@@ -65,11 +64,11 @@ export function OverviewView({
               </div>
               <Button size="sm" onClick={() => go("changes")}>
                 Review changes
-                <ArrowRight className="size-3.5" />
+                <ArrowRight />
               </Button>
             </div>
           ) : (
-            <div className="flex items-center gap-2.5 rounded-lg border bg-card px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2.5 rounded-xl border bg-card px-4 py-3 text-sm shadow-sm">
               <CheckCircle2 className="size-4 shrink-0 text-success-foreground" />
               <span className="font-medium">This machine matches the repo.</span>
               <span className="text-muted-foreground">
@@ -78,7 +77,6 @@ export function OverviewView({
             </div>
           )}
 
-          {/* Compact workbench status strip */}
           <StatusStrip
             items={[
               {
@@ -107,26 +105,24 @@ export function OverviewView({
             ]}
           />
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <Card className="gap-0 py-0">
-              <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-                <CardTitle className="text-sm">This machine</CardTitle>
-                <CardDescription className="text-xs">
-                  Profiles merge in order; later ones win.
-                </CardDescription>
+          <div className="grid gap-6 md:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>This machine</CardTitle>
+                <CardDescription>Profiles merge in order; later ones win.</CardDescription>
               </CardHeader>
-              <CardContent className="space-y-2.5 p-4 text-xs">
-                <div className="flex items-center gap-2">
+              <CardContent className="space-y-3 text-sm">
+                <div className="flex items-center gap-3">
                   <span className="w-16 shrink-0 text-muted-foreground">Host</span>
                   <span className="font-mono font-medium">{overview?.host}</span>
                 </div>
-                <div className="flex items-start gap-2">
+                <div className="flex items-start gap-3">
                   <span className="w-16 shrink-0 pt-0.5 text-muted-foreground">Profiles</span>
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {(overview?.profiles ?? []).map((p, idx) => (
-                      <span key={p} className="inline-flex items-center gap-1">
+                      <span key={p} className="inline-flex items-center gap-1.5">
                         {idx > 0 && <ArrowRight className="size-3 text-muted-foreground" />}
-                        <Badge variant="secondary" className="font-mono text-[11px]">
+                        <Badge variant="secondary" className="font-mono">
                           {p}
                         </Badge>
                       </span>
@@ -134,12 +130,12 @@ export function OverviewView({
                   </div>
                 </div>
                 {repo?.isGit && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-3">
                     <span className="w-16 shrink-0 text-muted-foreground">Git</span>
                     <button
                       type="button"
                       onClick={() => go("repo")}
-                      className="inline-flex items-center gap-1.5 font-mono text-xs text-foreground hover:text-primary hover:underline"
+                      className="inline-flex items-center gap-1.5 font-mono text-sm text-foreground hover:text-primary hover:underline"
                     >
                       <GitBranch className="size-3.5 text-muted-foreground" />
                       <span>{repo.detached ? "detached HEAD" : (repo.branch ?? "HEAD")}</span>
@@ -154,31 +150,29 @@ export function OverviewView({
               </CardContent>
             </Card>
 
-            <Card className="gap-0 py-0">
-              <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-                <CardTitle className="text-sm">Hosts in this repo</CardTitle>
-                <CardDescription className="text-xs">
-                  Every host declared in kitout.yaml.
-                </CardDescription>
+            <Card className="overflow-hidden pb-0">
+              <CardHeader>
+                <CardTitle>Hosts in this repo</CardTitle>
+                <CardDescription>Every host declared in kitout.yaml.</CardDescription>
               </CardHeader>
-              <div className="divide-y">
-                {(overview?.hosts ?? []).map((h) => (
-                  <div
-                    key={h.name}
-                    className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 py-2.5 text-xs"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-medium">{h.name}</span>
-                      {h.name === overview?.host && (
-                        <Badge className="h-4.5 px-1.5 text-[10px]">this machine</Badge>
-                      )}
+              <CardContent className="p-0">
+                <div className="divide-y border-t">
+                  {(overview?.hosts ?? []).map((h) => (
+                    <div
+                      key={h.name}
+                      className="flex flex-wrap items-center justify-between gap-2 px-6 py-3 text-sm"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-medium">{h.name}</span>
+                        {h.name === overview?.host && <Badge>this machine</Badge>}
+                      </div>
+                      <span className="truncate font-mono text-xs text-muted-foreground">
+                        {h.profiles.join(" → ")}
+                      </span>
                     </div>
-                    <span className="truncate font-mono text-[11px] text-muted-foreground">
-                      {h.profiles.join(" → ")}
-                    </span>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              </CardContent>
             </Card>
           </div>
         </div>

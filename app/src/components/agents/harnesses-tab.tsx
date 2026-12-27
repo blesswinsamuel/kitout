@@ -110,13 +110,13 @@ function AgentModelsEditor({
                 onChange={(val) => onChange(agent, val)}
               />
               <Button
-                size="icon"
+                size="icon-sm"
                 variant="ghost"
-                className="size-7 shrink-0"
+                className="shrink-0"
                 aria-label={`Remove ${agent} model override`}
                 onClick={() => onRemove(agent)}
               >
-                <Trash2 className="size-3.5" />
+                <Trash2 />
               </Button>
             </div>
           ))}
@@ -131,10 +131,10 @@ function AgentModelsEditor({
           }}
           placeholder="Agent id"
           aria-label={`${harnessId} ${providerId} new agent id`}
-          className="h-8 max-w-40 font-mono text-xs"
+          className="max-w-44 font-mono"
         />
         <Button size="sm" variant="outline" disabled={!validNewAgent} onClick={add}>
-          <Plus className="size-3.5" /> Add agent
+          <Plus /> Add agent
         </Button>
       </div>
     </div>
@@ -181,13 +181,13 @@ function FallbacksEditor({
             onChange={(val) => update(index, val)}
           />
           <Button
-            size="icon"
+            size="icon-sm"
             variant="ghost"
-            className="size-7 shrink-0"
+            className="shrink-0"
             aria-label={`Remove fallback ${index + 1}`}
             onClick={() => onChange(fallbacks.filter((_, i) => i !== index))}
           >
-            <Trash2 className="size-3.5" />
+            <Trash2 />
           </Button>
         </div>
       ))}
@@ -222,18 +222,17 @@ export function HarnessesTab() {
       <aside className="hidden w-60 shrink-0 flex-col border-r md:flex">
         <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
           <span className="text-xs font-medium text-muted-foreground">Harnesses</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 px-2 text-xs"
-            onClick={() => a.setAddHarnessOpen(true)}
-          >
-            <Plus className="size-3.5" /> Custom
-          </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => a.setAddHarnessOpen(true)}
+        >
+          <Plus /> Custom
+        </Button>
         </div>
         <div className="flex-1 space-y-3 overflow-y-auto p-1.5">
           <div className="space-y-0.5">
-            <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <div className="px-2.5 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">
               Built-in
             </div>
             {a.known.map((h) => (
@@ -250,7 +249,7 @@ export function HarnessesTab() {
           </div>
           {a.customHarnessIds.length > 0 && (
             <div className="space-y-0.5">
-              <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              <div className="px-2.5 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">
                 Custom
               </div>
               {a.customHarnessIds.map((cid) => (
@@ -321,14 +320,13 @@ export function HarnessesTab() {
                 </label>
                 {!knownEntry && (
                   <Button
-                    size="icon"
+                    size="icon-sm"
                     variant="ghost"
-                    className="size-7"
                     aria-label={`Remove ${id}`}
                     title="Remove custom harness"
                     onClick={() => a.removeHarness(id)}
                   >
-                    <Trash2 className="size-3.5" />
+                    <Trash2 />
                   </Button>
                 )}
               </div>
@@ -374,7 +372,7 @@ export function HarnessesTab() {
                       onChange={(e) => a.setSkillsDir(id, e.target.value)}
                       placeholder={knownEntry?.defaultSkillsDir ?? "~/.my-agent/skills"}
                       aria-label={`${id} skills directory`}
-                      className="h-9 font-mono text-xs md:h-8"
+                      className="font-mono"
                     />
                   </Field>
                 </section>
@@ -442,13 +440,13 @@ export function HarnessesTab() {
                                 onChange={(val) => a.setHarnessModel(id, pid, val)}
                               />
                               <Button
-                                size="icon"
+                                size="icon-sm"
                                 variant="ghost"
-                                className="size-7 shrink-0"
+                                className="shrink-0"
                                 aria-label={`Remove ${pid} from ${id}`}
                                 onClick={() => a.removeHarnessProvider(id, pid)}
                               >
-                                <Trash2 className="size-3.5" />
+                                <Trash2 />
                               </Button>
 
                               {knownEntry.modelSlots.length > 0 && (

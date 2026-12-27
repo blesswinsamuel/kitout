@@ -85,25 +85,25 @@ function PackageRow({
 
   return (
     <TableRow className={cn(pruned && "bg-destructive/5 hover:bg-destructive/10")}>
-      <TableCell className="whitespace-normal pl-4 text-xs">
+      <TableCell className="whitespace-normal pl-4 sm:pl-6">
         {item.displayName ? (
           <>
             <div className="font-medium">{item.displayName}</div>
-            <div className="font-mono text-[11px] text-muted-foreground">{item.name}</div>
+            <div className="font-mono text-xs text-muted-foreground">{item.name}</div>
           </>
         ) : (
-          <span className="font-mono">{item.name}</span>
+          <span className="font-mono text-xs">{item.name}</span>
         )}
-        {item.reason && <div className="mt-0.5 text-[11px] text-muted-foreground">{item.reason}</div>}
-        <div className="mt-0.5 text-[11px] text-muted-foreground md:hidden">
+        {item.reason && <div className="mt-0.5 text-xs text-muted-foreground">{item.reason}</div>}
+        <div className="mt-0.5 text-xs text-muted-foreground md:hidden">
           {[version, item.profile].filter(Boolean).join(" · ")}
         </div>
       </TableCell>
       <TableCell className="font-mono text-xs text-muted-foreground max-md:hidden">
         {version}
       </TableCell>
-      <TableCell className="text-xs max-md:hidden">{item.profile}</TableCell>
-      <TableCell className="pr-4">
+      <TableCell className="max-md:hidden">{item.profile}</TableCell>
+      <TableCell className="pr-4 sm:pr-6">
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           {outdated ? (
             <ToneBadge tone="warning">Outdated</ToneBadge>
@@ -115,7 +115,6 @@ function PackageRow({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 px-2 text-xs"
                 disabled={disabled}
                 onClick={() => onUpgrade(item)}
               >
@@ -125,7 +124,6 @@ function PackageRow({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 px-2 text-xs"
                 disabled={disabled}
                 onClick={() => onPin(item)}
               >
@@ -278,12 +276,11 @@ export function PackagesView({
         <Button
           variant="ghost"
           size="icon"
-          className="size-8 md:size-7"
           title="Refresh"
           onClick={onRefresh}
           disabled={loading}
         >
-          <RotateCw className={cn("size-3.5", loading && "animate-spin")} />
+          <RotateCw className={cn(loading && "animate-spin")} />
         </Button>
         {backendChanges > 0 && (
           <Button size="sm" onClick={() => void reconcile()} disabled={jobRunning}>
@@ -301,18 +298,16 @@ export function PackagesView({
         </EmptyState>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
             <Tabs
               value={backend ?? ""}
               onValueChange={(id) => setBackend(id as PackageBackend)}
             >
               <TabsList>
                 {activeBackends.map((b) => (
-                  <TabsTrigger key={b.id} value={b.id} className="gap-1.5 text-xs">
+                  <TabsTrigger key={b.id} value={b.id}>
                     {b.label}
-                    <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px]">
-                      {rowsOf(b.kinds).length}
-                    </Badge>
+                    <Badge variant="secondary">{rowsOf(b.kinds).length}</Badge>
                     {alertOf(b.kinds) && (
                       <span
                         className="size-1.5 rounded-full bg-destructive"
@@ -325,16 +320,13 @@ export function PackagesView({
             </Tabs>
 
             {(upkeepQuery.data?.length ?? 0) > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  Maintenance
-                </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-muted-foreground">Maintenance</span>
                 {upkeepQuery.data!.map((m) => (
                   <Button
                     key={m.action}
                     size="sm"
                     variant="outline"
-                    className="h-7 px-2 text-xs"
                     title={m.description}
                     disabled={jobRunning}
                     onClick={() => setPendingUpkeep(m)}
@@ -347,18 +339,16 @@ export function PackagesView({
           </div>
 
           {subTabs.length > 1 && (
-            <div className="border-b px-4 py-1.5">
+            <div className="border-b px-4 py-2 sm:px-6">
               <Tabs
                 value={kind ?? ""}
                 onValueChange={(id) => setKind(id as PackageKind)}
               >
                 <TabsList variant="line">
                   {subTabs.map((t) => (
-                    <TabsTrigger key={t.kind} value={t.kind} className="gap-1.5 text-xs">
+                    <TabsTrigger key={t.kind} value={t.kind}>
                       {kindLabels[t.kind]}
-                      <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px]">
-                        {t.rows.length}
-                      </Badge>
+                      <Badge variant="secondary">{t.rows.length}</Badge>
                       {t.rows.some((i) => i.action !== "ok") && (
                         <span
                           className="size-1.5 rounded-full bg-destructive"
@@ -376,10 +366,10 @@ export function PackagesView({
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur">
                 <TableRow>
-                  <TableHead className="pl-4">Name</TableHead>
+                  <TableHead className="pl-4 sm:pl-6">Name</TableHead>
                   <TableHead className="max-md:hidden">Version</TableHead>
                   <TableHead className="max-md:hidden">Profile</TableHead>
-                  <TableHead className="pr-4 text-right">Status</TableHead>
+                  <TableHead className="pr-4 text-right sm:pr-6">Status</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -395,7 +385,7 @@ export function PackagesView({
                 {pruned.length > 0 && (
                   <>
                     <TableRow className="bg-destructive/5 hover:bg-destructive/5">
-                      <TableCell colSpan={4} className="pl-4 text-xs font-medium text-destructive">
+                      <TableCell colSpan={4} className="pl-4 font-medium text-destructive sm:pl-6">
                         Installed but not listed · {pruned.length} will be pruned
                       </TableCell>
                     </TableRow>

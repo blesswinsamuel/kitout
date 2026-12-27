@@ -19,10 +19,10 @@ export function Field({
   className?: string;
 }) {
   return (
-    <div className={cn("space-y-1.5", className)}>
-      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
+    <div className={cn("space-y-2", className)}>
+      <Label>{label}</Label>
       {children}
-      {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -50,11 +50,7 @@ export function Toggle({
 }
 
 export function TabsCount({ value }: { value: number }) {
-  return (
-    <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px]">
-      {value}
-    </Badge>
-  );
+  return <Badge variant="secondary">{value}</Badge>;
 }
 
 export function HarnessListItem({
@@ -75,7 +71,7 @@ export function HarnessListItem({
   return (
     <div
       className={cn(
-        "flex items-center gap-1 rounded-md pr-1.5 transition-colors",
+        "flex items-center gap-1 rounded-md pr-2 transition-colors",
         selected ? "bg-accent" : "hover:bg-accent/50",
       )}
     >
@@ -83,10 +79,10 @@ export function HarnessListItem({
         type="button"
         onClick={onSelect}
         aria-current={selected ? "true" : undefined}
-        className="flex min-w-0 flex-1 flex-col rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 flex-col rounded-md px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span className="truncate text-xs font-medium">{label}</span>
-        <span className="truncate font-mono text-[11px] text-muted-foreground">{id}</span>
+        <span className="truncate text-sm font-medium">{label}</span>
+        <span className="truncate font-mono text-xs text-muted-foreground">{id}</span>
       </button>
       <Toggle checked={enabled} onChange={onToggle} label={`Enable ${label}`} />
     </div>
@@ -96,17 +92,17 @@ export function HarnessListItem({
 /** What a harness has in its skills directory on this host. */
 export function HostEntries({ entries }: { entries: HarnessEntry[] }) {
   if (entries.length === 0) {
-    return <div className="text-xs text-muted-foreground">Directory is empty.</div>;
+    return <div className="text-sm text-muted-foreground">Directory is empty.</div>;
   }
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       {entries.map((entry) => (
-        <div key={entry.name} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-          <span className="w-40 truncate font-mono">{entry.name}</span>
+        <div key={entry.name} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <span className="w-40 truncate font-mono text-xs">{entry.name}</span>
           <ToneBadge tone={entryMeta[entry.state].tone}>
             {entryMeta[entry.state].label}
           </ToneBadge>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">{entry.kind}</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{entry.kind}</span>
         </div>
       ))}
     </div>
@@ -124,23 +120,23 @@ export function HostProviders({
   idClass?: string;
 }) {
   if (providers.length === 0) {
-    return <div className="text-xs text-muted-foreground">{fallback}</div>;
+    return <div className="text-sm text-muted-foreground">{fallback}</div>;
   }
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       {providers.map((provider) => (
         <div
           key={provider.id}
-          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
         >
-          <span className={cn("truncate font-mono", idClass ?? "w-40")}>
+          <span className={cn("truncate font-mono text-xs", idClass ?? "w-40")}>
             {provider.id}
             {provider.isDefault ? " (default)" : ""}
           </span>
           <ToneBadge tone={entryMeta[provider.state].tone}>
             {entryMeta[provider.state].label}
           </ToneBadge>
-          <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
             {[provider.baseUrl, provider.models.join(", ")].filter(Boolean).join(" · ")}
           </span>
         </div>

@@ -10,8 +10,8 @@ export function OverviewTab() {
   const activeHarnesses = a.info?.activeHarnesses ?? [];
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-5">
-      <div className="mx-auto max-w-5xl space-y-4">
+    <div className="h-full overflow-y-auto p-4 sm:p-6">
+      <div className="mx-auto max-w-5xl space-y-6">
         <StatusStrip
           items={[
             {
@@ -41,35 +41,35 @@ export function OverviewTab() {
           ]}
         />
 
-        <Card className="gap-0 py-0">
-          <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-            <CardTitle className="text-sm">On this host</CardTitle>
-            <CardDescription className="text-xs">
+        <Card className="overflow-hidden pb-0">
+          <CardHeader>
+            <CardTitle>On this host</CardTitle>
+            <CardDescription>
               Effective harnesses after all of this host&apos;s profiles are merged, with what is on
               disk.
             </CardDescription>
           </CardHeader>
           {activeHarnesses.length === 0 ? (
-            <div className="p-4 text-xs text-muted-foreground">
+            <div className="border-t p-6 text-sm text-muted-foreground">
               No harness is enabled on this host yet. Enable one in Harnesses.
             </div>
           ) : (
             <>
-              <div className="divide-y">
+              <div className="divide-y border-t">
                 {activeHarnesses.map((h) => {
                   const pids = sortedProviderIds(h.providers);
                   return (
-                    <div key={h.id} className="space-y-3 p-4 text-xs">
+                    <div key={h.id} className="space-y-3 p-6 text-sm">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-medium">{h.label}</span>
-                        <span className="font-mono text-muted-foreground">{h.id}</span>
-                        <span className="ml-auto truncate font-mono text-muted-foreground">
+                        <span className="font-mono text-xs text-muted-foreground">{h.id}</span>
+                        <span className="ml-auto truncate font-mono text-xs text-muted-foreground">
                           {h.skillsDir}
                         </span>
                       </div>
-                      <div className="grid gap-x-6 gap-y-3 md:grid-cols-2">
-                        <div className="space-y-1.5">
-                          <div className="font-medium text-muted-foreground">
+                      <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
+                        <div className="space-y-2">
+                          <div className="text-xs font-medium text-muted-foreground">
                             Configured providers
                           </div>
                           {pids.length === 0 ? (
@@ -111,13 +111,15 @@ export function OverviewTab() {
                             </div>
                           )}
                         </div>
-                        <div className="space-y-1.5">
-                          <div className="font-medium text-muted-foreground">Skills directory</div>
+                        <div className="space-y-2">
+                          <div className="text-xs font-medium text-muted-foreground">
+                            Skills directory
+                          </div>
                           <HostEntries entries={h.entries} />
                         </div>
                         {h.existingProviders.length > 0 && (
-                          <div className="space-y-1.5 md:col-span-2">
-                            <div className="font-medium text-muted-foreground">
+                          <div className="space-y-2 md:col-span-2">
+                            <div className="text-xs font-medium text-muted-foreground">
                               Provider config on disk
                             </div>
                             <HostProviders
@@ -132,7 +134,7 @@ export function OverviewTab() {
                   );
                 })}
               </div>
-              <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
+              <div className="border-t px-6 py-3 text-xs text-muted-foreground">
                 Applying in Changes links the selected skills into each harness and merges provider
                 settings into their config files. Managed entries were written by kitout; unmanaged
                 entries are left alone; conflicts ask before replacing.

@@ -25,12 +25,12 @@ export function ProvidersTab() {
   );
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-5">
-      <div className="mx-auto max-w-4xl space-y-4">
-        <Card className="gap-0 py-0">
-          <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-            <CardTitle className="text-sm">Providers</CardTitle>
-            <CardDescription className="text-xs">
+    <div className="h-full overflow-y-auto p-4 sm:p-6">
+      <div className="mx-auto max-w-4xl space-y-6">
+        <Card className="overflow-hidden pb-0">
+          <CardHeader>
+            <CardTitle>Providers</CardTitle>
+            <CardDescription>
               Endpoints harnesses can use. Keys are secret refs, resolved only at apply time.
             </CardDescription>
             <CardAction>
@@ -40,17 +40,17 @@ export function ProvidersTab() {
                 onClick={() => void a.loadCatalog(true)}
                 disabled={a.catalogLoading}
               >
-                <RefreshCcw className={a.catalogLoading ? "size-3.5 animate-spin" : "size-3.5"} />
+                <RefreshCcw className={a.catalogLoading ? "animate-spin" : undefined} />
                 Update catalog
               </Button>
             </CardAction>
           </CardHeader>
 
           {a.catalogError && (
-            <div className="border-b px-4 py-2.5">
+            <div className="border-t px-6 py-3">
               <Alert variant="destructive">
-                <TriangleAlert className="size-4" />
-                <AlertDescription className="text-xs">
+                <TriangleAlert />
+                <AlertDescription>
                   models.dev catalog unavailable: {a.catalogError}
                 </AlertDescription>
               </Alert>
@@ -58,20 +58,20 @@ export function ProvidersTab() {
           )}
 
           {a.providerIds.length === 0 ? (
-            <div className="p-4 text-xs text-muted-foreground">
+            <div className="border-t p-6 text-sm text-muted-foreground">
               No providers yet. Add one below; picking a models.dev provider fills its API, base URL
               and default key reference.
             </div>
           ) : (
-            <div className="divide-y">
+            <div className="divide-y border-t">
               {a.providerIds.map((id) => {
                 const p = a.draft.providers?.[id];
                 if (!p) return null;
                 const entry = a.catalogById.get(id);
                 const usage = a.providerUsage(id);
                 return (
-                  <div key={id} className="space-y-3 p-4 text-xs">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <div key={id} className="space-y-4 p-6">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                       <span className="font-mono font-medium">{id}</span>
                       <span className="text-muted-foreground">{apiLabel(p.api)}</span>
                       {entry && (
@@ -83,29 +83,28 @@ export function ProvidersTab() {
                         </ToneBadge>
                       )}
                       {usage.length > 0 && (
-                        <span className="min-w-0 truncate text-muted-foreground">
+                        <span className="min-w-0 truncate text-xs text-muted-foreground">
                           Used by {usage.join(", ")}
                         </span>
                       )}
                       <Button
-                        size="icon"
+                        size="icon-sm"
                         variant="ghost"
-                        className="ml-auto size-7"
+                        className="ml-auto"
                         aria-label={`Remove provider ${id}`}
                         title="Remove provider"
                         onClick={() => a.removeProvider(id)}
                       >
-                        <Trash2 className="size-3.5" />
+                        <Trash2 />
                       </Button>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-4 sm:grid-cols-2">
                       <Field label="Display name">
                         <Input
                           value={p.name ?? ""}
                           onChange={(e) => a.setProvider(id, { name: e.target.value })}
                           placeholder={id}
                           aria-label={`${id} display name`}
-                          className="h-9 text-xs md:h-8"
                         />
                       </Field>
                       <Field label="API">
@@ -123,7 +122,7 @@ export function ProvidersTab() {
                           onChange={(e) => a.setProvider(id, { baseUrl: e.target.value })}
                           placeholder="https://api.example.com/v1"
                           aria-label={`${id} base URL`}
-                          className="h-9 font-mono text-xs md:h-8"
+                          className="font-mono"
                         />
                       </Field>
                       <Field label="API key ref">
@@ -132,7 +131,7 @@ export function ProvidersTab() {
                           onChange={(e) => a.setProvider(id, { apiKey: e.target.value })}
                           placeholder="dotenv://~/.env#MY_API_KEY"
                           aria-label={`${id} API key reference`}
-                          className="h-9 font-mono text-xs md:h-8"
+                          className="font-mono"
                         />
                       </Field>
                     </div>
@@ -142,8 +141,8 @@ export function ProvidersTab() {
             </div>
           )}
 
-          <div className="space-y-2 border-t px-4 py-3 text-xs">
-            <div className="font-medium text-muted-foreground">Add provider</div>
+          <div className="space-y-2 border-t px-6 py-4">
+            <div className="text-sm font-medium">Add provider</div>
             <div className="flex flex-wrap items-center gap-2">
               <SearchableCombobox
                 value={a.newProvider}
@@ -155,19 +154,18 @@ export function ProvidersTab() {
                 className="min-w-52 flex-1 sm:max-w-80"
               />
               <Button
-                size="sm"
                 variant="outline"
                 onClick={a.addProvider}
                 disabled={
                   !a.newProvider.trim() || Boolean(a.draft.providers?.[a.newProvider.trim()])
                 }
               >
-                <Plus className="size-3.5" /> Add provider
+                <Plus /> Add provider
               </Button>
             </div>
           </div>
 
-          <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
+          <div className="border-t px-6 py-3 text-xs text-muted-foreground">
             Pick a models.dev provider to fill its API, base URL and default key reference; any other
             id is added as a custom endpoint. Use{" "}
             <span className="font-mono">dotenv://~/.env#NAME</span>,{" "}

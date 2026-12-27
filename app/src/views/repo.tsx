@@ -86,7 +86,7 @@ export function RepoView({
         </EmptyState>
       ) : status ? (
         <div className="flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-5">
+          <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
             <StatusStrip
               items={[
                 {
@@ -115,49 +115,51 @@ export function RepoView({
               ]}
             />
 
-            <Card className="gap-0 py-0">
-              <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-                <CardTitle className="text-sm">Working tree</CardTitle>
-                <CardDescription className="text-xs">
+            <Card className="overflow-hidden pb-0">
+              <CardHeader>
+                <CardTitle>Working tree</CardTitle>
+                <CardDescription>
                   Ahead and behind are compared with the remote-tracking ref from the last fetch;
                   kitout does not fetch automatically. Edits made in this app are committed as
                   kitout&apos;s own commits when the file was clean beforehand.
                 </CardDescription>
               </CardHeader>
               {status.changes.length === 0 ? (
-                <div className="px-4 py-6 text-center text-xs text-muted-foreground">
+                <div className="border-t px-6 py-8 text-center text-sm text-muted-foreground">
                   Clean — no uncommitted changes.
                 </div>
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="pl-4">Path</TableHead>
-                      <TableHead>Change</TableHead>
-                      <TableHead className="pr-4 max-sm:hidden">State</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {status.changes.map((change) => (
-                      <TableRow key={change.path}>
-                        <TableCell className="pl-4 font-mono text-xs break-all">
-                          {change.path}
-                          <div className="mt-0.5 font-sans text-[11px] text-muted-foreground sm:hidden">
-                            {stageLabel(change)}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <ToneBadge tone={kindTones[change.kind]}>
-                            {kindLabels[change.kind]}
-                          </ToneBadge>
-                        </TableCell>
-                        <TableCell className="pr-4 text-xs text-muted-foreground max-sm:hidden">
-                          {stageLabel(change)}
-                        </TableCell>
+                <div className="border-t">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="pl-6">Path</TableHead>
+                        <TableHead>Change</TableHead>
+                        <TableHead className="pr-6 max-sm:hidden">State</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {status.changes.map((change) => (
+                        <TableRow key={change.path}>
+                          <TableCell className="pl-6 font-mono text-xs break-all">
+                            {change.path}
+                            <div className="mt-0.5 font-sans text-muted-foreground sm:hidden">
+                              {stageLabel(change)}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <ToneBadge tone={kindTones[change.kind]}>
+                              {kindLabels[change.kind]}
+                            </ToneBadge>
+                          </TableCell>
+                          <TableCell className="pr-6 text-muted-foreground max-sm:hidden">
+                            {stageLabel(change)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
               )}
             </Card>
           </div>

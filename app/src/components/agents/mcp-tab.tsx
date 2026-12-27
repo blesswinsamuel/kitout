@@ -74,28 +74,28 @@ function KeyValueEditor({
             onChange={(e) => update(index, { key: e.target.value })}
             placeholder={keyPlaceholder}
             aria-label={`${label} ${index + 1} name`}
-            className="h-9 min-w-0 flex-1 font-mono text-xs md:h-8"
+            className="min-w-0 flex-1 font-mono"
           />
           <Input
             value={row.value}
             onChange={(e) => update(index, { value: e.target.value })}
             placeholder={valuePlaceholder}
             aria-label={`${label} ${index + 1} value`}
-            className="h-9 min-w-0 flex-[1.5] font-mono text-xs md:h-8"
+            className="min-w-0 flex-[1.5] font-mono"
           />
           <Button
-            size="icon"
+            size="icon-sm"
             variant="ghost"
-            className="size-8 shrink-0 md:size-7"
+            className="shrink-0"
             aria-label={`Remove ${label} ${index + 1}`}
             onClick={() => remove(index)}
           >
-            <Trash2 className="size-3.5" />
+            <Trash2 />
           </Button>
         </div>
       ))}
       <Button size="sm" variant="outline" onClick={add}>
-        <Plus className="size-3.5" /> Add {label.toLowerCase()}
+        <Plus /> Add {label.toLowerCase()}
       </Button>
     </div>
   );
@@ -126,7 +126,7 @@ function RegistryResult({ entry }: { entry: RegistryServer }) {
   })();
 
   return (
-    <div className="space-y-2 p-4 text-xs">
+    <div className="space-y-2 p-6 text-sm">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-mono font-medium">{entry.name}</span>
         {entry.title && entry.title !== entry.name && (
@@ -141,7 +141,7 @@ function RegistryResult({ entry }: { entry: RegistryServer }) {
         <Button
           size="sm"
           variant="outline"
-          className="ml-auto h-7 px-2 text-xs"
+          className="ml-auto"
           disabled={!suggestion}
           title={
             suggestion
@@ -150,7 +150,7 @@ function RegistryResult({ entry }: { entry: RegistryServer }) {
           }
           onClick={() => a.addRegistryServer(entry)}
         >
-          <Plus className="size-3.5" /> Add
+          <Plus /> Add
         </Button>
       </div>
       {entry.description && <div className="text-muted-foreground">{entry.description}</div>}
@@ -189,18 +189,18 @@ export function McpTab() {
   const a = useAgents();
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-5">
-      <div className="mx-auto max-w-4xl space-y-4">
-        <Card className="gap-0 py-0">
-          <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-            <CardTitle className="text-sm">MCP servers</CardTitle>
-            <CardDescription className="text-xs">
+    <div className="h-full overflow-y-auto p-4 sm:p-6">
+      <div className="mx-auto max-w-4xl space-y-6">
+        <Card className="overflow-hidden pb-0">
+          <CardHeader>
+            <CardTitle>MCP servers</CardTitle>
+            <CardDescription>
               Shared model-context servers. Applied to every enabled harness that supports MCP;
               saved to agents.mcp in kitout.yaml.
             </CardDescription>
           </CardHeader>
 
-          <div className="flex flex-wrap items-center gap-1.5 border-b px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 border-t px-6 py-3 text-sm">
             <span className="font-medium text-muted-foreground">Applies to</span>
             {a.enabledHarnesses.length === 0 ? (
               <span className="text-muted-foreground">
@@ -227,45 +227,45 @@ export function McpTab() {
           </div>
 
           {a.enabledHarnesses.some((h) => !h.mcpConfig) && (
-            <div className="border-b px-4 py-2 text-xs text-muted-foreground">
+            <div className="border-t px-6 py-2.5 text-xs text-muted-foreground">
               Harnesses marked in warning have no MCP config; only supported harnesses receive these
               servers.
             </div>
           )}
 
           {a.mcpIds.length === 0 ? (
-            <div className="p-4 text-xs text-muted-foreground">
+            <div className="border-t p-6 text-sm text-muted-foreground">
               No MCP servers yet. Search the official registry below or add one manually.
             </div>
           ) : (
-            <div className="divide-y">
+            <div className="divide-y border-t">
               {a.mcpIds.map((id) => {
                 const s = a.draft.mcp?.[id];
                 if (!s) return null;
                 const isRemote = s.url !== undefined;
                 return (
-                  <div key={id} className="space-y-3 p-4 text-xs">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <div key={id} className="space-y-4 p-6">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                       <span className="font-mono font-medium">{id}</span>
                       <ToneBadge tone={isRemote ? "primary" : "success"}>
                         {isRemote ? "Remote" : "Local"}
                       </ToneBadge>
-                      <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                      <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
                         {serverSummary(s)}
                       </span>
                       <Button
-                        size="icon"
+                        size="icon-sm"
                         variant="ghost"
-                        className="ml-auto size-7"
+                        className="ml-auto"
                         aria-label={`Remove MCP server ${id}`}
                         title="Remove server"
                         onClick={() => a.removeMcpServer(id)}
                       >
-                        <Trash2 className="size-3.5" />
+                        <Trash2 />
                       </Button>
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-4 sm:grid-cols-2">
                       <Field label="Connection">
                         <OptionSelect
                           value={isRemote ? "remote" : "stdio"}
@@ -289,7 +289,7 @@ export function McpTab() {
                             }
                             placeholder="https://mcp.example.com/mcp"
                             aria-label={`${id} URL`}
-                            className="h-9 font-mono text-xs md:h-8"
+                            className="font-mono"
                           />
                         </Field>
                       ) : (
@@ -301,7 +301,7 @@ export function McpTab() {
                             }
                             placeholder="npx"
                             aria-label={`${id} command`}
-                            className="h-9 font-mono text-xs md:h-8"
+                            className="font-mono"
                           />
                         </Field>
                       )}
@@ -376,8 +376,8 @@ export function McpTab() {
             </div>
           )}
 
-          <div className="space-y-2 border-t px-4 py-3 text-xs">
-            <div className="font-medium text-muted-foreground">Add server manually</div>
+          <div className="space-y-2 border-t px-6 py-4">
+            <div className="text-sm font-medium">Add server manually</div>
             <div className="flex flex-wrap items-center gap-2">
               <Input
                 value={a.newMcpName}
@@ -387,10 +387,10 @@ export function McpTab() {
                 }}
                 placeholder="server-name"
                 aria-label="New MCP server name"
-                className="h-9 min-w-52 flex-1 font-mono text-xs sm:max-w-80 md:h-8"
+                className="min-w-52 flex-1 font-mono sm:max-w-80"
               />
-              <Button size="sm" variant="outline" onClick={a.addManualMcp} disabled={!a.canAddMcp}>
-                <Plus className="size-3.5" /> Add server
+              <Button variant="outline" onClick={a.addManualMcp} disabled={!a.canAddMcp}>
+                <Plus /> Add server
               </Button>
             </div>
             {a.newMcpName.trim() && !a.canAddMcp && (
@@ -402,7 +402,7 @@ export function McpTab() {
             )}
           </div>
 
-          <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
+          <div className="border-t px-6 py-3 text-xs text-muted-foreground">
             Env and header values may use <span className="font-mono">dotenv://~/.env#NAME</span>,{" "}
             <span className="font-mono">keychain://service/account</span> or{" "}
             <span className="font-mono">op://vault/item/field</span>; refs are resolved only at
@@ -410,15 +410,15 @@ export function McpTab() {
           </div>
         </Card>
 
-        <Card className="gap-0 py-0">
-          <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
-            <CardTitle className="text-sm">Official MCP registry</CardTitle>
-            <CardDescription className="text-xs">
+        <Card className="overflow-hidden pb-0">
+          <CardHeader>
+            <CardTitle>Official MCP registry</CardTitle>
+            <CardDescription>
               Search registry.modelcontextprotocol.io for servers and add them to every enabled
               harness. kitout contacts the registry only when you search.
             </CardDescription>
           </CardHeader>
-          <div className="p-4">
+          <div className="border-t p-6">
             <form
               className="flex flex-wrap items-center gap-2"
               onSubmit={(e) => {
@@ -431,25 +431,25 @@ export function McpTab() {
                 onChange={(e) => a.setMcpQuery(e.target.value)}
                 placeholder="Search servers, e.g. github, filesystem, postgres"
                 aria-label="Search MCP registry"
-                className="h-9 min-w-52 flex-1 text-xs md:h-8"
+                className="min-w-52 flex-1"
               />
-              <Button type="submit" size="sm" disabled={a.mcpSearching}>
-                <Search className="size-3.5" />
+              <Button type="submit" disabled={a.mcpSearching}>
+                <Search />
                 {a.mcpSearching ? "Searching…" : "Search"}
               </Button>
             </form>
             {a.mcpSearchError && (
               <div className="mt-3">
                 <Alert variant="destructive">
-                  <TriangleAlert className="size-4" />
-                  <AlertDescription className="text-xs">{a.mcpSearchError}</AlertDescription>
+                  <TriangleAlert />
+                  <AlertDescription>{a.mcpSearchError}</AlertDescription>
                 </Alert>
               </div>
             )}
           </div>
           {a.mcpResults && (
             a.mcpResults.servers.length === 0 ? (
-              <div className="border-t px-4 py-3 text-xs text-muted-foreground">
+              <div className="border-t px-6 py-4 text-sm text-muted-foreground">
                 No servers found{a.mcpResults.query ? ` for “${a.mcpResults.query}”` : ""}.
               </div>
             ) : (
@@ -460,7 +460,7 @@ export function McpTab() {
               </div>
             )
           )}
-          <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
+          <div className="border-t px-6 py-3 text-xs text-muted-foreground">
             Suggestions are starting points: local packages use npx / uvx / docker, and remote
             servers use their URL and headers. Required secrets are added as{" "}
             <span className="font-mono">dotenv://~/.env#NAME</span> refs; review them after adding.
