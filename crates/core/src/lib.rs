@@ -669,6 +669,12 @@ impl Engine {
         Ok(report)
     }
 
+    /// Previews the unified diff that saving `agents` for `profile` would
+    /// apply to `kitout.yaml`, without touching disk.
+    pub fn diff_agents(&self, profile: &str, agents: &config::Agents) -> Result<Option<String>> {
+        agents::diff_agents(&self.ctx.repo, profile, agents)
+    }
+
     /// Writes one profile's agents config back to `kitout.yaml` and commits it
     /// when the file had no uncommitted changes before.
     pub fn save_agents(&self, profile: &str, agents: &config::Agents) -> Result<()> {

@@ -713,6 +713,8 @@ export const api = {
   overview: () => call<Overview>("overview"),
   plan: () => call<Plan>("plan"),
   agentsInfo: () => call<AgentsInfo>("agents_info"),
+  diffAgents: (profile: string, agents: Agents) =>
+    call<string | null>("diff_agents", { profile, agents }),
   saveAgents: (profile: string, agents: Agents) => call<void>("save_agents", { profile, agents }),
   secrets: () => call<SecretRef[]>("secrets"),
   setSecret: (reference: string, value: string) =>

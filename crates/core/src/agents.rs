@@ -421,9 +421,13 @@ pub fn select_skills(
     Ok(selected)
 }
 
-/// Writes one profile's `agents` config back to `kitout.yaml`, keeping
-/// comments and formatting everywhere else.
-pub fn save_agents(repo: &Path, profile: &str, agents: &Agents) -> Result<()> {
+/// Computes the updated `kitout.yaml` contents for `profile`'s `agents`
+/// without writing to disk.
+fn render_agents_yaml(
+    repo: &Path,
+    profile: &str,
+    agents: &Agents,
+) -> Result<(PathBuf, String, String)> {
     let path = repo.join(CONFIG_FILE);
     let text =
         fs::read_to_string(&path).with_context(|| format!("config: read {}", path.display()))?;
@@ -457,6 +461,29 @@ pub fn save_agents(repo: &Path, profile: &str, agents: &Agents) -> Result<()> {
     }
     let updated = doc.to_string();
     Config::parse(&updated).context("config: edited kitout.yaml does not parse")?;
+    Ok((path, text, updated))
+}
+
+/// Returns the unified diff that saving `agents` for `profile` would apply
+/// to `kitout.yaml`, or `None` when nothing changes.
+pub fn diff_agents(repo: &Path, profile: &str, agents: &Agents) -> Result<Option<String>> {
+    let (_path, before, after) = render_agents_yaml(repo, profile, agents)?;
+    let unified = similar::TextDiff::from_lines(&before, &after)
+        .unified_diff()
+        .context_radius(3)
+        .header("a/kitout.yaml", "b/kitout.yaml")
+        .to_string();
+    Ok(if unified.is_empty() {
+        None
+    } else {
+        Some(unified)
+    })
+}
+
+/// Writes one profile's `agents` config back to `kitout.yaml`, keeping
+/// comments and formatting everywhere else.
+pub fn save_agents(repo: &Path, profile: &str, agents: &Agents) -> Result<()> {
+    let (path, _before, updated) = render_agents_yaml(repo, profile, agents)?;
     let tmp = path.with_extension("yaml.kitout-tmp");
     fs::write(&tmp, updated).with_context(|| format!("config: write {}", tmp.display()))?;
     fs::rename(&tmp, &path).with_context(|| format!("config: write {}", path.display()))?;
@@ -798,6 +825,26 @@ mod tests {
         assert_eq!(skills.source.as_deref(), Some("b"));
         assert_eq!(skills.include, ["x", "y"]);
         assert_eq!(skills.exclude, ["z"]);
+    }
+
+    #[test]
+    fn diff_agents_returns_unified_diff_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let original =
+            "version: 1\nhosts:\n  mac:\n    profiles: [base]\nprofiles:\n  base:\n    vars: {}\n";
+        let path = dir.path().join(CONFIG_FILE);
+        fs::write(&path, original).unwrap();
+
+        let agents = Agents {
+            harnesses: BTreeMap::from([("claude-code".into(), Harness::default())]),
+            ..Default::default()
+        };
+        let diff = diff_agents(dir.path(), "base", &agents).unwrap().unwrap();
+        assert!(diff.contains("a/kitout.yaml"));
+        assert!(diff.contains("+    agents:"));
+        assert!(diff.contains("claude-code"));
+        // File on disk must remain untouched.
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
     }
 
     #[test]

@@ -161,6 +161,15 @@ async fn agents_info() -> CmdResult<kitout_core::agents::AgentsInfo> {
     blocking(|| engine()?.agents_info()).await
 }
 
+/// Previews the unified diff that saving one profile's agents config would apply.
+#[tauri::command]
+async fn diff_agents(
+    profile: String,
+    agents: kitout_core::config::Agents,
+) -> CmdResult<Option<String>> {
+    blocking(move || engine()?.diff_agents(&profile, &agents)).await
+}
+
 /// Writes one profile's agents config back to kitout.yaml.
 #[tauri::command]
 async fn save_agents(profile: String, agents: kitout_core::config::Agents) -> CmdResult<()> {
@@ -395,6 +404,7 @@ pub fn run() {
             restore_backup,
             doctor,
             agents_info,
+            diff_agents,
             save_agents,
             secrets,
             set_secret,

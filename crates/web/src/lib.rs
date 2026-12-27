@@ -226,6 +226,9 @@ fn api(request: Request, path: &str, state: &State) {
         "preview_harness" => with_body::<PreviewHarnessArgs, _>(request, |args| {
             engine()?.preview_harness(&args.harness)
         }),
+        "diff_agents" => with_body::<SaveAgentsArgs, _>(request, |args| {
+            engine()?.diff_agents(&args.profile, &args.agents)
+        }),
         "save_agents" => with_body::<SaveAgentsArgs, _>(request, |args| {
             engine()?.save_agents(&args.profile, &args.agents)?;
             Ok(())

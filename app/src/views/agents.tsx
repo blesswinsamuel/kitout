@@ -1,4 +1,5 @@
-import { Plus, RefreshCcw, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { FileDiff, Plus, RefreshCcw, TriangleAlert } from "lucide-react";
 import { HarnessesTab } from "@/components/agents/harnesses-tab";
 import { McpTab } from "@/components/agents/mcp-tab";
 import { OverviewTab } from "@/components/agents/overview-tab";
@@ -7,6 +8,7 @@ import { Field, TabsCount } from "@/components/agents/shared";
 import { SkillsTab } from "@/components/agents/skills-tab";
 import { AgentsProvider, useCreateAgentsController } from "@/components/agents/state";
 import { Banner } from "@/components/banner";
+import { DiffView } from "@/components/diff-view";
 import { OptionSelect } from "@/components/option-select";
 import { ErrorState, LoadingState, PageHeader } from "@/components/page";
 import { ToneBadge } from "@/components/tone-badge";
@@ -14,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -21,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { hasAgents, tabIds, type TabId } from "@/lib/agents";
+import { api, errorMessage } from "@/lib/api";
 
 export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void }) {
   const controller = useCreateAgentsController(onSaved);
@@ -33,6 +37,7 @@ export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void })
     selectProfile,
     profiles,
     activeProfile,
+    cleanedDraft,
     dirty,
     discardDraft,
     saving,
@@ -58,6 +63,26 @@ export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void })
     canAddHarness,
     allHarnessIds,
   } = controller;
+
+  const [diffOpen, setDiffOpen] = useState(false);
+  const [diffLoading, setDiffLoading] = useState(false);
+  const [diffText, setDiffText] = useState<string | null>(null);
+  const [diffError, setDiffError] = useState<string | null>(null);
+
+  const openDiff = async () => {
+    if (!activeProfile) return;
+    setDiffOpen(true);
+    setDiffLoading(true);
+    setDiffError(null);
+    setDiffText(null);
+    try {
+      setDiffText(await api.diffAgents(activeProfile.profile, cleanedDraft));
+    } catch (e) {
+      setDiffError(errorMessage(e));
+    } finally {
+      setDiffLoading(false);
+    }
+  };
 
   return (
     <AgentsProvider value={controller}>
@@ -198,6 +223,14 @@ export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void })
                 <div className="flex items-center gap-2">
                   <Button
                     size="sm"
+                    variant="outline"
+                    onClick={() => void openDiff()}
+                    disabled={saving}
+                  >
+                    <FileDiff /> Review diff
+                  </Button>
+                  <Button
+                    size="sm"
                     variant="ghost"
                     onClick={discardDraft}
                     disabled={saving}
@@ -271,6 +304,50 @@ export function AgentsView({ onSaved }: { onSaved: () => Promise<void> | void })
                 disabled={!canAddHarness}
               >
                 <Plus className="size-3.5" /> Add harness
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={diffOpen} onOpenChange={setDiffOpen}>
+          <DialogContent className="sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Review kitout.yaml changes</DialogTitle>
+              <DialogDescription>
+                Exact diff for profile{" "}
+                <span className="font-mono">{activeProfile?.profile}</span> before saving.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="max-h-[60vh] overflow-y-auto">
+              {diffLoading ? (
+                <div className="py-6 text-center text-xs text-muted-foreground">
+                  Computing YAML diff…
+                </div>
+              ) : diffError ? (
+                <div className="rounded-md border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive">
+                  {diffError}
+                </div>
+              ) : diffText ? (
+                <DiffView diff={diffText} />
+              ) : (
+                <div className="py-6 text-center text-xs text-muted-foreground">
+                  No changes to kitout.yaml.
+                </div>
+              )}
+            </div>
+            <DialogFooter>
+              <Button size="sm" variant="outline" onClick={() => setDiffOpen(false)}>
+                Close
+              </Button>
+              <Button
+                size="sm"
+                disabled={saving || diffLoading || Boolean(diffError) || !diffText}
+                onClick={() => {
+                  setDiffOpen(false);
+                  void save();
+                }}
+              >
+                {saving ? "Saving…" : "Save to kitout.yaml"}
               </Button>
             </DialogFooter>
           </DialogContent>

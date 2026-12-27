@@ -707,6 +707,7 @@ export function useCreateAgentsController(onSaved: () => Promise<void> | void) {
     profiles,
     activeProfile,
     draft,
+    cleanedDraft,
     dirty,
     discardDraft,
     saving,
