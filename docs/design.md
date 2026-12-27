@@ -473,26 +473,25 @@ Two kinds of difference, shown separately:
 - **Drift**: files on disk changed since the last apply (a harness, another
   tool, or a hand edit). Actions: Adopt into repo, or Overwrite.
 
-## Remote machines (later)
+## Remote machines
 
 Manage other machines (servers, a second laptop, cloud dev boxes) over SSH
 from the app or CLI.
 
-- **Same binary on the remote.** kitout installs its static Linux/macOS CLI
-  on the remote (`~/.local/bin/kitout`) and runs it there. No agentless
-  file pushing: plan and apply always run where the files live, with the
-  same engine and the same conflict rules.
-- **Transport.** `ssh host kitout rpc --stdio`: JSON messages over the SSH
-  session. Uses the user's `~/.ssh/config`, agent and keys; no daemon, no
-  open ports.
-- **Repo.** The remote has its own clone and syncs through git like any
-  machine. For machines that cannot reach the forge, the local app can push
-  a bundle over the SSH session.
-- **Secrets.** Either the remote's own backend, or forwarded: the local app
-  resolves refs and passes values over the session for one run (like agent
-  forwarding), so a headless server needs no 1Password login.
-- **Machines screen.** Each machine with its host id, last apply, pending
-  and drift counts; plan/apply for one or many.
+Implemented: the remote registry in `machine.yaml` (`remotes:`), the
+newline-delimited JSON-RPC protocol (`kitout rpc --stdio`), SSH client
+using the system `ssh` binary (`~/.ssh/config`, agent, keys), CLI
+`kitout machines [list|add|remove|status|plan|apply]`, web/Tauri APIs, and
+the Machines view with live status probing, plan diffs, selective layer
+apply, and conflict resolution.
+
+Still planned:
+
+- Auto-installing the `kitout` binary onto a remote (`~/.local/bin/kitout`).
+- Pushing a git bundle over SSH for machines that cannot reach the forge.
+- Forwarding resolved secret values over the SSH session for one run so a
+  headless server needs no 1Password login.
+- Exposing remote `doctor` and `repo_status` actions in the UI.
 
 ## Desktop app
 
